@@ -514,7 +514,7 @@ el.hidden=false;el.style.display='';el.textContent=text;el.className=`status ${t
 }
 function clearHistoryUploadUi(){
  resetFenieHistoryShadow();resetEndesaHistoryShadow();
- for(const selector of ['#historyUploadStatus','#historyReviewDetails','#fenieShadowStatus','#endesaShadowStatus']){
+ for(const selector of ['#historyUploadStatus','#historyReviewDetails','#historyWriteDetails','#fenieShadowStatus','#endesaShadowStatus']){
   const el=$(selector);if(!el)continue;el.textContent='';el.hidden=true;if(selector==='#historyUploadStatus')el.style.display='none';
  }
 }
@@ -530,6 +530,33 @@ function historyReviewDetails(items){
  for(const item of items){
   const row=document.createElement('div');
   row.textContent=`Factura ${item.invoiceNumber||'sin número'} · ${item.reasons?.length?item.reasons.join(' · '):'Completitud histórica: revisar'}`;
+  list.appendChild(row);
+ }
+ box.appendChild(list);
+}
+// Only database-confirmed modes count as writes. Unknown responses are never successes.
+function historyWriteOutcome(result){
+ if(!result?.ok)return {kind:'omitted',label:'No guardada',reason:String(result?.reason||'sin_confirmacion')};
+ switch(result.mode){
+  case 'inserted':return {kind:'inserted',label:'Nueva: guardada'};
+  case 'inserted_refacturation':return {kind:'inserted',label:'Nueva rectificativa: guardada'};
+  case 'existing_refreshed':return {kind:'updated',label:'Existente: actualizada'};
+  case 'existing_unchanged':return {kind:'duplicate',label:'Ya existía: sin cambios'};
+  case 'superseded_input_ignored':return {kind:'duplicate',label:'Factura sustituida: sin cambios'};
+  default:return {kind:'unconfirmed',label:'Respuesta no reconocida: verificar',reason:String(result.mode||'sin_modo')};
+ }
+}
+function historyWriteDetails(items){
+ const host=$('#dropZone');if(!host)return;
+ let box=$('#historyWriteDetails');
+ if(!box){box=document.createElement('div');box.id='historyWriteDetails';box.setAttribute('role','status');box.style.cssText='flex-basis:100%;width:100%;min-width:0;margin:0;padding:8px 10px;border-radius:7px;background:#eef6f5;color:#16524e;font-size:.72rem;line-height:1.55';host.appendChild(box)}
+ box.replaceChildren();box.hidden=!items?.length;
+ if(!items?.length)return;
+ const title=document.createElement('strong');title.textContent='Resultado del histórico por factura (confirmación de base de datos)';box.appendChild(title);
+ const list=document.createElement('div');list.style.marginTop='5px';
+ for(const item of items){
+  const row=document.createElement('div');
+  row.textContent=`${item.file} · ${item.label}${item.reason?' ('+item.reason+')':''}`;
   list.appendChild(row);
  }
  box.appendChild(list);
@@ -585,25 +612,35 @@ view.innerHTML=`<section class="card placeholder-view"><div class="upload-icon">
 }
 let queue=Promise.resolve();
 function enqueue(files){
-const list=[...files].filter(f=>f.name?.toLowerCase().endsWith('.pdf'));if(!list.length)return;
-queue=queue.then(async()=>{
-let saved=0,duplicates=0,skipped=0,failed=0,done=0,complete=0,review=0,skipReasons={},reviewItems=[];
-resetFenieHistoryShadow();resetEndesaHistoryShadow();fenieShadowStatus();endesaShadowStatus();
-historyReviewDetails([]);
-historyStatus(`Histórico: 0/${list.length} · validando y guardando…`,'review');
-for(const file of list){
-try{const r=await persistOne(file);if(r?.ok&&['existing_unchanged','superseded_input_ignored'].includes(r.mode)){duplicates++;}else if(r?.ok){saved++;if(r.completeness==='complete')complete++;else{review++;if(r.historyReview)reviewItems.push(r.historyReview)}}else{skipped++;const reason=r?.reason||'unknown';skipReasons[reason]=(skipReasons[reason]||0)+1;}}
-catch(e){failed++;console.warn('Histórico XTRA:',file.name,e)}
-done++;historyStatus(`Histórico: ${done}/${list.length} · ${saved} guardadas · ${duplicates} duplicadas · ${complete} completas · ${review} a revisar · ${failed} errores${skipped?` · ${skipped} no guardadas${skipSummary(skipReasons)}`:''}`,'review');
-await new Promise(resolve=>setTimeout(resolve,0));
-}
-await renderSummary();
-historyStatus(`Histórico: ${done}/${list.length} · ✓ ${saved} guardadas · ${duplicates} duplicadas · ${complete} completas · ${review} a revisar · ${failed} errores${skipped?` · ${skipped} no guardadas${skipSummary(skipReasons)}`:''}`,failed||skipped||review?'review':'ok');
-historyReviewDetails(reviewItems);
-fenieShadowStatus();endesaShadowStatus();
-window.dispatchEvent(new CustomEvent('xtra-history-updated',{detail:{saved,duplicates,skipped,failed,complete,review,reviewItems,fenieShadow:fenieHistoryShadowSummary(),endesaShadow:endesaHistoryShadowSummary()}}));
-if(saved>0)window.dispatchEvent(new CustomEvent('ibt-central-data-changed',{detail:{action:'history_ingest',saved}}));
-}).catch(e=>{console.warn('Cola histórico XTRA',e);historyStatus('No se ha completado el guardado del histórico. Revisa la conexión.','review')});
+ const list=[...files].filter(f=>f.name?.toLowerCase().endsWith('.pdf'));if(!list.length)return;
+ queue=queue.then(async()=>{
+  let saved=0,inserted=0,updated=0,duplicates=0,skipped=0,failed=0,unconfirmed=0,done=0,complete=0,review=0,skipReasons={},reviewItems=[],writeItems=[];
+  resetFenieHistoryShadow();resetEndesaHistoryShadow();fenieShadowStatus();endesaShadowStatus();
+  historyReviewDetails([]);historyWriteDetails([]);
+  const summary=()=>`Histórico: ${done}/${list.length} · ${inserted} nuevas · ${updated} actualizadas · ${duplicates} sin cambios · ${skipped} no guardadas · ${unconfirmed} sin confirmar · ${failed} errores · ${review} a revisar`;
+  historyStatus('Histórico: 0/'+list.length+' · validando y guardando…','review');
+  for(const file of list){
+   try{
+    const r=await persistOne(file),outcome=historyWriteOutcome(r);
+    writeItems.push({file:file.name,...outcome});
+    if(outcome.kind==='inserted'||outcome.kind==='updated'){
+     saved++;if(outcome.kind==='inserted')inserted++;else updated++;
+     if(r.completeness==='complete')complete++;
+     else if(r.completeness==='needs_review'){review++;if(r.historyReview)reviewItems.push(r.historyReview)}
+    }else if(outcome.kind==='duplicate')duplicates++;
+    else if(outcome.kind==='unconfirmed'){unconfirmed++;console.warn('Histórico: modo de persistencia no reconocido',r?.mode)}
+    else{skipped++;const reason=outcome.reason;skipReasons[reason]=(skipReasons[reason]||0)+1}
+   }catch(e){failed++;writeItems.push({file:file.name,kind:'error',label:'Error al guardar',reason:String(e?.message||'error_desconocido')});console.warn('Histórico XTRA:',file.name,e)}
+   done++;historyStatus(summary(),'review');
+   await new Promise(resolve=>setTimeout(resolve,0));
+  }
+  await renderSummary();
+  historyStatus(summary()+' · '+complete+' completas',failed||skipped||unconfirmed||review?'review':'ok');
+  historyWriteDetails(writeItems);historyReviewDetails(reviewItems);
+  fenieShadowStatus();endesaShadowStatus();
+  window.dispatchEvent(new CustomEvent('xtra-history-updated',{detail:{saved,inserted,updated,duplicates,skipped,unconfirmed,failed,complete,review,reviewItems,writeItems,fenieShadow:fenieHistoryShadowSummary(),endesaShadow:endesaHistoryShadowSummary()}}));
+  if(saved>0)window.dispatchEvent(new CustomEvent('ibt-central-data-changed',{detail:{action:'history_ingest',saved,inserted,updated}}));
+ }).catch(e=>{console.warn('Cola histórico XTRA',e);historyStatus('No se ha completado el guardado del histórico. Revisa la conexión.','review')});
 }
 const input=$('#fileInput');if(input)input.addEventListener('change',e=>enqueue(e.target.files),{capture:true});
 const dz=$('#dropZone');if(dz)dz.addEventListener('drop',e=>enqueue(e.dataTransfer?.files||[]),{capture:true});
