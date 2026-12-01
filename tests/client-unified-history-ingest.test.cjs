@@ -82,7 +82,28 @@ test('Only fully cross-checked browser input reaches customer write RPC; interna
   const internalCall=persist.indexOf("supabase.rpc('upsert_xtra_energy_history_v3'");
   assert.ok(crossCheck>0&&clientCall>crossCheck&&internalCall>clientCall);
   assert.match(persist,/if\(profile\.role==='client'\)/);
-  assert.match(history,/\['existing_unchanged','superseded_input_ignored'\]\.includes\(r\.mode\)/);
-  assert.match(history,/duplicates\+\+/);
-  assert.match(history,/Histórico: \$\{done\}\/\$\{list\.length\} · ✓ \$\{saved\} guardadas/);
+  assert.match(history,/case 'existing_unchanged'/);
+  assert.match(history,/case 'superseded_input_ignored'/);
+  assert.match(history,/case 'existing_refreshed'/);
+  assert.match(history,/case 'inserted_refacturation'/);
+  assert.match(history,/historyWriteOutcome\(r\)/);
+  assert.match(history,/outcome\.kind==='duplicate'/);
+  assert.match(history,/\$\{inserted\} nuevas · \$\{updated\} actualizadas/);
+});
+
+test('History write outcomes are derived exclusively from confirmed backend modes',()=>{
+  const vm=require('node:vm');
+  const begin=history.indexOf('function historyWriteOutcome(');
+  const end=history.indexOf('function historyWriteDetails(',begin);
+  assert.ok(begin>=0&&end>begin);
+  const classify=vm.runInNewContext(history.slice(begin,end)+';historyWriteOutcome');
+  assert.equal(classify({ok:true,mode:'inserted'}).kind,'inserted');
+  assert.equal(classify({ok:true,mode:'inserted_refacturation'}).kind,'inserted');
+  assert.equal(classify({ok:true,mode:'existing_refreshed'}).kind,'updated');
+  assert.equal(classify({ok:true,mode:'existing_unchanged'}).kind,'duplicate');
+  assert.equal(classify({ok:true,mode:'superseded_input_ignored'}).kind,'duplicate');
+  assert.equal(classify({ok:false,reason:'crosscheck_failed'}).kind,'omitted');
+  assert.equal(classify({ok:true,mode:'future_backend_mode'}).kind,'unconfirmed');
+  assert.equal(classify({ok:true}).kind,'unconfirmed');
+  assert.equal(classify(null).kind,'omitted');
 });
