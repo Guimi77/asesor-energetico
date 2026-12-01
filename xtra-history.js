@@ -541,8 +541,8 @@ function historyWriteOutcome(result){
   case 'inserted':return {kind:'inserted',label:'Nueva: guardada'};
   case 'inserted_refacturation':return {kind:'inserted',label:'Nueva rectificativa: guardada'};
   case 'existing_refreshed':return {kind:'updated',label:'Existente: actualizada'};
-  case 'existing_unchanged':return {kind:'duplicate',label:'Ya existía: sin cambios'};
-  case 'superseded_input_ignored':return {kind:'duplicate',label:'Factura sustituida: sin cambios'};
+  case 'existing_unchanged':return {kind:'duplicate',label:'Factura principal existente: sin cambios'};
+  case 'superseded_input_ignored':return {kind:'duplicate',label:'Factura principal sustituida: ignorada'};
   default:return {kind:'unconfirmed',label:'Respuesta no reconocida: verificar',reason:String(result.mode||'sin_modo')};
  }
 }
@@ -552,7 +552,7 @@ function historyWriteDetails(items){
  if(!box){box=document.createElement('div');box.id='historyWriteDetails';box.setAttribute('role','status');box.style.cssText='flex-basis:100%;width:100%;min-width:0;margin:0;padding:8px 10px;border-radius:7px;background:#eef6f5;color:#16524e;font-size:.72rem;line-height:1.55';host.appendChild(box)}
  box.replaceChildren();box.hidden=!items?.length;
  if(!items?.length)return;
- const title=document.createElement('strong');title.textContent='Resultado del histórico por factura (confirmación de base de datos)';box.appendChild(title);
+ const title=document.createElement('strong');title.textContent='Resultado de la escritura principal por factura (respuesta de base de datos)';box.appendChild(title);const note=document.createElement('div');note.textContent='Aviso: las rutinas posteriores de enriquecimiento de completitud y lectura pueden escribir datos auxiliares. Sus cambios no están cuantificados por este indicador.';note.style.marginTop='4px';box.appendChild(note);
  const list=document.createElement('div');list.style.marginTop='5px';
  for(const item of items){
   const row=document.createElement('div');
@@ -617,7 +617,7 @@ function enqueue(files){
   let saved=0,inserted=0,updated=0,duplicates=0,skipped=0,failed=0,unconfirmed=0,done=0,complete=0,review=0,skipReasons={},reviewItems=[],writeItems=[];
   resetFenieHistoryShadow();resetEndesaHistoryShadow();fenieShadowStatus();endesaShadowStatus();
   historyReviewDetails([]);historyWriteDetails([]);
-  const summary=()=>`Histórico: ${done}/${list.length} · ${inserted} nuevas · ${updated} actualizadas · ${duplicates} sin cambios · ${skipped} no guardadas · ${unconfirmed} sin confirmar · ${failed} errores · ${review} a revisar`;
+  const summary=()=>`Histórico: ${done}/${list.length} · ${inserted} nuevas · ${updated} actualizadas · ${duplicates} facturas existentes/ignoradas · ${skipped} no guardadas · ${unconfirmed} sin confirmar · ${failed} errores · ${review} a revisar`;
   historyStatus('Histórico: 0/'+list.length+' · validando y guardando…','review');
   for(const file of list){
    try{
