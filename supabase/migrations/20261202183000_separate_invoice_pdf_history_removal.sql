@@ -1,3 +1,10 @@
+-- Legacy invoice DELETE policy formerly allowed any internal user to erase
+-- rows directly, and ON DELETE CASCADE could silently remove linked PDFs.
+-- All individual removals must pass the audited SECURITY DEFINER RPC below;
+-- the existing privileged supply/client purge RPCs still work as their owner.
+drop policy if exists invoices_internal_delete on public.invoices;
+revoke delete on public.invoices from public, anon, authenticated;
+
 -- Two independent administrative operations:
 -- 1) Remove one original PDF ONLY. Structured energy history remains unchanged.
 -- 2) Remove one invoice's historical energy rows ONLY if no PDFs or linked
