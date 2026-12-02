@@ -222,6 +222,27 @@ async function run(){
     p_confirm_filename:'synthetic-a2.pdf',p_reason:'Synthetic client denial test'
   });
   assert.ok(deniedDelete.error,'Client must never call administrative PDF-only deletion');
+  const unbacked=await admin.api.rpc('admin_remove_invoice_pdf_only_v1',{
+    p_invoice_id:idA2,p_document_id:secondId.data.id,
+    p_confirm_filename:'synthetic-a2.pdf',p_reason:'Test deletion without offline backup'
+  });
+  check(unbacked.error,'Unbacked PDF deletion should return controlled rejection');
+  assert.equal(unbacked.data?.reason,'verified_external_backup_required');
+  const forgedProof=await admin.api.rpc('admin_register_verified_invoice_backup_v1',{
+    p_archive_sha256:'f'.repeat(64),p_documents:[{
+      object_path:pathA2,sha256:sha2,size_bytes:pdf2.byteLength
+    }]
+  });
+  assert.ok(forgedProof.error,'An admin browser must not be able to forge offline backup proof');
+  const verified=await service.rpc('admin_register_verified_invoice_backup_v1',{
+    p_archive_sha256:'f'.repeat(64),p_documents:[{
+      object_path:pathA2,sha256:sha2,size_bytes:pdf2.byteLength
+    }]
+  });
+  check(verified.error,'Synthetic trusted verifier receipt');
+  assert.equal(verified.data?.registered,1);
+  pass('Real API blocks irreversible PDF removal without a trusted encrypted-backup receipt');
+
   const pdfOnly=await admin.api.rpc('admin_remove_invoice_pdf_only_v1',{
     p_invoice_id:idA2,p_document_id:secondId.data.id,
     p_confirm_filename:'synthetic-a2.pdf',p_reason:'Synthetic admin PDF-only removal'
