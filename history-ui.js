@@ -694,7 +694,7 @@
       return !comparableKeys.has(p.key) || (p.missingKwh && !Number.isFinite(p.kwh)) || p.missingEur || p.supplies === 0;
     });
     if (interiorProblem) {
-      return '<div class="history-data-note history-data-note-neutral"><strong>Hay un mes sin registros suficientes.</strong>Se dejan huecos solo donde no existen datos conocidos para ese indicador; los totales medidos del resto del grupo no se eliminan.</div>';
+      return '<div class="history-data-note history-data-note-neutral"><strong>Hay un mes con datos incompletos.</strong>Se dejan huecos solo donde no existen datos conocidos para ese indicador; los totales medidos del resto del grupo no se eliminan.</div>';
     }
 
     if (expected === 1) {
