@@ -21,22 +21,47 @@ const input={client,holders:[holder],supplies:[supply],records:[
  invoice('g','2026-10-01','2026-10-31')
 ]};
 const now=new Date('2026-12-02T00:00:00Z');
-assert.equal(reports.startOfWindow('2026-10-31'),'2025-11-01');
-assert.equal(reports.coverageCheck(input.records,now).ok,true);
-const result=reports.reportData(input,{now});
+const result=reports.reportData(input);
 assert.equal(result.length,1);
-assert.equal(result[0].rows.length,6,'Exclude invoice outside 12-month window');
-assert.equal(result[0].kwh,600);
-assert.equal(result[0].total,180);
+assert.equal(result[0].rows.length,7,'Unfiltered PDF must include the complete available history');
+assert.equal(result[0].kwh,700);
+assert.equal(result[0].total,210);
 assert.equal(result[0].excess,12);
 assert.equal(result[0].reactive,10);
 assert.equal(result[0].alerts.length,2);
-assert.equal(reports.chartRows(result[0].rows,'excess').length,6);
-assert.equal(reports.coverageCheck(input.records.slice(0,5),now).ok,false,'Stale history is blocked');
-assert.equal(reports.coverageCheck(input.records.filter(r=>r.id!=='e'),now).ok,false,'Gap is blocked');
+assert.equal(reports.chartRows(result[0].rows,'excess').length,7);
+assert.equal(reports.reportData({...input,records:input.records.slice(0,5)})[0].rows.length,5,'No stale-history restriction');
+assert.equal(reports.reportData({...input,records:input.records.filter(r=>r.id!=='e')})[0].rows.length,6,'Gaps do not block report generation');
 const missing={...input,records:input.records.map(r=>r.id==='g'?{...r,reactive_cost_eur:null}:r)};
-assert.equal(reports.reportData(missing,{now})[0].reactive,null,'Missing costs must not become zero');
-assert.throws(()=>reports.reportData({...input,records:[invoice('bad','2026-10-01','2026-10-31',{validation_status:'pending'})]},{now}),/validaci/);
+assert.equal(reports.reportData(missing)[0].reactive,null,'Missing costs must not become zero');
+assert.throws(()=>reports.reportData({...input,records:[invoice('bad','2026-10-01','2026-10-31',{validation_status:'pending'})]}),/validaci/);
+// A report follows the same overlapping-invoice filters as the historical Excel.
+const oneMonth=reports.reportData({...input,from:'2026-10-01',to:'2026-10-31'})[0];
+assert.equal(oneMonth.rows.length,1);
+assert.equal(oneMonth.kwh,100);
+assert.equal(oneMonth.requestedFrom,'2026-10-01');
+assert.equal(oneMonth.requestedTo,'2026-10-31');
+assert.equal(oneMonth.from,'2026-10-01');
+const fourteen=Array.from({length:14},(_,i)=>{
+ const year=2025+Math.floor(i/12),month=i%12+1,key=year+'-'+String(month).padStart(2,'0');
+ const end=new Date(Date.UTC(year,month,0)).getUTCDate();
+ return invoice('long-'+i,key+'-01',key+'-'+end);
+});
+const many=reports.reportData({...input,records:fourteen})[0];
+assert.equal(many.rows.length,14,'More than 12 months are supported');
+assert.equal(many.kwh,1400);
+assert.equal(many.monthsCovered,14);
+assert.equal(many.from,'2025-01-01');
+assert.equal(many.to,'2026-02-28');
+const bimonthly=invoice('bimonth','2026-07-24','2026-09-10',{consumption_kwh:700,total_eur:150});
+const overlap=reports.reportData({...input,records:[bimonthly],from:'2026-08-01',to:'2026-08-31'})[0];
+assert.equal(overlap.rows.length,1,'Invoice overlapping a filtered month remains selected');
+assert.equal(overlap.kwh,700,'No invented pro-rata consumption');
+assert.equal(overlap.total,150,'No invented pro-rata amount');
+assert.equal(overlap.from,'2026-07-24');
+assert.equal(overlap.to,'2026-09-10');
+assert.throws(()=>reports.reportData({...input,from:'2026-12-01',to:'2026-11-01'}),/intervalo/);
+assert.throws(()=>reports.reportData({...input,from:'2027-01-01',to:'2027-01-31'}),/No hay periodos/);
 console.log('PDF report model tests: OK');
 
 (async()=>{
