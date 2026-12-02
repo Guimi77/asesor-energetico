@@ -18,7 +18,7 @@ const content = Buffer.from('%PDF-1.4\n% synthetic document without customer dat
 const pdf = {name:'synthetic.pdf',size:content.byteLength,
   arrayBuffer: async()=>content.buffer.slice(content.byteOffset,content.byteOffset+content.byteLength)};
 
-function setup({role='client',invoiceRows=[invoice],supplyRows=[{id:SUPPLY_ID,cups:CUPS,cups_key:CUPS}],uploadError=null,existingDocuments=[]}={}) {
+function setup({role='client',invoiceRows=[invoice],supplyRows=[{id:SUPPLY_ID,cups:CUPS,cups_key:CUPS}],uploadError=null,existingDocuments=[],metadataError=null}={}) {
   const saved=[...existingDocuments], uploads=[];
   const dataFor = table => {
     if (table==='supplies') return supplyRows;
@@ -30,7 +30,7 @@ function setup({role='client',invoiceRows=[invoice],supplyRows=[{id:SUPPLY_ID,cu
     const filters = [], result = {select(){return result},eq(field,value){filters.push([field,'eq',value]);return result},
       is(field,value){filters.push([field,'is',value]);return result},
       limit(){return result},order(){return result},
-      insert(row){this.inserting=row;return this},single(){if(this.inserting)saved.push(this.inserting);return Promise.resolve({data:{id:'document-1'},error:null})},
+      insert(row){this.inserting=row;return this},single(){if(metadataError)return Promise.resolve({data:null,error:metadataError});if(this.inserting)saved.push(this.inserting);return Promise.resolve({data:{id:'document-1'},error:null})},
       then(ok,fail) { const rows=dataFor(table).filter(row => filters.every(([key,op,value]) =>
         op==='is' ? row[key]===value : row[key]===value));
         if (this.inserting) saved.push(this.inserting);
@@ -104,4 +104,25 @@ test('already archived hash is idempotent and skips upload',async()=>{
   assert.equal(result.id,'existing-1');
   assert.equal(uploads.length,0);
   assert.equal(saved.length,1);
+});
+
+test('interrupted metadata write reports error, not success',async()=>{
+  const {api,uploads,saved}=setup({metadataError:{message:'database write failed'}});
+  const result=await api.archive(pdf,parsed);
+  assert.equal(result.status,'error');
+  assert.equal(uploads.length,1);
+  assert.equal(saved.length,0);
+});
+test('existing orphan can be linked after Storage 409',async()=>{
+  const {api,uploads,saved}=setup({uploadError:{statusCode:'409',message:'The resource already exists'}});
+  const result=await api.archive(pdf,parsed);
+  assert.equal(result.status,'stored');
+  assert.equal(uploads.length,1);
+  assert.equal(saved.length,1);
+});
+test('orphan owned by someone else is rejected by backend verification',async()=>{
+  const {api,saved}=setup({uploadError:{statusCode:'409',message:'The resource already exists'},metadataError:{code:'42501',message:'not owner'}});
+  const result=await api.archive(pdf,parsed);
+  assert.equal(result.status,'error');
+  assert.equal(saved.length,0);
 });
