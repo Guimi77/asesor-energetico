@@ -30,7 +30,7 @@ function setup({role='client',invoiceRows=[invoice],supplyRows=[{id:SUPPLY_ID,cu
     const filters = [], result = {select(){return result},eq(field,value){filters.push([field,'eq',value]);return result},
       is(field,value){filters.push([field,'is',value]);return result},
       limit(){return result},order(){return result},
-      insert(row){this.inserting=row;return this},single(){return Promise.resolve({data:{id:'document-1'},error:null})},
+      insert(row){this.inserting=row;return this},single(){if(this.inserting)saved.push(this.inserting);return Promise.resolve({data:{id:'document-1'},error:null})},
       then(ok,fail) { const rows=dataFor(table).filter(row => filters.every(([key,op,value]) =>
         op==='is' ? row[key]===value : row[key]===value));
         if (this.inserting) saved.push(this.inserting);
