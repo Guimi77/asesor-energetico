@@ -48,11 +48,16 @@
         path, file, { contentType:'application/pdf', upsert:false, cacheControl:'0' }
       );
       if (uploadError) {
-        // A concurrent upload may have completed. Confirm the metadata before claiming success.
+        // A concurrent operation may have finished the link in the meantime.
         const { data: concurrent, error: checkError } = await db.from('invoice_documents')
           .select('id').eq('invoice_id', invoiceId).eq('sha256', sha256).limit(1);
         if (!checkError && concurrent?.length) return { status:'existing', invoiceId, id:concurrent[0].id };
-        throw uploadError;
+        // A prior upload whose metadata write failed leaves the immutable object in Storage.
+        // Recover ONLY from an already-existing-object error. The database trigger verifies
+        // that this object was uploaded by the current authenticated user.
+        const code = String(uploadError.statusCode ?? uploadError.status ?? uploadError.code ?? '');
+        const message = String(uploadError.message ?? '');
+        if (code !== '409' && !/resource already exists|object already exists|duplicate/i.test(message)) throw uploadError;
       }
       const { data: userData, error: userError } = await db.auth.getUser();
       if (userError || !userData?.user?.id) throw (userError || Error('Sesión caducada'));
@@ -61,7 +66,15 @@
           original_filename:String(file.name || 'factura.pdf').slice(0,255),
           size_bytes:file.size, content_type:'application/pdf', uploaded_by:userData.user.id })
         .select('id').single();
-      if (metadataError) throw metadataError;
+      if (metadataError) {
+        // Two concurrent uploads may legitimately race to insert the same metadata row.
+        if (String(metadataError.code || '') === '23505') {
+          const { data: duplicate, error: duplicateError } = await db.from('invoice_documents')
+            .select('id').eq('invoice_id', invoiceId).eq('sha256', sha256).limit(1);
+          if (!duplicateError && duplicate?.length) return { status:'existing', invoiceId, id:duplicate[0].id };
+        }
+        throw metadataError;
+      }
       return { status:'stored', invoiceId, id:saved.id };
     } catch (error) {
       console.warn('Archivo privado de factura: no guardado', error);
