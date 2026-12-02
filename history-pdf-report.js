@@ -148,7 +148,7 @@ function chart(doc,{x=13,y,w=184,h=43,title,rows,kind,color=BRAND.teal,other=nul
   const values=series.map(p=>p.value).concat(second?second.map(p=>p.value):[]).filter(v=>v!==null);
   if(!values.length){txt(doc,'No existen medidas fiables suficientes para representar esta gráfica',x+13,y+24,8,BRAND.muted);return;}
   const ymax=Math.max(1,...values)*1.12;
-  const left=x+26,right=x+w-10,top=y+15,bottom=y+h-12;
+  const left=x+26,right=x+w-10,top=y+(second?21:15),bottom=y+h-12;
   const height=Math.max(2,bottom-top),width=right-left;
   txt(doc,(ymax/1).toLocaleString('es-ES',{maximumFractionDigits:unit==='€/kWh'?3:0}),left-3,top+1,6.1,BRAND.muted,false,{align:'right'});
   txt(doc,(ymax/2).toLocaleString('es-ES',{maximumFractionDigits:unit==='€/kWh'?3:0}),left-3,top+height/2+1,6.1,BRAND.muted,false,{align:'right'});
@@ -173,10 +173,10 @@ function chart(doc,{x=13,y,w=184,h=43,title,rows,kind,color=BRAND.teal,other=nul
     if(i>=0)txt(doc,fmtShort(peak,2)+(unit==='€'?' €':unit==='kW'?' kW':''),px(i),Math.max(top+2,py(peak)-2),6.2,BRAND.dark,true,{align:'center'});
   }
   if(second){
-    rgb(doc,color,'stroke');doc.setLineWidth(.5);doc.line(x+25,y+h-5,x+31,y+h-5);
-    txt(doc,'Máximo fiable',x+33,y+h-4.3,6.3,BRAND.muted);
-    rgb(doc,otherColor,'stroke');doc.setLineDashPattern([1,1],0);doc.line(x+77,y+h-5,x+83,y+h-5);doc.setLineDashPattern([],0);
-    txt(doc,'Potencia contratada',x+85,y+h-4.3,6.3,BRAND.muted);
+    rgb(doc,color,'stroke');doc.setLineWidth(.5);doc.line(x+25,y+14,x+31,y+14);
+    txt(doc,'Máximo fiable',x+33,y+14.7,6.3,BRAND.muted);
+    rgb(doc,otherColor,'stroke');doc.setLineDashPattern([1,1],0);doc.line(x+77,y+14,x+83,y+14);doc.setLineDashPattern([],0);
+    txt(doc,'Potencia contratada',x+85,y+14.7,6.3,BRAND.muted);
   }
 }
 function infoBand(doc,amount,detail){
@@ -208,7 +208,7 @@ function renderSummary(doc,data,logo){
     ['ENERGÍA REACTIVA',compactMoney(data.reactive),'Concepto facturado']
   ];
   metrics.forEach((m,i)=>{
-    const x=13+i*47;rect(doc,x,110,43.5,32,i>1?BRAND.cream:BRAND.light);
+    const x=13+i*46.7;rect(doc,x,110,43.5,32,i>1?BRAND.cream:BRAND.light);
     txt(doc,m[0],x+3.4,116,7.2,BRAND.muted,true,{maxWidth:37});
     txt(doc,m[1],x+3.4,128,11.7,i>1?BRAND.red:BRAND.dark,true,{maxWidth:37});
     txt(doc,m[2],x+3.4,137,6.5,BRAND.muted);
