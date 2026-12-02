@@ -20,6 +20,8 @@ jobs:
           node-version: '22'
       - name: Install standalone PDF renderer
         run: npm install --prefix /tmp/ibt-pdf-qa --no-save --no-audit --no-fund jspdf@2.5.2
+      - name: Install PDF inspection utilities
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
       - name: Render report with synthetic records
         run: |
           NODE_PATH=/tmp/ibt-pdf-qa/node_modules node tests/history-pdf-render-smoke.cjs /tmp/ibt-pdf-report-smoke.pdf
