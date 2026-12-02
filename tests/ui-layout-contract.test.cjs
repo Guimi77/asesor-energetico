@@ -2,6 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
+const crypto=require('node:crypto');
 const path=require('node:path');
 
 const root=path.join(__dirname,'..');
@@ -36,7 +37,11 @@ test('administrative database usage is isolated in Configuración',()=>{
   assert.doesNotMatch(dbUi,/const view = \$\('#clientesView'\)/);
   assert.match(html,/id="settingsView"/);
   assert.match(html,/internal-db-usage\.css\?v=/);
-  assert.match(html,/internal-db-usage\.js\?v=fed0836b0ca2/);
+  // Preserve the layout contract while checking that the browser gets the
+  // current version of the script, rather than a stale hard-coded filename.
+  const source=fs.readFileSync(path.join(root,'internal-db-usage.js'));
+  const hash=crypto.createHash('sha1').update('blob '+source.length+'\\0').update(source).digest('hex').slice(0,12);
+  assert.match(html,new RegExp('internal-db-usage\\\\.js\\\\?v='+hash));
 });
 
 test('database usage keeps its compact grid presentation contract',()=>{
