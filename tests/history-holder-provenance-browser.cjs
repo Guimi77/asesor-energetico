@@ -71,6 +71,7 @@ const ExcelJS = require('exceljs');
             in(key, values) { rows = rows.filter(row => values.includes(row[key])); return query; },
             gte(key, value) { rows = rows.filter(row => row[key] >= value); return query; },
             lte(key, value) { rows = rows.filter(row => row[key] <= value); return query; },
+            range(start, end) { rows = rows.slice(start, end + 1); return query; },
             then(resolve, reject) {
               const data = rows.map(row => Object.fromEntries(fields.filter(field => field in row).map(field => [field, row[field]])));
               return Promise.resolve({ data: structuredClone(data), error: null }).then(resolve, reject);
