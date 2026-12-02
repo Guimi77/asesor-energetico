@@ -100,6 +100,51 @@
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
+  // Administrative purges write a transactional outbox. The Storage API is the
+  // only supported way to remove the physical PDFs; never DELETE storage.objects
+  // with SQL. A failed operation stays queued for a later retry.
+  let cleanupBusy = false;
+  async function cleanupPending() {
+    if (window.ibtCurrentProfile?.role !== 'admin' || !window.ibtSupabase) {
+      return { status:'skipped', removed:0, failed:0 };
+    }
+    if (cleanupBusy) return { status:'busy', removed:0, failed:0 };
+    cleanupBusy = true;
+    const db = window.ibtSupabase;
+    let removed = 0, failed = 0, pending = 0;
+    try {
+      const {data:jobs,error} = await db.rpc('admin_pending_invoice_file_deletions',{p_limit:50});
+      if (error) {
+        if (error.code === 'PGRST202' || error.code === '42883') return {status:'not_installed',removed,failed};
+        throw error;
+      }
+      for (const job of jobs || []) {
+        const item = String(job.object_path || '');
+        if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\\/[0-9a-f]{64}\\.pdf$/.test(item)) {
+          failed++; continue;
+        }
+        try {
+          const {error:deleteError} = await db.storage.from(BUCKET).remove([item]);
+          if (deleteError) throw deleteError;
+          // The backend verifies the object is absent before closing the job.
+          const {data:ack,error:ackError} = await db.rpc('admin_confirm_invoice_file_deletion',{p_object_path:item});
+          if (ackError || !ack?.ok) throw (ackError || Error(ack?.reason || 'No se confirmó la eliminación física'));
+          removed++;
+        } catch (e) {
+          failed++;
+          console.warn('Documento pendiente de eliminación', e);
+          await db.rpc('admin_note_invoice_file_deletion_failure',{
+            p_object_path:item,p_error:String(e?.message || e).slice(0,200)
+          }).catch?.(()=>{});
+        }
+      }
+      pending = (jobs || []).length === 50 ? 1 : failed;
+      return {status:failed || pending ? 'pending' : 'complete', removed, failed, pending};
+    } catch (e) {
+      console.warn('Limpieza de documentos pendiente', e);
+      return {status:'error',removed,failed,pending,reason:String(e?.message || e)};
+    } finally { cleanupBusy=false; }
+  }
   let docs = [];
   async function reload() {
     const panel = $('#invoiceArchivePanel'), content = $('#invoiceArchiveContent');
@@ -187,7 +232,7 @@
     mount();
     reload();
   }
-  window.IBTInvoiceDocuments = { archive, reload, activate, bucket:BUCKET };
+  window.IBTInvoiceDocuments = { archive, reload, activate, cleanupPending, bucket:BUCKET };
   window.addEventListener('ibt-role-changed', activate);
   window.addEventListener('xtra-history-updated', reload);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', activate, { once:true });
