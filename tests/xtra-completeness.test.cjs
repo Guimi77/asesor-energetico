@@ -152,7 +152,7 @@ test('Historical persistence routes Endesa through the validated shared parser',
 test('Limpiar análisis elimina estados transitorios del cargador y permite el siguiente lote',()=>{
  assert(source.includes("const clearData=$('#clearData');if(clearData)clearData.addEventListener('click',clearHistoryUploadUi,{capture:true});"));
  assert(source.includes("el.hidden=false;el.style.display='';el.textContent=text"));
- assert(source.includes("for(const selector of ['#historyUploadStatus','#historyReviewDetails','#fenieShadowStatus','#endesaShadowStatus'])"));
+ assert(source.includes("for(const selector of ['#historyUploadStatus','#historyReviewDetails','#historyWriteDetails','#fenieShadowStatus','#endesaShadowStatus'])"));
  assert(folderUpload.includes("clearData.addEventListener('click',()=>{clearFolderStatus(true);setFileMode();},{capture:true})"));
  assert(folderUpload.includes("if (input.dataset.folderMode !== '1') { clearFolderStatus(); return; }"));
  assert(folderUpload.includes("if (!entries.some(entry => entry.isDirectory)) { clearFolderStatus(); return; }"));
@@ -162,8 +162,10 @@ test('Limpiar análisis elimina estados transitorios del cargador y permite el s
 
 test('El estado de histórico es legible y ocupa su propia fila en el cargador',()=>{
  assert(source.includes("flex-basis:100%;width:100%;min-width:0"));
- assert(source.includes('Histórico: ${done}/${list.length} · ✓ ${saved} guardadas'));
- assert(source.includes('${complete} completas · ${review} a revisar · ${failed} errores'));
+ assert(source.includes('Histórico: ${done}/${list.length} · ${inserted} nuevas · ${updated} actualizadas'));
+ assert(source.includes("historyStatus(summary().replace('Histórico: ','Histórico: ✓ ')"));
+ assert(source.includes('${failed} errores · ${review} a revisar'));
+ assert(source.includes("historyWriteDetails(writeItems);historyReviewDetails(reviewItems)"));
  assert(!source.includes('Histórico terminado: ${done}/${list.length}'));
 });
 
@@ -199,7 +201,7 @@ test('El progreso masivo no incrusta el texto del histórico en su propio estado
 
 test('Los motivos de no guardado del histórico se muestran en español claro',()=>{
  assert(source.includes("existing_invoice_differs:'diferencias con el histórico que requieren revisión'"));
- assert(source.includes('no guardadas${skipSummary(skipReasons)}'));
+ assert(source.includes("no guardadas${skipped?skipSummary(skipReasons):''}"));
  assert(!source.includes('omitidas${skipSummary(skipReasons)}'));
 });
 
