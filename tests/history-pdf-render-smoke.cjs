@@ -43,7 +43,7 @@ const data={
 };
 assert.ok(logo.symbol&&logo.wordmark,'Smoke test must exercise the horizontal logo from the actual brand source');
 const doc=engine.renderSupply(jsPDF,data,logo);
-assert.equal(doc.internal.getNumberOfPages(),4);
+assert.equal(doc.internal.getNumberOfPages(),6);
 const out=path.resolve(process.argv[2]||'/tmp/ibt-pdf-report-smoke.pdf');
 fs.writeFileSync(out,Buffer.from(doc.output('arraybuffer')));
 console.log('Rendered synthetic PDF:',out);

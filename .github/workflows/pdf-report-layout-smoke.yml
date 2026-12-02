@@ -26,18 +26,24 @@ jobs:
         run: |
           python -m pip install --quiet Pillow
           python tests/pdf-logo-preview.py
+      - name: Validate report model and technical rules
+        run: |
+          node tests/history-pdf-report.test.cjs
+          node --test tests/technical-field-actions.test.cjs
       - name: Render report with synthetic records
         run: |
           NODE_PATH=/tmp/ibt-pdf-qa/node_modules node tests/history-pdf-render-smoke.cjs /tmp/ibt-pdf-report-smoke.pdf
-          test "$(pdfinfo /tmp/ibt-pdf-report-smoke.pdf | awk '/^Pages:/ {print $2}')" = "4"
+          test "$(pdfinfo /tmp/ibt-pdf-report-smoke.pdf | awk '/^Pages:/ {print $2}')" = "6"
           pdftotext -layout /tmp/ibt-pdf-report-smoke.pdf /tmp/ibt-pdf-report-smoke.txt
           grep -q 'Diagnóstico de facturación' /tmp/ibt-pdf-report-smoke.txt
           grep -q 'Evolución del suministro' /tmp/ibt-pdf-report-smoke.txt
           grep -q 'Excesos de potencia' /tmp/ibt-pdf-report-smoke.txt
           grep -q 'Energía reactiva' /tmp/ibt-pdf-report-smoke.txt
+          grep -q 'Actuaciones técnicas a valorar' /tmp/ibt-pdf-report-smoke.txt
+          grep -q 'Reactiva capacitiva' /tmp/ibt-pdf-report-smoke.txt
           mkdir -p /tmp/ibt-pdf-pages
-          pdftoppm -f 1 -l 4 -scale-to 1100 -png /tmp/ibt-pdf-report-smoke.pdf /tmp/ibt-pdf-pages/report >/dev/null 2>&1
-          test "$(find /tmp/ibt-pdf-pages -name '*.png' | wc -l)" = "4"
+          pdftoppm -f 1 -l 6 -scale-to 1100 -png /tmp/ibt-pdf-report-smoke.pdf /tmp/ibt-pdf-pages/report >/dev/null 2>&1
+          test "$(find /tmp/ibt-pdf-pages -name '*.png' | wc -l)" = "6"
       - name: Publish synthetic report and page previews for review
         uses: actions/upload-artifact@v4
         with:

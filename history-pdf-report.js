@@ -309,12 +309,42 @@ function renderReactive(doc,data,logo){
   wrapped(doc,'Inspección y medición · Diagnóstico de compensación · Dimensionado si procede · Seguimiento de facturas.',17,262,175,7.6);
   footer(doc,data,'Reactiva');
 }
+// One technical sheet per detected alert: retain the original graph and alert layout.
+function renderTechnicalRequirements(doc,data,logo,kind){
+  const rules=root.IBTTechnicalFieldActions || (typeof require==='function'?require('./technical-field-actions.js'):null);
+  if(!rules)throw Error('Falta el núcleo de actuaciones técnicas; no se puede generar un informe incompleto.');
+  const guidance=kind==='excess'?rules.excessGuidance():rules.reactiveGuidance();
+  pageShell(doc,data,logo,kind==='excess'?'Requisitos · Potencia':'Requisitos · Reactiva');
+  heading(doc,'Actuaciones técnicas a valorar',kind==='excess'
+    ?'Información previa a cualquier aumento de potencia'
+    :'Información previa a cualquier corrección de energía reactiva');
+  rect(doc,13,72,184,30,BRAND.light,BRAND.line);
+  txt(doc,guidance.title,18,80,10,BRAND.teal,true);
+  wrapped(doc,guidance.explanation,18,87,173,8.5,BRAND.dark);
+  txt(doc,'COMPROBACIONES Y POSIBLES TRABAJOS DE CAMPO',14,113,9,BRAND.teal,true);
+  let y=123;
+  guidance.requirements.forEach((item,index)=>{
+    txt(doc,String(index+1).padStart(2,'0'),16,y,8.5,BRAND.orange,true);
+    const bottom=wrapped(doc,item,30,y,160,8.5,BRAND.dark);
+    y=Math.max(y+19,bottom+9);
+  });
+  y=Math.max(y+1,210);
+  txt(doc,'COSTES Y CONDICIONES',14,y,9,BRAND.teal,true);
+  y=wrapped(doc,guidance.costs,14,y+8,181,8.5,BRAND.dark)+10;
+  rect(doc,13,y,184,25,BRAND.cream,BRAND.line);
+  txt(doc,'PENDIENTE DE COMPROBACIÓN',17,y+7,8,BRAND.orange,true);
+  wrapped(doc,guidance.status,17,y+14,175,8,BRAND.dark);
+  txt(doc,'La factura no acredita las condiciones físicas del suministro. Informe orientativo, sujeto a verificación.',14,276,7.2,BRAND.muted);
+  footer(doc,data,kind==='excess'?'Requisitos potencia':'Requisitos reactiva');
+}
 function renderSupply(jsPDF,data,logo){
   const doc=new jsPDF({orientation:'portrait',unit:'mm',format:'a4'});
   renderSummary(doc,data,logo);
   renderEvolution(doc,data,logo);
   if(data.alerts.some(a=>a.kind==='excess'))renderExcess(doc,data,logo);
   if(data.alerts.some(a=>a.kind==='reactive'))renderReactive(doc,data,logo);
+  if(data.alerts.some(a=>a.kind==='excess'))renderTechnicalRequirements(doc,data,logo,'excess');
+  if(data.alerts.some(a=>a.kind==='reactive'))renderTechnicalRequirements(doc,data,logo,'reactive');
   doc.setProperties({title:'Informe energético · '+data.cups,subject:'Informe de facturación por suministro',author:'ELECTRICA BT MALLORCA S.L.'});
   return doc;
 }

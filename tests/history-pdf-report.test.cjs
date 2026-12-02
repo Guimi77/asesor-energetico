@@ -89,11 +89,13 @@ console.log('PDF report model tests: OK');
       {kind:'reactive',action:'Medir factor de potencia y verificar condensadores.'}
     ]};
   const pdf=reports.renderSupply(MockPDF,input,{data:'logo',ratio:2.9});
-  assert.equal(pdf.internal.getNumberOfPages(),4,'Reference layout has summary, evolution, excess and reactive pages');
-  assert.equal(images.length,4,'Logo appears on every page');
+  assert.equal(pdf.internal.getNumberOfPages(),6,'Original four report pages and two conditional technical requirement pages');
+  assert.equal(images.length,6,'Logo appears on every page');
   images.forEach(img=>assert.ok(Math.abs(img.w/img.h-2.9)<1e-8,'Logo must preserve natural aspect ratio'));
   for(const name of ['Diagnóstico de facturación','Evolución del suministro','Excesos de potencia','Energía reactiva','PRÓXIMOS PASOS PROPUESTOS'])
     assert.ok(texts.some(x=>x.value.includes(name)),'Reference must include '+name);
   assert.ok(texts.some(x=>x.value.includes('Potencia contratada')),'Power chart legend is present');
+  assert.ok(texts.some(x=>x.value.includes('medida indirecta')),'Power requirements explain indirect metering');
+  assert.ok(texts.some(x=>x.value.includes('capacitiva')),'Reactive requirements distinguish capacitive reactive energy');
   console.log('Reference layout contract tests: OK');
 })();
