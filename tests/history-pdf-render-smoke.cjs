@@ -1,0 +1,43 @@
+'use strict';
+const fs=require('node:fs');
+const path=require('node:path');
+const assert=require('node:assert/strict');
+const {jsPDF}=require('jspdf');
+const engine=require('../history-pdf-report.js');
+const root=path.join(__dirname,'..');
+const logoBytes=fs.readFileSync(path.join(root,'assets/energia-bt-inferior.jpg'));
+const image='data:image/jpeg;base64,'+logoBytes.toString('base64');
+const imageInfo=new jsPDF().getImageProperties(image);
+const logo={data:image,ratio:imageInfo.width/imageInfo.height};
+const rows=Array.from({length:12},(_,i)=>{
+ const index=i+10,year=2025+Math.floor(index/12),month=index%12+1;
+ const last=new Date(Date.UTC(year,month,0)).getUTCDate();
+ const key=year+'-'+String(month).padStart(2,'0');
+ return {id:'synthetic-'+i,invoice_number:'F-'+i,supply_id:'s',
+   billing_start:key+'-01',billing_end:key+'-'+last,validation_status:'valid',
+   consumption_kwh:6000+i*700,total_eur:1200+i*120,energy_cost_eur:820+i*75,
+   excess_cost_eur:i===0?0:100+i*9,reactive_cost_eur:12+i*2,tariff:'3.0TD',
+   invoice_maximeters:[{period:1,reliable:true,maximeter_kw:51+i*2}],
+   invoice_power_periods:[{period:1,contracted_kw:42}]};
+});
+const data={
+ client:{id:'c',name:'CLIENTE DEMOSTRACIÓN'},
+ holder:{id:'h',legal_name:'TITULAR SINTÉTICO'},
+ supply:{id:'s',cups:'ES00000000000000000000',address:'CALLE SINTÉTICA 37, 2º A, CIUDAD DE EJEMPLO 00000'},
+ cups:'ES00000000000000000000',
+ rows,from:rows[0].billing_start,to:rows.at(-1).billing_end,monthsCovered:12,
+ kwh:rows.reduce((s,r)=>s+r.consumption_kwh,0),
+ total:rows.reduce((s,r)=>s+r.total_eur,0),
+ excess:rows.reduce((s,r)=>s+r.excess_cost_eur,0),
+ reactive:rows.reduce((s,r)=>s+r.reactive_cost_eur,0),
+ alerts:[
+  {kind:'excess',action:'Obtener curvas de carga, estudiar los excesos por periodo y comparar escenarios contractuales.'},
+  {kind:'reactive',action:'Medir el factor de potencia e inspeccionar la compensación de reactiva antes de corregir.'}
+ ]
+};
+assert.ok(Math.abs(logo.ratio-imageInfo.width/imageInfo.height)<1e-10);
+const doc=engine.renderSupply(jsPDF,data,logo);
+assert.equal(doc.internal.getNumberOfPages(),4);
+const out=path.resolve(process.argv[2]||'/tmp/ibt-pdf-report-smoke.pdf');
+fs.writeFileSync(out,Buffer.from(doc.output('arraybuffer')));
+console.log('Rendered synthetic PDF:',out);
