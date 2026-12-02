@@ -6,6 +6,8 @@
 - El archivo se asocia mediante el **`invoice_id` devuelto por el backend**, nunca por longitud del CUPS, por un sufijo territorial o mediante un filtro visual. Una factura puede mostrar el CUPS con sufijo opcional (por ejemplo `0F`) o sin él.
 - El contenido del PDF no se cambia al archivar. SHA-256 evita duplicar una misma factura binaria; la ruta es `<invoice_uuid>/<sha256>.pdf`.
 - El CUPS es dato de origen y búsqueda, no una prueba independiente de autorización ni una causa de rechazo del PDF por el sufijo. Una identidad ambigua o un ID de factura no confirmado impide **vincular** automáticamente el archivo y genera aviso; no convierte una factura válida en inválida.
+- `invoice_documents.client_id` conserva el cliente autorizado **en el momento del archivo**. Un cambio posterior de titular, contrato o suministro no traspasa los PDF originales al nuevo cliente.
+- Si la identificación fiscal histórica contradice a la del titular actual, se detiene la vinculación documental para revisión, sin invalidar la factura energética. Se normaliza el prefijo opcional `ES` del NIF/CIF.
 - El bucket `invoice-originals` **nunca es público**. Los PDF y metadatos solo son accesibles con sesión válida y RLS de cliente/suministro. No crear URLs públicas, no copiar originales reales a GitHub.
 - Las pruebas permanentes usan solamente facturas sintéticas. No enviar PDF privados a servicios de OCR, scripts externos o conectores sin revisar previamente el destino y autorización.
 
@@ -36,6 +38,21 @@ El backup normal de PostgreSQL **no contiene los binarios** de Supabase Storage.
 3. Verificar una restauración de muestra en entorno aislado, comparando SHA-256 y comprobando aislamiento RLS. El manifiesto de copia y los PDF no van a GitHub.
 4. Registrar revisiones, incidencias y operaciones destructivas. Un documento rectificado debe seguir asociado a su factura original para auditoría; el historial no debe contabilizarla dos veces.
 
+
+### Respaldo cifrado y restaurabilidad
+
+Existe una utilidad local de exportación cifrada con AES-256-GCM y scrypt. Requiere un equipo autorizado, un directorio nuevo en un volumen protegido y las variables de entorno `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` y `BT_INVOICE_BACKUP_PASSPHRASE`. No introducir secretos en GitHub ni en el navegador.
+
+```bash
+node scripts/private-invoice-backup.mjs backup /ruta/privada/copia-nueva
+node scripts/private-invoice-backup.mjs verify /ruta/privada/copia-nueva
+```
+
+La copia guarda los PDF **cifrados** y un manifiesto también cifrado con `invoice_id`, `client_id`, hash, ruta y metadatos. `verify` descifra exclusivamente en memoria, comprueba los hashes originales y no crea archivos PDF en claro. No debe interpretarse una prueba sintética como una copia real verificada. Antes de activar la retención de originales reales hay que validar el destino externo, cifrado, política de conservación y restauración en entorno aislado.
+
+Por diseño, el script no restaura automáticamente ni sobreescribe objetos de producción. Para recuperar un proyecto, restaurar primero datos y relaciones y luego los binarios por Storage API en un destino controlado, verificando SHA-256 y aislamiento RLS. El manifiesto de copia y los PDF no van a GitHub.
+
+Revocar permisos RLS puede no invalidar inmediatamente una respuesta previamente cacheada con JWT todavía vigente. Mantener `cacheControl` bajo, sesiones cortas y considerar la purga CDN cuando proceda; no prometer revocación retroactiva de un archivo ya descargado.
 ## Despliegue seguro
 
 1. Verificar regresiones existentes, tests Node y suite PostgreSQL 17 de aislamiento RLS, purgas y reintentos. **No actualizar baselines para ocultar fallos.**
