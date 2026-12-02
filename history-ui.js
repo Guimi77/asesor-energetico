@@ -588,12 +588,24 @@
       const ids = [...new Set(rows.map(r => r.supply_id).filter(Boolean))].sort();
       const missingKwh = rows.filter(r => chartConsumption(r) === null).length;
       const missingEur = rows.filter(r => !numeric(r.total_eur)).length;
-      result.push({ key, kwh: rows.length && !missingKwh ? total.kwh : null, eur: rows.length && !missingEur ? total.eur : null,
+      // Preserve every verified contribution: an unread meter cannot erase consumption
+      // measured for the other supplies in the portfolio.
+      const knownKwhRows = rows.filter(r => chartConsumption(r) !== null);
+      const knownCostRows = rows.filter(r => chartConsumption(r) !== null && numeric(r.total_eur));
+      const knownKwh = knownKwhRows.length ? knownKwhRows.reduce((sum,r)=>sum+chartConsumption(r),0) : null;
+      const pairedKwh = knownCostRows.reduce((sum,r)=>sum+chartConsumption(r),0);
+      const pairedEur = knownCostRows.reduce((sum,r)=>sum+Number(r.total_eur),0);
+      result.push({ key, kwh:knownKwh, eur:rows.length && !missingEur ? total.eur : null,
+        // A ratio of total group spend to partial consumption is misleading.
+        // Match exactly the same known-consumption invoices in numerator and denominator.
+        costKwh:pairedKwh>0?pairedKwh:null,costEur:pairedKwh>0?pairedEur:null,
         exportedKwh: rows.length ? (total.compensationDetailComplete ? total.exportedKwh : null) : null,
         compensationEur: rows.length ? total.compensationEur : null,
         hasCompensation: !!total?.hasCompensation,
-        supplies: ids.length, supplySet: JSON.stringify(ids), records: rows.length, missingKwh, missingEur,
-        zeroRecords: rows.filter(r => chartConsumption(r) === 0).length });
+        supplies: ids.length, measuredSupplies:new Set(knownKwhRows.map(r=>r.supply_id)).size,
+        supplySet: JSON.stringify(ids), records: rows.length, missingKwh, missingEur,
+        zeroRecords: rows.filter(r => chartConsumption(r) === 0).length,
+        chartReadingPartial:missingKwh>0 && knownKwhRows.length>0 });
       let y = Number(key.slice(0,4)), m = Number(key.slice(5,7)) + 1;
       if (m === 13) { y++; m = 1; }
       key = String(y).padStart(4,'0') + '-' + String(m).padStart(2,'0');
@@ -674,14 +686,14 @@
     const segments = coords.slice(1).map((c,i) => {
       const previous = coords[i];
       if (previous.y === null || c.y === null) return '';
-      const partial = !!(previous.p.chartPartial || c.p.chartPartial);
+      const partial = !!(previous.p.chartPartial || c.p.chartPartial || previous.p.chartReadingPartial || c.p.chartReadingPartial);
       return `<path d="M ${previous.x.toFixed(1)} ${previous.y.toFixed(1)} L ${c.x.toFixed(1)} ${c.y.toFixed(1)}" fill="none" stroke="${partial ? '#c62828' : '#1834b8'}" stroke-width="2.5"${partial ? ' stroke-dasharray="6 4" data-partial-segment="true"' : ''}/>`;
     }).join('');
     const guides = ticks.map((v,i) => { const y = padT + innerH - innerH * i / (ticks.length - 1); return `<line x1="${padL}" y1="${y}" x2="${W-padR}" y2="${y}" stroke="#e4eaf1"/><text class="history-axis-value" x="${padL-8}" y="${y+4}" text-anchor="end" font-size="12" fill="#65758a">${esc(formatter(v))}</text>`; }).join('');
     const labels = chartAxisLabels(coords, H);
     const dots = coords.map(c => {
       if (c.p.chartExcluded) return '';
-      const coverage = Number.isInteger(c.p.supplies) ? ` · ${c.p.supplies} CUPS con registros · ${c.p.records} periodo(s)` : '';
+      const coverage = Number.isInteger(c.p.supplies) ? ` · ${c.p.supplies} CUPS con registros · ${c.p.records} periodo(s)`+(c.p.chartReadingPartial?' · consumo parcial, faltan lecturas':'') : '';
       const label = esc(chartPointLabel(c.p) + ': ' + (c.p.chartPartial ? 'datos parciales, no comparables' : c.value === null ? 'sin datos completos' : formatter(c.value)) + chartPointContext(c.p,field) + coverage);
       return c.y === null ? `<text class="history-chart-missing" data-month="${esc(c.p.key)}" x="${c.x}" y="${padT+innerH-7}" text-anchor="middle" font-size="12" fill="#65758a">—<title>${label}</title></text>` : `<circle data-month="${esc(c.p.key)}" data-value="${c.value}" data-supplies="${c.p.supplies ?? ''}"${c.p.chartPartial ? ' data-partial="true"' : ''} cx="${c.x}" cy="${c.y}" r="${c.p.chartPartial ? '5' : '3.5'}" fill="${c.p.chartPartial ? '#c62828' : '#1834b8'}"><title>${label}</title></circle>`;
     }).join('');
@@ -697,7 +709,7 @@
     const pointLabel=p=>p?.label||monthLabel(p?.key);
     const pointContext=p=>p?.chartMode==='period'&&p?.billingDays?' · '+p.billingDays+' días':'';
     const W=680,H=192,padL=106,padR=40,padT=12,padB=40;
-    const values=points.map(p=>Number.isFinite(p.kwh)&&p.kwh>0&&Number.isFinite(p.eur)?p.eur/p.kwh:null);
+    const values=points.map(p=>{const kwh=p.chartMode==='period'?p.kwh:p.costKwh;const eur=p.chartMode==='period'?p.eur:p.costEur;return Number.isFinite(kwh)&&kwh>0&&Number.isFinite(eur)?eur/kwh:null;});
     const valid=values.filter(v=>v!==null&&Number.isFinite(v));
     const max=Math.max(...valid,0.01),min=Math.min(...valid,0),span=Math.max(max-min,0.01);
     const innerW=W-padL-padR,innerH=H-padT-padB;
@@ -710,7 +722,7 @@
     const segments=coords.slice(1).map((c,i)=>{
       const previous=coords[i];
       if(previous.y===null||c.y===null)return'';
-      const partial=!!(previous.p.chartPartial||c.p.chartPartial);
+      const partial=!!(previous.p.chartPartial||c.p.chartPartial||previous.p.chartReadingPartial||c.p.chartReadingPartial);
       return '<path d="M '+previous.x.toFixed(1)+' '+previous.y.toFixed(1)+' L '+c.x.toFixed(1)+' '+c.y.toFixed(1)+'" fill="none" stroke="'+(partial?'#c62828':'#1834b8')+'" stroke-width="2.5"'+(partial?' stroke-dasharray="6 4" data-partial-segment="true"':'')+'/>';
     }).join('');
     const guides=[0,.5,1].map(f=>{
@@ -722,7 +734,7 @@
       if(c.p.chartExcluded)return'';
       return c.y===null?
         '<text class="history-cost-missing" data-month="'+esc(c.p.key)+'" x="'+c.x+'" y="'+(padT+innerH-7)+'" text-anchor="middle" font-size="12" fill="#65758a">—<title>'+esc(pointLabel(c.p))+': '+(c.p.chartPartial?'datos parciales, no comparables':'sin dato calculable de €/kWh')+'</title></text>':
-        '<circle data-month="'+esc(c.p.key)+'" data-cost="'+c.value+'"'+(c.p.chartPartial?' data-partial="true"':'')+' cx="'+c.x+'" cy="'+c.y+'" r="'+(c.p.chartPartial?'5':'3.5')+'" fill="'+(c.p.chartPartial?'#c62828':'#1834b8')+'"><title>'+esc(pointLabel(c.p))+': '+esc(qty(c.value,4))+' €/kWh'+(c.p.chartPartial?' · dato parcial, no comparable':'')+pointContext(c.p)+(Number.isInteger(c.p.supplies)?' · '+c.p.supplies+' CUPS con registros · '+c.p.records+' periodo(s)':'')+'</title></circle>';
+        '<circle data-month="'+esc(c.p.key)+'" data-cost="'+c.value+'"'+(c.p.chartPartial?' data-partial="true"':'')+' cx="'+c.x+'" cy="'+c.y+'" r="'+(c.p.chartPartial?'5':'3.5')+'" fill="'+(c.p.chartPartial?'#c62828':'#1834b8')+'"><title>'+esc(pointLabel(c.p))+': '+esc(qty(c.value,4))+' €/kWh'+(c.p.chartPartial?' · dato parcial, no comparable':c.p.chartReadingPartial?' · €/kWh solo de facturas con consumo conocido':'')+pointContext(c.p)+(Number.isInteger(c.p.supplies)?' · '+c.p.supplies+' CUPS con registros · '+c.p.records+' periodo(s)':'')+'</title></circle>';
     }).join('');
     return '<svg class="history-svg" width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Evolución del coste medio en euros por kilovatio hora">'+guides+segments+dots+labels+'</svg>';
   }
