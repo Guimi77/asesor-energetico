@@ -329,6 +329,6 @@ async function exportSelection(input,options={}){
   else{if(!root.JSZip)throw Error('Falta el compresor ZIP.');const zip=new root.JSZip();files.forEach(f=>zip.file(f.name,f.blob));const blob=await zip.generateAsync({type:'blob'});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='ENERGIA_BT_INFORMES_12_MESES.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}
   return {files:files.length,records:reports.reduce((n,r)=>n+r.rows.length,0)};
 }
-const api=Object.freeze({startOfWindow,coverageCheck,reportData,chartRows,ensurePdfLibrary,exportSelection});
+const api=Object.freeze({startOfWindow,coverageCheck,reportData,chartRows,renderSupply,ensurePdfLibrary,exportSelection});
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.IBTHistoryPdfReport=api;
 })(typeof globalThis!=='undefined'?globalThis:this);
