@@ -40,9 +40,26 @@ test('encrypted backup HTTP export and offline recovery check use only synthetic
   const dir=await mkdtemp(join(tmpdir(),'bt-archive-test-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
   const output=join(dir,'encrypted-only');
-  const server=createServer((req,res)=>{
+  const registrations=[];
+  const server=createServer(async(req,res)=>{
     if(req.headers.authorization!=='Bearer '+fakeKey||req.headers.apikey!==fakeKey){
       res.writeHead(401).end();return;
+    }
+    if(req.method==='POST' && req.url==='/rest/v1/rpc/admin_register_verified_invoice_backup_v1'){
+      const chunks=[];
+      for await (const chunk of req)chunks.push(chunk);
+      const payload=JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      assert.match(payload.p_archive_sha256,/^[a-f0-9]{64}$/);
+      assert.equal(payload.p_documents.length,1);
+      const doc=payload.p_documents[0];
+      assert.equal(doc.object_path,objectPath);
+      assert.equal(doc.sha256,sha);
+      assert.equal(doc.size_bytes,binary.length);
+      assert.ok(!JSON.stringify(payload).includes('synthetic-name.pdf'),'No plaintext customer name transmitted');
+      registrations.push(payload);
+      res.setHeader('content-type','application/json');
+      res.end(JSON.stringify({ok:true,registered:payload.p_documents.length}));
+      return;
     }
     if(req.url.startsWith('/rest/v1/invoice_documents')){
       res.setHeader('content-type','application/json');
@@ -77,6 +94,13 @@ test('encrypted backup HTTP export and offline recovery check use only synthetic
   const offline=await runCli('verify',output,{BT_INVOICE_BACKUP_PASSPHRASE:passphrase});
   assert.equal(offline.code,0,offline.err);
   assert.match(offline.out,/1 PDFs/);
+  const proof=await runCli('register',output,env);
+  assert.equal(proof.code,0,proof.err);
+  assert.match(proof.out,/proof registered: 1 PDF originals/);
+  assert.equal(registrations.length,1,'Verified encrypted backup must register a receipt');
+  const sameArchive=registrations[0].p_archive_sha256;
+  assert.equal(sameArchive,createHash('sha256').update(await readFile(join(output,'manifest.btenc'))).digest('hex'));
+
   const invalid=await runCli('verify',output,{BT_INVOICE_BACKUP_PASSPHRASE:'Wrong synthetic passphrase of sufficient length'});
   assert.notEqual(invalid.code,0);
   const tampered=Buffer.from(encryptedFile);
