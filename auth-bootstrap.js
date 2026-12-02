@@ -141,7 +141,7 @@ window.addEventListener('DOMContentLoaded',()=>{
   if(!document.querySelector('script[data-xtra-history]')){
     const script=document.createElement('script');
     script.type='module';
-    script.src='xtra-history.js?v=32600885a457';
+    script.src='xtra-history.js?v=b8a61a9afc22';
     script.dataset.xtraHistory='1';
     document.body.appendChild(script);
   }
