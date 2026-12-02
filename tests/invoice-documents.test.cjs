@@ -126,3 +126,36 @@ test('orphan owned by someone else is rejected by backend verification',async()=
   assert.equal(result.status,'error');
   assert.equal(saved.length,0);
 });
+
+test('superseded invoice PDF stays downloadable in list when invoices RLS hides its row',async()=>{
+  const content = { textContent:'', innerHTML:'' };
+  const doc = { id:'archive-a', invoice_id:INVOICE_ID, object_path:INVOICE_ID+'/sample.pdf',
+    original_filename:'synthetic-rectified.pdf', created_at:'2026-10-10' };
+  const db = { from(table) {
+    return {
+      select(){return this},
+      order(){return this},
+      limit(){return Promise.resolve({data:[doc],error:null})},
+      in(){assert.equal(table,'invoices');return Promise.resolve({data:[],error:null})}
+    };
+  }};
+  const document = {
+    readyState:'loading',
+    addEventListener(){},
+    querySelector(selector){
+      if(selector==='#invoiceArchivePanel')return {};
+      if(selector==='#invoiceArchiveContent')return content;
+      if(selector==='#invoiceArchiveSearch')return {value:''};
+      return null;
+    },
+    querySelectorAll(){return []}
+  };
+  const window = { ibtSupabase:db,ibtCurrentProfile:{role:'client'},addEventListener(){} };
+  const source = fs.readFileSync(path.join(__dirname,'..','invoice-documents.js'),'utf8');
+  vm.runInNewContext(source,{window,document,console,crypto:webcrypto,TextDecoder,Blob,
+    setTimeout,URL,alert(){throw Error('Unexpected alert')}});
+  await window.IBTInvoiceDocuments.reload();
+  assert.match(content.innerHTML,/Factura anterior archivada/);
+  assert.match(content.innerHTML,/synthetic-rectified\.pdf/);
+  assert.match(content.innerHTML,/data-document-id="archive-a"/);
+});
