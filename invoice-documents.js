@@ -45,7 +45,7 @@
       if (readError) throw readError;
       if (already?.length) return { status:'existing', invoiceId, id:already[0].id };
       const { error: uploadError } = await db.storage.from(BUCKET).upload(
-        path, file, { contentType:'application/pdf', upsert:false, cacheControl:'private, max-age=0' }
+        path, file, { contentType:'application/pdf', upsert:false, cacheControl:'0' }
       );
       if (uploadError) {
         // A concurrent upload may have completed. Confirm the metadata before claiming success.
