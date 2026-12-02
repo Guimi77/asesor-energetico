@@ -76,6 +76,7 @@ select public.pr183_assert(
  (select count(*)=1 from public.invoices where id='aaaaaaaa-0000-4000-8000-000000000003'),
  'PDF deletion must never delete historical invoice'
 );
+reset role;
 select public.pr183_assert(
  (select consumption_kwh=123.456 from public.invoice_energy_periods
  where invoice_id='aaaaaaaa-0000-4000-8000-000000000003'),
@@ -89,6 +90,8 @@ select public.pr183_assert(
  (select count(*)=1 from private.invoice_document_gc_jobs where completed_at is null),
  'Physical PDF removal must be queued'
 );
+set role authenticated;
+select set_config('request.jwt.claim.sub','99999999-9999-4999-8999-999999999999',false);
 select public.pr183_assert(
  (select (public.admin_preview_invoice_history_removal_v1('aaaaaaaa-0000-4000-8000-000000000003')->>'can_delete')::boolean = false),
  'History deletion must stay blocked until Storage API physically removes the PDF'
@@ -142,6 +145,7 @@ select public.pr183_assert(
  (select count(*)=0 from public.invoices where id='aaaaaaaa-0000-4000-8000-000000000003'),
  'Deleted invoice still in historical data'
 );
+reset role;
 select public.pr183_assert(
  (select count(*)=0 from public.invoice_energy_periods where invoice_id='aaaaaaaa-0000-4000-8000-000000000003'),
  'Deleted invoice still contributes period consumption'
