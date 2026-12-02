@@ -53,10 +53,16 @@ begin
   end if;
   -- A historical invoice for a different named tax holder may not silently
   -- inherit the supply's CURRENT client entitlement.
-  if nullif(trim(coalesce(v_source_tax,'')),'') is not null
-     and nullif(trim(coalesce(v_holder_tax,'')),'') is not null
-     and regexp_replace(upper(v_source_tax),'[^A-Z0-9]','','g')
-       <> regexp_replace(upper(v_holder_tax),'[^A-Z0-9]','','g') then
+  v_source_tax := regexp_replace(upper(coalesce(v_source_tax,'')),'[^A-Z0-9]','','g');
+  v_holder_tax := regexp_replace(upper(coalesce(v_holder_tax,'')),'[^A-Z0-9]','','g');
+  -- An optional ES prefix on Spanish NIF/CIF must not look like a holder change.
+  if left(v_source_tax,2)='ES' and length(v_source_tax)=11 then
+    v_source_tax := substring(v_source_tax from 3);
+  end if;
+  if left(v_holder_tax,2)='ES' and length(v_holder_tax)=11 then
+    v_holder_tax := substring(v_holder_tax from 3);
+  end if;
+  if v_source_tax<>'' and v_holder_tax<>'' and v_source_tax<>v_holder_tax then
     raise exception 'invoice holder changed: review documentary access'
       using errcode = '42501';
   end if;
