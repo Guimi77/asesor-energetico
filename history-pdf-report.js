@@ -149,12 +149,12 @@ function renderSupply(jsPDF,data,logo){
     doc.setFillColor(251,246,236);doc.roundedRect(13,67,184,21,3,3,'F');
     doc.setTextColor(160,77,65);doc.setFont('helvetica','bold');doc.setFontSize(17);doc.text(eur(a.amount),19,81);
     buildChart(doc,13,99,184,72,data.rows,a.kind,a.title+' facturados (€ por periodo)',a.kind==='excess'?[209,128,39]:[0,179,158]);
-    if(a.kind==='excess')buildChart(doc,13,179,184,52,data.rows,'power','Máximo fiable registrado (kW)',[0,149,139]);
-    let ty=a.kind==='excess'?240:184;
+    if(a.kind==='excess')buildChart(doc,13,177,184,36,data.rows,'power','Máximo fiable registrado (kW)',[0,149,139]);
+    let ty=a.kind==='excess'?220:181;
     doc.setFont('helvetica','bold');doc.setFontSize(11);doc.setTextColor(0,143,130);doc.text('¿Qué significa?',15,ty);
     ty=paragraph(doc,a.why,15,ty+8,177,9);
-    doc.setFont('helvetica','bold');doc.setFontSize(11);doc.setTextColor(0,143,130);doc.text('Qué debemos comprobar',15,ty+4);
-    paragraph(doc,a.action,15,ty+12,177,9);
+    doc.setFont('helvetica','bold');doc.setFontSize(11);doc.setTextColor(0,143,130);doc.text('Qué debemos comprobar',15,ty+3);
+    paragraph(doc,a.action,15,ty+10,177,8);
     footer(doc,data);
   }
   return doc;
