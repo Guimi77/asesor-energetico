@@ -36,6 +36,42 @@ La identificación del periodo se basa en `invoice_id`, `supply_id`, `billing_st
 
 La gestión excepcional de **borrados pendientes** está en `Configuración → Archivo documental`, solo para administradores, con registro auditable y reintentos controlados.
 
+## Borrados independientes: PDF original frente a histórico
+
+Desde **Histórico → Detalle**, solo un administrador activo dispone del desplegable
+**«Administrar PDF y datos históricos»**, con **dos operaciones distintas**:
+
+1. **Eliminar este PDF:** se selecciona *un documento concreto* (no necesariamente
+   el único de la factura o del periodo), se confirma su nombre literal y un motivo.
+   La RPC `admin_remove_invoice_pdf_only_v1` elimina solo el registro documental,
+   deja intactos factura, importes, consumos, periodos, gráficas y análisis, y genera
+   una auditoría privada. El objeto físico se elimina exclusivamente por Storage
+   API mediante la cola de borrados verificable y reintentable. Si hay fallo en
+   Storage, el PDF deja de estar disponible para clientes, pero el borrado físico
+   queda **pendiente**. No mostrar éxito definitivo hasta que se confirme.
+2. **Eliminar datos de esta factura del histórico:** requiere vista previa, número de
+   factura exacto, motivo y doble confirmación. La RPC
+   `admin_remove_invoice_history_only_v1` **no borra documentos**:
+   falla de forma controlada mientras haya PDF, objetos físicos huérfanos o trabajos
+   de limpieza pendientes. También bloquea rectificaciones, cambios históricos,
+   incidencias y recomendaciones vinculadas. Si está aislada, guarda en
+   `private.invoice_removal_audit` una instantánea completa de la factura y detalle
+   energético antes de eliminar solo esa factura; las gráficas y resultados se
+   recalculan a partir del histórico restante.
+
+**Nunca usar la acción de borrado de histórico para retirar un PDF.** Si se necesitan
+ambas, deben ser dos decisiones y autorizaciones explícitas. Retirar el PDF primero
+es requisito para una eliminación histórica definitiva porque la estructura actual
+vincula los originales a `invoices` mediante clave foránea. No cambiar esta relación
+a `CASCADE` sin estas comprobaciones.
+
+Solo los administradores pueden invocar estas operaciones, independientemente de la
+interfaz; ni personal `staff` ni clientes tienen permisos SQL de borrado. La auditoría
+está en esquema `private` sin permisos de consulta directa para usuarios de la web.
+La capacidad de verificación y recuperación del backup externo sigue siendo crítica
+antes de ejecutar borrados definitivos sobre documentación real. Confirmar las
+obligaciones de conservación documental antes de aprobar cada operación.
+
 ## Conservación, borrado y recuperación
 
 La tabla `invoice_documents` usa `ON DELETE CASCADE` exclusivamente para sus **metadatos** cuando la factura se purga. Dos triggers registran, en la misma transacción, el trabajo pendiente en `private.invoice_document_gc_jobs`: rutas vinculadas y posibles archivos que se subieron pero no lograron registrar metadatos. 
