@@ -136,7 +136,7 @@ test('superseded invoice PDF stays downloadable in list when invoices RLS hides 
     return {
       select(){return this},
       order(){return this},
-      limit(){return Promise.resolve({data:[doc],error:null})},
+      range(){return Promise.resolve({data:[doc],error:null})},
       in(){assert.equal(table,'invoices');return Promise.resolve({data:[],error:null})}
     };
   }};
