@@ -28,11 +28,12 @@ function setup({role='client',invoiceRows=[invoice],supplyRows=[{id:SUPPLY_ID,cu
   };
   function query(table) {
     const filters = [], result = {select(){return result},eq(field,value){filters.push([field,'eq',value]);return result},
+      like(field,value){filters.push([field,'prefix',String(value).replace(/%$/, '')]);return result},
       is(field,value){filters.push([field,'is',value]);return result},
       limit(){return result},order(){return result},
       insert(row){this.inserting=row;return this},single(){if(metadataError)return Promise.resolve({data:null,error:metadataError});if(this.inserting)saved.push(this.inserting);return Promise.resolve({data:{id:'document-1'},error:null})},
       then(ok,fail) { const rows=dataFor(table).filter(row => filters.every(([key,op,value]) =>
-        op==='is' ? row[key]===value : row[key]===value));
+        op==='is' ? row[key]===value : op==='prefix' ? String(row[key] || '').startsWith(value) : row[key]===value));
         if (this.inserting) saved.push(this.inserting);
         return Promise.resolve({data:rows,error:null}).then(ok,fail);
       }};
@@ -158,4 +159,22 @@ test('superseded invoice PDF stays downloadable in list when invoices RLS hides 
   assert.match(content.innerHTML,/Factura anterior archivada/);
   assert.match(content.innerHTML,/synthetic-rectified\.pdf/);
   assert.match(content.innerHTML,/data-document-id="archive-a"/);
+});
+
+test('20-character invoice CUPS matches a 22-character supply key without losing identity', async()=>{
+  const supply = {id:SUPPLY_ID,cups:CUPS+'XX',cups_key:CUPS+'XX'};
+  const {api,uploads}=setup({supplyRows:[supply]});
+  const result=await api.archive(pdf,parsed);
+  assert.equal(result.status,'stored');
+  assert.equal(uploads.length,1);
+});
+test('ambiguous CUPS base across supplies fails closed before Storage upload', async()=>{
+  const supplies=[
+    {id:SUPPLY_ID,cups:CUPS,cups_key:CUPS},
+    {id:'dddddddd-dddd-4ddd-8ddd-dddddddddddd',cups:CUPS+'XX',cups_key:CUPS+'XX'}
+  ];
+  const {api,uploads}=setup({supplyRows:supplies});
+  const result=await api.archive(pdf,parsed);
+  assert.equal(result.status,'error');
+  assert.equal(uploads.length,0);
 });
