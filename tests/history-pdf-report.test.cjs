@@ -63,3 +63,37 @@ console.log('PDF report model tests: OK');
     console.log('PDF library fallback tests: OK');
   }finally{if(existingDocument===undefined)delete global.document;else global.document=existingDocument;delete global.jspdf;}
 })().catch(error=>{console.error(error);process.exitCode=1;});
+
+
+(function testReferenceLayout(){
+  const pages=[],images=[],texts=[],shapes=[];
+  function MockPDF(){
+    this.internal={getNumberOfPages:()=>pages.length};
+    this.addPage=()=>{pages.push([]);};
+    pages.length=0;pages.push([]);
+    this.setFont=this.setFontSize=this.setTextColor=this.setFillColor=this.setDrawColor=this.setLineWidth=this.setLineDashPattern=this.setProperties=()=>{};
+    this.roundedRect=(...args)=>shapes.push(['roundedRect',...args]);
+    this.rect=(...args)=>shapes.push(['rect',...args]);
+    this.line=()=>{};this.circle=()=>{};
+    this.text=(s,x,y)=>{texts.push({page:pages.length,value:Array.isArray(s)?s.join(' '):String(s),x,y});};
+    this.splitTextToSize=(s,w)=>{const max=Math.max(15,Math.floor(w/2));const out=[];let current='';for(const part of String(s).split(/\s+/)){if((current+' '+part).length>max){out.push(current);current=part;}else current=current?current+' '+part:part;}if(current)out.push(current);return out;};
+    this.addImage=(data,type,x,y,w,h)=>images.push({page:pages.length,w,h});
+  }
+  const input={client:{id:'c',name:'Cliente sintético'},holder:{legal_name:'Titular sintético'},supply:{address:'Calle de prueba',cups:'ES0000000000000000AA'},cups:'ES0000000000000000AA',
+    from:'2025-11-01',to:'2026-10-31',monthsCovered:12,rows:Array.from({length:12},(_,i)=>({
+      id:'i'+i,invoice_number:'INV'+i,billing_start:'2025-11-01',billing_end:(2025+Math.floor((i+10)/12))+'-'+String((i+10)%12+1).padStart(2,'0')+'-28',
+      consumption_kwh:100,total_eur:30,energy_cost_eur:20,excess_cost_eur:2,reactive_cost_eur:1,
+      tariff:'3.0TD',invoice_maximeters:[{reliable:true,maximeter_kw:55}],invoice_power_periods:[{contracted_kw:40}]
+    })),kwh:1200,total:360,excess:24,reactive:12,alerts:[
+      {kind:'excess',action:'Revisar las curvas de carga y las potencias contratadas.'},
+      {kind:'reactive',action:'Medir factor de potencia y verificar condensadores.'}
+    ]};
+  const pdf=reports.renderSupply(MockPDF,input,{data:'logo',ratio:2.9});
+  assert.equal(pdf.internal.getNumberOfPages(),4,'Reference layout has summary, evolution, excess and reactive pages');
+  assert.equal(images.length,4,'Logo appears on every page');
+  images.forEach(img=>assert.ok(Math.abs(img.w/img.h-2.9)<1e-8,'Logo must preserve natural aspect ratio'));
+  for(const name of ['Diagnóstico de facturación','Evolución del suministro','Excesos de potencia','Energía reactiva','PRÓXIMOS PASOS PROPUESTOS'])
+    assert.ok(texts.some(x=>x.value.includes(name)),'Reference must include '+name);
+  assert.ok(texts.some(x=>x.value.includes('Potencia contratada')),'Power chart legend is present');
+  console.log('Reference layout contract tests: OK');
+})();

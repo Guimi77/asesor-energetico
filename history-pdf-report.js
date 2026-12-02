@@ -55,124 +55,267 @@ function reportData(input,options={}){
   if(!supplies.length)throw Error('No hay suministros con datos validados para generar el informe.');
   return supplies;
 }
+
 function chartRows(rows,kind){
+  const countByMonth=new Map();
+  for(const r of rows){const key=r.billing_end.slice(0,7);countByMonth.set(key,(countByMonth.get(key)||0)+1);}
   return rows.map(r=>{
+    const n=k=>numeric(r[k]);
     let value=null;
-    if(kind==='kwh')value=numeric(r.consumption_kwh);
-    if(kind==='total')value=numeric(r.total_eur);
-    if(kind==='price'){const e=numeric(r.energy_cost_eur),k=numeric(r.consumption_kwh);value=e!==null&&k>0?e/k:null;}
-    if(kind==='unit'){const e=numeric(r.total_eur),k=numeric(r.consumption_kwh);value=e!==null&&k>0?e/k:null;}
-    if(kind==='excess')value=numeric(r.excess_cost_eur);
-    if(kind==='reactive')value=numeric(r.reactive_cost_eur);
+    if(kind==='kwh')value=n('consumption_kwh');
+    if(kind==='total')value=n('total_eur');
+    if(kind==='price')value=n('energy_cost_eur')!==null&&n('consumption_kwh')>0?n('energy_cost_eur')/n('consumption_kwh'):null;
+    if(kind==='unit')value=n('total_eur')!==null&&n('consumption_kwh')>0?n('total_eur')/n('consumption_kwh'):null;
+    if(kind==='excess')value=n('excess_cost_eur');
+    if(kind==='reactive')value=n('reactive_cost_eur');
     if(kind==='power'){
-      const m=(r.invoice_maximeters||[]).filter(v=>v.reliable===true).map(v=>numeric(v.maximeter_kw)).filter(v=>v!==null);
-      value=m.length?Math.max(...m):null;
+      const reliable=(r.invoice_maximeters||[]).filter(x=>x.reliable===true).map(x=>numeric(x.maximeter_kw)).filter(x=>x!==null);
+      value=reliable.length?Math.max(...reliable):null;
     }
-    const [y,m]=r.billing_end.slice(0,7).split('-');
-    const label=(months[Number(m)-1]||m)+' '+y.slice(-2);
-    return {label,value};
+    if(kind==='contract'){
+      const power=(r.invoice_power_periods||[]).map(x=>numeric(x.contracted_kw)).filter(x=>x!==null&&x>0);
+      value=power.length?Math.max(...power):null;
+    }
+    const parts=r.billing_end.slice(0,7).split('-'),month=months[Number(parts[1])-1]||parts[1];
+    const label=(countByMonth.get(r.billing_end.slice(0,7))>1?r.billing_end.slice(8,10)+' ':'')+month+' '+parts[0].slice(2);
+    return {label,value,invoice:r.invoice_number};
   });
 }
-function buildChart(doc,x,y,w,h,rows,kind,title,color){
-  doc.setDrawColor(224,233,233);doc.roundedRect(x,y,w,h,3,3);
-  doc.setFont('helvetica','bold');doc.setFontSize(10);doc.setTextColor(33,62,70);doc.text(title,x+7,y+9);
-  const pts=chartRows(rows,kind),values=pts.map(p=>p.value).filter(v=>v!==null);
-  if(!values.length){doc.setFont('helvetica','normal');doc.setFontSize(9);doc.text('Datos insuficientes para mostrar la gráfica',x+8,y+28);return;}
-  const ymax=Math.max(...values,0)*1.12||1;
-  const left=x+17,bottom=y+h-17,top=y+18,cw=w-27,ch=bottom-top;
-  doc.setDrawColor(232,237,239);for(let i=0;i<4;i++){const gy=bottom-ch*i/3;doc.line(left,gy,left+cw,gy);}
-  doc.setFont('helvetica','normal');doc.setFontSize(6);doc.setTextColor(110,123,128);
-  const sw=cw/pts.length;
-  pts.forEach((p,i)=>{
-    const xx=left+i*sw+sw/2;
-    if(p.value!==null){
-      if(kind==='price'||kind==='unit'||kind==='power'){
-        const yy=bottom-p.value/ymax*ch;doc.setFillColor(...color);doc.circle(xx,yy,1.4,'F');
-        if(i>0&&pts[i-1].value!==null){const py=bottom-pts[i-1].value/ymax*ch;doc.setDrawColor(...color);doc.line(xx-sw,py,xx,yy);}
-      }else{doc.setFillColor(...color);doc.rect(xx-Math.min(sw*.3,4),bottom-p.value/ymax*ch,Math.min(sw*.6,8),p.value/ymax*ch,'F');}
-    }
-    if(pts.length<=15)doc.text(p.label,xx,bottom+5,{align:'center',maxWidth:sw+2});
-  });
+const BRAND={teal:[0,158,143],dark:[27,56,63],muted:[91,112,117],line:[217,230,229],light:[239,248,247],cream:[255,246,233],orange:[209,125,38],red:[190,80,68],blue:[51,113,132]};
+function rgb(doc,color,mode='text'){if(mode==='fill')doc.setFillColor(...color);else if(mode==='stroke')doc.setDrawColor(...color);else doc.setTextColor(...color);}
+function rect(doc,x,y,w,h,fill=BRAND.light,border=BRAND.line,r=3){
+  rgb(doc,fill,'fill');rgb(doc,border,'stroke');doc.setLineWidth(.25);doc.roundedRect(x,y,w,h,r,r,'FD');
+}
+function txt(doc,value,x,y,size=9,color=BRAND.dark,bold=false,options={}){
+  doc.setFont('helvetica',bold?'bold':'normal');doc.setFontSize(size);rgb(doc,color);
+  doc.text(String(value??''),x,y,options);
+}
+function wrapped(doc,value,x,y,width=174,size=9,color=BRAND.dark,weight=false,leading=1.28){
+  doc.setFont('helvetica',weight?'bold':'normal');doc.setFontSize(size);rgb(doc,color);
+  const lines=doc.splitTextToSize(String(value??''),width);
+  doc.text(lines,x,y,{lineHeightFactor:leading});
+  return y+lines.length*size*.352778*leading;
+}
+function compactMoney(value){return numeric(value)===null?'No disponible':Number(value).toLocaleString('es-ES',{minimumFractionDigits:2,maximumFractionDigits:2})+' €';}
+function fmtShort(value,dec=0){return numeric(value)===null?'No disponible':Number(value).toLocaleString('es-ES',{minimumFractionDigits:dec,maximumFractionDigits:dec});}
+function maxValue(rows,key){const vals=chartRows(rows,key).map(x=>x.value).filter(x=>x!==null);return vals.length?Math.max(...vals):null;}
+function chargeCount(rows,key){return rows.filter(r=>numeric(r[key])!==null&&Number(r[key])>0).length;}
+function maxInvoice(rows,key){return rows.filter(r=>numeric(r[key])!==null).sort((a,b)=>Number(b[key])-Number(a[key]))[0]||null;}
+function subtitleCoverage(data){
+  return data.rows.length+' facturas validadas · '+data.monthsCovered+' meses de cierre representados · Sin prorrateo';
 }
 async function brandLogo(){
-  try{const img=new Image();img.crossOrigin='anonymous';img.src='assets/energia-bt-inferior.jpg';
-    await new Promise((ok,fail)=>{img.onload=ok;img.onerror=fail;});const c=document.createElement('canvas');
-    c.width=img.naturalWidth;c.height=img.naturalHeight;c.getContext('2d').drawImage(img,0,0);
-    return {data:c.toDataURL('image/jpeg',.9),ratio:c.width/c.height};
+  try{
+    const img=new Image();img.src='assets/energia-bt-inferior.jpg';
+    await new Promise((ok,fail)=>{img.onload=ok;img.onerror=fail;});
+    if(!img.naturalWidth||!img.naturalHeight)throw Error('logo vacío');
+    // The existing source is a square, vertically stacked brand mark. Crop its
+    // real symbol and original wordmark separately to reproduce the horizontal
+    // official reference without distorting either of them.
+    const source=document.createElement('canvas');
+    source.width=img.naturalWidth;source.height=img.naturalHeight;
+    const ctx=source.getContext('2d',{willReadFrequently:true});
+    ctx.drawImage(img,0,0);
+    const pixels=ctx.getImageData(0,0,source.width,source.height).data;
+    function cropBand(from,to){
+      let minX=source.width,minY=source.height,maxX=-1,maxY=-1;
+      for(let y=from;y<to;y++)for(let x=0;x<source.width;x++){
+        const i=(y*source.width+x)*4;
+        if(pixels[i+3]>20&&(pixels[i]<235||pixels[i+1]<235||pixels[i+2]<235)){
+          minX=Math.min(minX,x);maxX=Math.max(maxX,x);
+          minY=Math.min(minY,y);maxY=Math.max(maxY,y);
+        }
+      }
+      if(maxX<minX||maxY<minY)throw Error('Componente del logo no localizado');
+      const inset=7,x=Math.max(0,minX-inset),y=Math.max(0,minY-inset);
+      const w=Math.min(source.width-x,maxX-minX+1+inset*2);
+      const h=Math.min(source.height-y,maxY-minY+1+inset*2);
+      const part=document.createElement('canvas');part.width=w;part.height=h;
+      part.getContext('2d').drawImage(source,x,y,w,h,0,0,w,h);
+      return {data:part.toDataURL('image/png'),ratio:w/h};
+    }
+    const symbolEnd=Math.floor(source.height*.75);
+    const wordmarkStart=Math.floor(source.height*.77);
+    return {symbol:cropBand(0,symbolEnd),wordmark:cropBand(wordmarkStart,source.height)};
   }catch{return null;}
 }
-function newPage(doc,data,logo,section){
-  doc.addPage();const width=210;
-  if(logo){const w=49,h=Math.min(18,w/logo.ratio);doc.addImage(logo.data,'JPEG',13,9,w,h);}
-  else{doc.setFont('helvetica','bold');doc.setFontSize(17);doc.setTextColor(0,165,146);doc.text('Energía BT',14,20);}
-  doc.setFont('helvetica','bold');doc.setFontSize(9);doc.setTextColor(15,118,108);doc.text('ELECTRICA BT MALLORCA S.L.',196,15,{align:'right'});
-  doc.setFontSize(8);doc.text('ASESORAMIENTO ENERGÉTICO',196,20,{align:'right'});
-  doc.setDrawColor(0,179,156);doc.setLineWidth(.7);doc.line(13,31,197,31);
-  doc.setFontSize(8);doc.setTextColor(15,125,114);doc.text(section.toUpperCase(),14,39);
+function pageShell(doc,data,logo,section){
+  // jsPDF opens its first page automatically; never create/delete a dummy page.
+  if(doc.internal.getNumberOfPages()>1||doc.__btStarted)doc.addPage();
+  doc.__btStarted=true;
+  if(logo?.symbol&&logo?.wordmark){
+    const symbolW=19,symbolH=symbolW/logo.symbol.ratio;
+    const wordW=42,wordH=wordW/logo.wordmark.ratio;
+    doc.addImage(logo.symbol.data,'PNG',13,10+(19-symbolH)/2,symbolW,symbolH);
+    doc.addImage(logo.wordmark.data,'PNG',33,10+(19-wordH)/2,wordW,wordH);
+  }else if(logo?.data&&logo?.ratio){
+    const w=55,h=w/logo.ratio;doc.addImage(logo.data,'JPEG',13,10+(19-h)/2,w,h);
+  }else txt(doc,'Energía BT',14,21,17,BRAND.teal,true);
+  txt(doc,'ELECTRICA BT MALLORCA S.L.',196,15,8,BRAND.muted,false,{align:'right'});
+  txt(doc,'ASESORAMIENTO ENERGÉTICO',196,21,8,BRAND.teal,true,{align:'right'});
+  rgb(doc,BRAND.teal,'stroke');doc.setLineWidth(.65);doc.line(13,36,197,36);
+  txt(doc,section.toUpperCase(),14,44,8.5,BRAND.teal,true);
 }
-function footer(doc,data){
-  const n=doc.internal.getNumberOfPages();doc.setDrawColor(224,232,231);doc.line(13,280,197,280);
-  doc.setFont('helvetica','bold');doc.setFontSize(8);doc.setTextColor(0,148,132);doc.text('Energía BT',14,286);
-  doc.setFont('helvetica','normal');doc.setTextColor(96,111,116);doc.text('La confianza de siempre, ahora en tu factura.',35,286);
-  doc.text('636 078 960 · energia@electricabt.com',14,291);
-  doc.text('Informe privado · '+text(data.cups)+' · '+n,196,291,{align:'right'});
+function footer(doc,data,section){
+  rgb(doc,BRAND.line,'stroke');doc.setLineWidth(.3);doc.line(13,278,197,278);
+  txt(doc,'Energía BT',14,285,8,BRAND.teal,true);
+  txt(doc,'La confianza de siempre, ahora en tu factura.',37,285,7.6,BRAND.muted);
+  txt(doc,'636 078 960 · energia@electricabt.com',14,291,7.3,BRAND.muted);
+  const number=String(doc.internal.getNumberOfPages()).padStart(2,'0');
+  txt(doc,'INFORME / '+section.toUpperCase()+' · '+number,196,285,7.2,BRAND.muted,false,{align:'right'});
+  txt(doc,'Informe privado para '+String(data.holder?.legal_name||data.client?.name||'cliente'),196,291,7.2,BRAND.muted,false,{align:'right',maxWidth:100});
 }
-function header(doc,title,subtitle){
-  doc.setFont('helvetica','bold');doc.setFontSize(21);doc.setTextColor(25,57,65);
-  doc.text(title,14,51);doc.setFont('helvetica','normal');doc.setFontSize(9);doc.setTextColor(100,115,119);
-  doc.text(subtitle,14,59,{maxWidth:182});
+function heading(doc,title,subtitle){
+  txt(doc,title,14,54,20,BRAND.dark,true);
+  wrapped(doc,subtitle,14,61,181,9,BRAND.muted);
 }
-function paragraph(doc,str,x,y,maxWidth=180,fontSize=10){
-  doc.setFont('helvetica','normal');doc.setFontSize(fontSize);doc.setTextColor(42,65,70);
-  const lines=doc.splitTextToSize(str,maxWidth);doc.text(lines,x,y);return y+lines.length*fontSize*.48+4;
+function chart(doc,{x=13,y,w=184,h=43,title,rows,kind,color=BRAND.teal,other=null,otherColor=BRAND.orange,unit='',labelValues=false}){
+  rect(doc,x,y,w,h,[255,255,255],BRAND.line,3.2);
+  txt(doc,title,x+17,y+9,9,BRAND.dark,true);
+  const series=chartRows(rows,kind),second=other?chartRows(rows,other):null;
+  const values=series.map(p=>p.value).concat(second?second.map(p=>p.value):[]).filter(v=>v!==null);
+  if(!values.length){txt(doc,'No existen medidas fiables suficientes para representar esta gráfica',x+13,y+24,8,BRAND.muted);return;}
+  const ymax=Math.max(kind==='price'||kind==='unit'?0.01:1,...values)*1.12;
+  const left=x+26,right=x+w-10,top=y+(second?21:15),bottom=y+h-12;
+  const height=Math.max(2,bottom-top),width=right-left;
+  txt(doc,(ymax/1).toLocaleString('es-ES',{maximumFractionDigits:unit==='€/kWh'?3:0}),left-3,top+1,6.1,BRAND.muted,false,{align:'right'});
+  txt(doc,(ymax/2).toLocaleString('es-ES',{maximumFractionDigits:unit==='€/kWh'?3:0}),left-3,top+height/2+1,6.1,BRAND.muted,false,{align:'right'});
+  txt(doc,'0',left-3,bottom+1,6.1,BRAND.muted,false,{align:'right'});
+  rgb(doc,[229,235,236],'stroke');doc.setLineWidth(.18);
+  for(let i=0;i<3;i++){const py=top+height*i/2;doc.line(left,py,right,py);}
+  const sw=width/Math.max(1,series.length),isLine=kind==='price'||kind==='unit'||kind==='power'||kind==='contract'||!!other;
+  const px=i=>left+sw*(i+.5),py=v=>bottom-v/ymax*height;
+  if(isLine){
+    const drawLine=(points,stroke,dash=false)=>{
+      rgb(doc,stroke,'stroke');rgb(doc,stroke,'fill');doc.setLineWidth(.65);
+      if(dash)doc.setLineDashPattern([1.5,1.3],0);
+      for(let i=1;i<points.length;i++)if(points[i-1].value!==null&&points[i].value!==null)doc.line(px(i-1),py(points[i-1].value),px(i),py(points[i].value));
+      doc.setLineDashPattern([],0);
+      points.forEach((p,i)=>{if(p.value!==null&&!dash)doc.circle(px(i),py(p.value),.75,'F');});
+    };
+    drawLine(series,color);if(second)drawLine(second,otherColor,true);
+  }else series.forEach((p,i)=>{if(p.value===null)return;rgb(doc,color,'fill');const bw=Math.min(8,sw*.58);doc.rect(px(i)-bw/2,py(p.value),bw,bottom-py(p.value),'F');});
+  series.forEach((p,i)=>{if(series.length>16&&i%2)return;txt(doc,p.label,px(i),bottom+5.0,5.5,BRAND.muted,false,{align:'center',maxWidth:sw+2});});
+  if(labelValues){
+    const peak=Math.max(...values),i=series.findIndex(p=>p.value===peak);
+    if(i>=0)txt(doc,fmtShort(peak,2)+(unit==='€'?' €':unit==='kW'?' kW':''),px(i),Math.max(top+2,py(peak)-2),6.2,BRAND.dark,true,{align:'center'});
+  }
+  if(second){
+    rgb(doc,color,'stroke');doc.setLineWidth(.5);doc.line(x+25,y+14,x+31,y+14);
+    txt(doc,'Máximo fiable',x+33,y+14.7,6.3,BRAND.muted);
+    rgb(doc,otherColor,'stroke');doc.setLineDashPattern([1,1],0);doc.line(x+77,y+14,x+83,y+14);doc.setLineDashPattern([],0);
+    txt(doc,'Potencia contratada',x+85,y+14.7,6.3,BRAND.muted);
+  }
 }
-function kpi(doc,label,value,x,y){
-  doc.setFont('helvetica','bold');doc.setFontSize(8);doc.setTextColor(91,106,108);doc.text(label,x,y);
-  doc.setFontSize(13);doc.setTextColor(28,66,73);doc.text(String(value),x,y+9,{maxWidth:43});
+function infoBand(doc,amount,detail){
+  rect(doc,13,67,184,17,BRAND.cream,BRAND.line,2.7);
+  txt(doc,amount,18,78,15.5,BRAND.red,true);
+  txt(doc,detail,192,78,8,BRAND.dark,false,{align:'right',maxWidth:102});
+}
+function twoColumns(doc,leftTitle,leftText,rightTitle,rightText,y){
+  txt(doc,leftTitle,14,y,10,BRAND.teal,true);
+  txt(doc,rightTitle,108,y,10,BRAND.teal,true);
+  const l=wrapped(doc,leftText,14,y+8,85,9,BRAND.dark);
+  const r=wrapped(doc,rightText,108,y+8,86,9,BRAND.dark);
+  return Math.max(l,r);
+}
+function renderSummary(doc,data,logo){
+  pageShell(doc,data,logo,'Informe energético / suministro');
+  heading(doc,'Diagnóstico de facturación','Elaborado el '+new Date().toLocaleDateString('es-ES')+' · Datos hasta el '+dateLabel(data.to));
+  rect(doc,13,67,184,27,BRAND.light,BRAND.light);
+  txt(doc,data.holder?.legal_name||data.client?.name||'Cliente',18,75,11.3,BRAND.dark,true,{maxWidth:160});
+  wrapped(doc,data.supply?.address||'Dirección no disponible',18,81.8,112,7.6,BRAND.teal,true,1.08);
+  txt(doc,data.cups,18,90,8,BRAND.dark);
+  txt(doc,String(data.rows.at(-1)?.tariff||'Tarifa no disponible'),192,83,8,BRAND.dark,false,{align:'right'});
+  txt(doc,dateLabel(data.from)+' – '+dateLabel(data.to),192,90,7.3,BRAND.muted,false,{align:'right'});
+  txt(doc,'INDICADORES DEL PERIODO',14,104,9,BRAND.teal,true);
+  const metrics=[
+    ['CONSUMO',data.kwh===null?'No disponible':fmtShort(data.kwh,2)+' kWh','Sin prorrateo'],
+    ['TOTAL FACTURADO',compactMoney(data.total),'Incluidos impuestos'],
+    ['EXCESOS DE POTENCIA',compactMoney(data.excess),'Concepto facturado'],
+    ['ENERGÍA REACTIVA',compactMoney(data.reactive),'Concepto facturado']
+  ];
+  metrics.forEach((m,i)=>{
+    const x=13+i*46.7;rect(doc,x,110,43.5,32,i>1?BRAND.cream:BRAND.light);
+    txt(doc,m[0],x+3.4,116,7.2,BRAND.muted,true,{maxWidth:37});
+    txt(doc,m[1],x+3.4,128,11.7,i>1?BRAND.red:BRAND.dark,true,{maxWidth:37});
+    txt(doc,m[2],x+3.4,137,6.5,BRAND.muted);
+  });
+  txt(doc,'ALERTAS Y ASPECTOS A REVISAR',14,154,9,BRAND.teal,true);
+  let y=160;
+  for(const a of data.alerts.slice(0,2)){
+    rect(doc,13,y,184,26,BRAND.cream,BRAND.line,2.5);
+    rgb(doc,BRAND.orange,'fill');doc.rect(13,y,1.2,26,'F');
+    txt(doc,'PRIORIDAD ALTA · '+(a.kind==='excess'?'EXCESOS':'REACTIVA'),17,y+6,7.5,BRAND.orange,true);
+    txt(doc,a.kind==='excess'?'Picos de potencia por encima de la contratada':'Cargos recurrentes por energía reactiva',17,y+13,9.5,BRAND.dark,true);
+    const count=chargeCount(data.rows,a.kind==='excess'?'excess_cost_eur':'reactive_cost_eur');
+    const summary=a.kind==='excess'
+      ?count+' de '+data.rows.length+' facturas contienen cargos. Revisar máximos medidos y potencia P1-P6.'
+      :count+' de '+data.rows.length+' facturas presentan el concepto; comprobar medición y compensación.';
+    wrapped(doc,summary,17,y+19,174,7.8,BRAND.dark);
+    y+=30;
+  }
+  if(!data.alerts.length)wrapped(doc,'No se han identificado cargos positivos validados de excesos ni reactiva. No equivale a certificar que la instalación no presenta incidencias.',16,170,174,9);
+  const stepsY=226;
+  txt(doc,'PRÓXIMOS PASOS PROPUESTOS',14,stepsY,9,BRAND.teal,true);
+  rect(doc,13,stepsY+5,184,30,[255,255,255],BRAND.line);
+  const steps=data.alerts.length?data.alerts.slice(0,2).map(x=>x.action):['Revisar la continuidad del histórico y verificar la facturación de los periodos incluidos.'];
+  steps.forEach((line,i)=>{
+    const sy=stepsY+14+i*12;
+    txt(doc,String(i+1).padStart(2,'0'),18,sy,11,BRAND.teal,true);
+    wrapped(doc,line,30,sy,160,7.5,BRAND.dark);
+  });
+  txt(doc,'Alcance: '+subtitleCoverage(data)+'. Los cargos detectados no constituyen ahorros garantizados.',14,268,7.3,BRAND.muted);
+  footer(doc,data,'Resumen');
+}
+function renderEvolution(doc,data,logo){
+  pageShell(doc,data,logo,'Gráficas del informe');
+  heading(doc,'Evolución del suministro','Cuatro indicadores reconstruidos de las facturas validadas del histórico.');
+  const layouts=[
+    {kind:'kwh',title:'Consumo por mes o periodo (kWh)',color:BRAND.teal},
+    {kind:'total',title:'Gasto total facturado (€)',color:BRAND.blue},
+    {kind:'price',title:'Precio medio del término de energía (€/kWh)',color:BRAND.teal,unit:'€/kWh'},
+    {kind:'unit',title:'Coste total efectivo (€/kWh)',color:BRAND.orange,unit:'€/kWh'}
+  ];
+  layouts.forEach((p,i)=>chart(doc,{x:13,y:69+i*48.8,w:184,h:45,rows:data.rows,...p}));
+  txt(doc,subtitleCoverage(data)+'.',14,268,7.6,BRAND.muted);
+  footer(doc,data,'Evolución');
+}
+function renderExcess(doc,data,logo){
+  const key='excess_cost_eur',count=chargeCount(data.rows,key),peak=maxInvoice(data.rows,key);
+  const measured=maxValue(data.rows,'power'),contract=maxValue(data.rows,'contract');
+  pageShell(doc,data,logo,'Alerta 01 · Prioridad alta');
+  heading(doc,'Excesos de potencia','Pagos por superar la potencia contratada. Datos de '+data.rows.length+' facturas validadas.');
+  infoBand(doc,compactMoney(data.excess),count+' de '+data.rows.length+' facturas con cargos');
+  chart(doc,{x:13,y:89,w:184,h:69,rows:data.rows,kind:'excess',title:'Excesos de potencia facturados (€ por periodo)',color:BRAND.orange,unit:'€',labelValues:true});
+  chart(doc,{x:13,y:163,w:184,h:56,rows:data.rows,kind:'power',other:'contract',title:'Punta máxima registrada y potencia contratada (kW)',color:BRAND.teal,otherColor:BRAND.orange,unit:'kW'});
+  const evidence='Hay '+count+' facturas con cargos. '+(measured===null?'Los maxímetros no están suficientemente acreditados en el histórico.':'Máximo fiable registrado: '+fmtShort(measured,2)+' kW.')+(contract===null?' Falta potencia contratada fiable para comparar.':' Potencia contratada máxima informada: '+fmtShort(contract,2)+' kW.');
+  twoColumns(doc,'¿Por qué ocurre?',evidence+' El cargo puede depender de los excesos medidos por cada periodo tarifario; la factura no identifica el equipo responsable.','¿Qué proponemos?','Obtener la curva cuarto-horaria, localizar arranques y simultaneidades, estudiar P1-P6 y simular el coste total antes de solicitar cualquier cambio contractual.',228);
+  txt(doc,'Dato relevante: '+(peak?'Mayor cargo: '+compactMoney(peak[key])+' ('+dateLabel(peak.billing_end)+'). ':'')+'Importe facturado, no ahorro previsto.',14,267,7.3,BRAND.muted,false,{maxWidth:181});
+  footer(doc,data,'Excesos');
+}
+function renderReactive(doc,data,logo){
+  const key='reactive_cost_eur',count=chargeCount(data.rows,key),peak=maxInvoice(data.rows,key);
+  pageShell(doc,data,logo,'Alerta '+(data.alerts.some(a=>a.kind==='excess')?'02':'01')+' · Prioridad alta');
+  heading(doc,'Energía reactiva','Cargos registrados por este concepto, separados del resto de la factura.');
+  infoBand(doc,compactMoney(data.reactive),count+' de '+data.rows.length+' facturas con importe positivo');
+  chart(doc,{x:13,y:90,w:184,h:78,rows:data.rows,kind:'reactive',title:'Energía reactiva facturada (€ por periodo)',color:BRAND.teal,unit:'€',labelValues:true});
+  const evidence='Se registran cargos en '+count+' de '+data.rows.length+' facturas. '+(peak?'El mayor importe es '+compactMoney(peak[key])+' en el periodo terminado el '+dateLabel(peak.billing_end)+'. ':'')+'La factura no permite identificar por sí sola el origen exacto.';
+  twoColumns(doc,'¿Qué significa el cargo?',evidence+' La reactiva puede estar asociada a motores, climatización u otras cargas inductivas.','Comprobaciones y solución','Comprobar el factor de potencia y el detalle por periodos. Si existe batería de condensadores, inspeccionar escalones, protecciones y regulador. Corregir solo tras obtener medidas reales.',176);
+  txt(doc,'Evaluación económica',14,229,8.5,BRAND.teal,true);
+  wrapped(doc,'Comparar posibles reducciones de cargos con inversión, mantenimiento y vida útil. Sin medidas no puede estimarse un retorno fiable.',14,236,181,8.1);
+  rect(doc,13,250,184,19,BRAND.light,BRAND.line,2.5);
+  txt(doc,'CRITERIO DE ACTUACIÓN',17,256,7.8,BRAND.teal,true);
+  wrapped(doc,'Inspección y medición · Diagnóstico de compensación · Dimensionado si procede · Seguimiento de facturas.',17,262,175,7.6);
+  footer(doc,data,'Reactiva');
 }
 function renderSupply(jsPDF,data,logo){
   const doc=new jsPDF({orientation:'portrait',unit:'mm',format:'a4'});
-  newPage(doc,data,logo,'Informe energético / suministro'); // first addPage produces a blank first sheet; remove below
-  doc.deletePage(1);
-  header(doc,'Diagnóstico de facturación',dateLabel(data.from)+' a '+dateLabel(data.to)+' · Últimos 12 meses hasta el cierre');
-  doc.setFillColor(240,249,247);doc.roundedRect(13,66,184,30,3,3,'F');
-  doc.setFont('helvetica','bold');doc.setFontSize(12);doc.setTextColor(26,65,71);
-  doc.text(text(data.holder?.legal_name||data.client?.name||'Cliente'),18,75,{maxWidth:173});
-  doc.setFontSize(10);doc.text(text(data.cups),18,84);
-  doc.setFont('helvetica','normal');doc.setFontSize(8);doc.text(text(data.supply.address||''),18,91,{maxWidth:172});
-  kpi(doc,'CONSUMO',data.kwh===null?'Sin dato':fmt(data.kwh,2)+' kWh',15,109);
-  kpi(doc,'TOTAL FACTURADO',eur(data.total),64,109);
-  kpi(doc,'EXCESOS',eur(data.excess),113,109);
-  kpi(doc,'REACTIVA',eur(data.reactive),159,109);
-  doc.setFont('helvetica','bold');doc.setFontSize(11);doc.setTextColor(0,145,131);doc.text('ALERTAS Y ASPECTOS A REVISAR',14,147);
-  let y=159;
-  for(const a of data.alerts){doc.setFont('helvetica','bold');doc.setFontSize(11);doc.setTextColor(28,65,72);
-    doc.text(a.title+' · '+eur(a.amount),16,y);y=paragraph(doc,a.why,16,y+7,176,9)+7;}
-  if(!data.alerts.length)y=paragraph(doc,'No se han detectado cargos positivos de excesos o reactiva con los campos disponibles. Esto no equivale a certificar que la instalación no presenta incidencias.',16,y,175,9);
-  doc.setFont('helvetica','bold');doc.setTextColor(0,145,131);doc.setFontSize(11);doc.text('OBSERVACIONES SOBRE LOS DATOS',14,Math.max(215,y+6));
-  paragraph(doc,data.rows.length+' facturas completas incluidas. '+data.monthsCovered+' meses de cierre representados. Facturas que cruzan el límite inicial del periodo no se prorratean.',14,Math.max(223,y+14),181,9);
-  paragraph(doc,'Los importes son cargos facturados, no ahorros garantizados. No se proponen cambios automáticos sin validación técnica y contractual.',14,263,178,8);
-  footer(doc,data);
-  newPage(doc,data,logo,'Gráficas del informe');header(doc,'Evolución del suministro','Datos por periodo facturado, sin prorrateo ni meses inventados');
-  buildChart(doc,13,66,184,45,data.rows,'kwh','Consumo por factura (kWh)',[0,179,158]);
-  buildChart(doc,13,116,184,45,data.rows,'total','Gasto total facturado (€)',[43,112,127]);
-  buildChart(doc,13,166,184,45,data.rows,'price','Precio medio de energía (€/kWh)',[10,146,136]);
-  buildChart(doc,13,216,184,45,data.rows,'unit','Coste efectivo (€/kWh)',[205,128,40]);
-  footer(doc,data);
-  for(let i=0;i<data.alerts.length;i++){
-    const a=data.alerts[i];newPage(doc,data,logo,'Alerta '+(i+1)+' · Revisión técnica');
-    header(doc,a.title,'Concepto facturado durante el periodo seleccionado');
-    doc.setFillColor(251,246,236);doc.roundedRect(13,67,184,21,3,3,'F');
-    doc.setTextColor(160,77,65);doc.setFont('helvetica','bold');doc.setFontSize(17);doc.text(eur(a.amount),19,81);
-    buildChart(doc,13,99,184,72,data.rows,a.kind,a.title+' facturados (€ por periodo)',a.kind==='excess'?[209,128,39]:[0,179,158]);
-    if(a.kind==='excess')buildChart(doc,13,177,184,36,data.rows,'power','Máximo fiable registrado (kW)',[0,149,139]);
-    let ty=a.kind==='excess'?220:181;
-    doc.setFont('helvetica','bold');doc.setFontSize(11);doc.setTextColor(0,143,130);doc.text('¿Qué significa?',15,ty);
-    ty=paragraph(doc,a.why,15,ty+8,177,9);
-    doc.setFont('helvetica','bold');doc.setFontSize(11);doc.setTextColor(0,143,130);doc.text('Qué debemos comprobar',15,ty+3);
-    paragraph(doc,a.action,15,ty+10,177,8);
-    footer(doc,data);
-  }
+  renderSummary(doc,data,logo);
+  renderEvolution(doc,data,logo);
+  if(data.alerts.some(a=>a.kind==='excess'))renderExcess(doc,data,logo);
+  if(data.alerts.some(a=>a.kind==='reactive'))renderReactive(doc,data,logo);
+  doc.setProperties({title:'Informe energético · '+data.cups,subject:'Informe de facturación por suministro',author:'ELECTRICA BT MALLORCA S.L.'});
   return doc;
 }
 const PDF_CDN_SOURCES=Object.freeze([
@@ -214,6 +357,6 @@ async function exportSelection(input,options={}){
   else{if(!root.JSZip)throw Error('Falta el compresor ZIP.');const zip=new root.JSZip();files.forEach(f=>zip.file(f.name,f.blob));const blob=await zip.generateAsync({type:'blob'});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='ENERGIA_BT_INFORMES_12_MESES.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}
   return {files:files.length,records:reports.reduce((n,r)=>n+r.rows.length,0)};
 }
-const api=Object.freeze({startOfWindow,coverageCheck,reportData,chartRows,ensurePdfLibrary,exportSelection});
+const api=Object.freeze({startOfWindow,coverageCheck,reportData,chartRows,renderSupply,ensurePdfLibrary,exportSelection});
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.IBTHistoryPdfReport=api;
 })(typeof globalThis!=='undefined'?globalThis:this);
