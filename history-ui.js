@@ -118,6 +118,8 @@
     ]);
   }
   function updateExportButton() {
+    const pdfBtn = $('#historyExportPdf');
+    if (pdfBtn) pdfBtn.disabled = state.exporting || state.loading || state.scopeLoading || state.loadedScope !== exportScopeKey() || !state.records.length;
     const btn = $('#historyExportClient');
     if (btn) btn.disabled = state.exporting || state.loading || state.scopeLoading || state.loadedScope !== exportScopeKey() || !state.records.length;
   }
@@ -139,6 +141,22 @@
     } finally { state.exporting = false; updateExportButton(); }
   }
 
+  async function exportPdfHistory() {
+    const key = exportScopeKey();
+    if (state.exporting || state.loading || state.scopeLoading || state.loadedScope !== key || !state.records.length) return;
+    const status = $('#historyExportStatus');
+    state.exporting = true; updateExportButton();
+    if (status) status.textContent = 'Generando informes PDF por CUPS...';
+    try {
+      if (!window.IBTHistoryPdfReport) throw Error('No se ha cargado el generador de PDF.');
+      const input = structuredClone({client:state.clients.find(c=>c.id===state.currentClient),holders:state.holders,supplies:state.supplies,records:state.records,holderIds:[...state.selectedHolders],supplyIds:[...state.selectedSupplies],from:$('#historyFrom')?.value || '',to:$('#historyTo')?.value || ''});
+      const result = await window.IBTHistoryPdfReport.exportSelection(input,{stillCurrent:()=>state.loadedScope===key&&exportScopeKey()===key&&!state.loading&&!state.scopeLoading});
+      if(status) status.textContent = result.files+' informes PDF preparados; '+result.records+' facturas incluidas.';
+    } catch (error) {
+      console.error('Informe PDF del histórico',error);
+      if(status) status.textContent = error?.message || 'No se pudo generar el PDF.';
+    } finally {state.exporting=false;updateExportButton();}
+  }
   function injectStyles() {
     if ($('#historyUiStyles')) return;
     const style = document.createElement('style');
@@ -168,6 +186,7 @@
             </div>
             <div class="history-mode-note" id="historyModeNote"></div>
             <div class="history-actions">
+              <button id="historyExportPdf" class="primary export" type="button" disabled>▤ Informe PDF 12 meses</button>
               <button id="historyExportClient" class="primary export" type="button" disabled>▤ Excel cliente</button>
               <span id="historyExportStatus" class="history-scope" role="status" aria-live="polite"></span>
             </div>
@@ -992,6 +1011,7 @@
 
   function bindFilters() {
     $('#historyExportClient')?.addEventListener('click', exportCurrentHistory);
+    $('#historyExportPdf')?.addEventListener('click', exportPdfHistory);
 
     const holder = $('#historyHolderSearch');
     const holderMenu = $('#historyHolderMenu');
