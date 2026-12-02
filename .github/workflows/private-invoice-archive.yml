@@ -72,7 +72,7 @@ jobs:
       - name: Verify all period originals, rectifications, and cross-client isolation
         run: psql -v ON_ERROR_STOP=1 -f tests/security/invoice-period-document-list.sql
       - name: Apply independent PDF and historical-removal security migration
-        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261202183000_separate_invoice_pdf_history_removal.sql
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261202141814_separate_invoice_pdf_history_removal_backup_guard.sql
       - name: Verify PDF-only, history-only, and client isolation invariants
         run: psql -v ON_ERROR_STOP=1 -f tests/security/pr183-independent-invoice-removal.sql
       - name: Enforce client/document access isolation
