@@ -3,7 +3,7 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const {acceptedFile}=require('./helpers/regression-baseline.cjs');
 const ui=fs.readFileSync('history-ui.js','utf8');
 const ctx={Map,Set,Number,Math,JSON,String,CHART_MIN_COVERAGE_RATIO:0.8,n:v=>Number(v)||0,monthKey:v=>String(v||'').slice(0,7),monthLabel:v=>v,qty:(v,d)=>Number(v).toLocaleString('es-ES',{minimumFractionDigits:d,maximumFractionDigits:d}),money:v=>Number(v).toLocaleString('es-ES',{minimumFractionDigits:2,maximumFractionDigits:2}),esc:v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot',"'":'&#39;'}[c]))};
-vm.createContext(ctx);vm.runInContext(ui.slice(ui.indexOf('  function aggregateMonthly'),ui.indexOf('  function powerSignature'))+'\nglobalThis.monthly=chartMonthly;globalThis.series=chartSeries;globalThis.cadence=renderChartCadence;globalThis.view=chartCoverageView;globalThis.coverage=renderChartCoverage;globalThis.plot=svgChart;globalThis.cost=svgCostChart;',ctx);
+vm.createContext(ctx);vm.runInContext(ui.slice(ui.indexOf('  function aggregateMonthly'),ui.indexOf('  function powerSignature'))+'\nglobalThis.monthly=chartMonthly;globalThis.series=chartSeries;globalThis.cadence=renderChartCadence;globalThis.view=chartCoverageView;globalThis.coverage=renderChartCoverage;globalThis.plot=svgChart;globalThis.cost=svgCostChart;globalThis.portfolio=portfolioCoverageEstimates;',ctx);
 const row=(s,m,k=100,e=20)=>({supply_id:s,billing_start:m+'-01',billing_end:m+'-28',consumption_kwh:k,total_eur:e});
 const plain=v=>JSON.parse(JSON.stringify(v));
 const part=(s,a,b)=>{const i=s.indexOf(a),j=s.indexOf(b,i+a.length);assert(i>=0&&j>i);return s.slice(i,j)};
@@ -25,7 +25,49 @@ test('Monthly single-CUPS billing preserves the established monthly chart contra
 test('Portfolio charts keep monthly aggregation even when individual invoices have longer billing spans',()=>{const rows=[{supply_id:'a',billing_start:'2026-01-01',billing_end:'2026-03-01',billing_days:59,consumption_kwh:100,total_eur:20},{supply_id:'b',billing_start:'2026-01-02',billing_end:'2026-03-02',billing_days:59,consumption_kwh:200,total_eur:40}];const s=ctx.series(rows);assert.equal(s.mode,'monthly');assert.equal(s.points.at(-1).key,'2026-03');assert.equal(s.points.at(-1).kwh,300);});
 test('Missing calendar month is a gap; explicit zero keeps its zero point',()=>{const p=ctx.monthly([row('a','2026-01',0,9),row('a','2026-03',10,2)]);assert.deepEqual(plain(p.map(x=>[x.key,x.kwh,x.eur,x.supplies])),[['2026-01',0,9,1],['2026-02',null,null,0],['2026-03',10,2,1]]);const h=ctx.plot(p,'kwh',v=>ctx.qty(v,0)+' kWh');assert.equal((h.match(/<circle /g)||[]).length,2);assert(h.includes('data-value="0"'));assert.equal((h.match(/<path d=/g)||[]).length,0);});
 test('Missing and invalid totals never turn into a measured zero',()=>{for(const value of [null,undefined,'',' ',NaN,Infinity,false]){const p=ctx.monthly([{...row('a','2026-01'),consumption_kwh:value,total_eur:value}]);assert.equal(p[0].kwh,null);assert.equal(p[0].eur,null);assert(!ctx.plot(p,'kwh',String).includes('<circle'));assert(!ctx.cost(p).includes('<circle'));}});
-test('A partial numeric month is not plotted as if all values were known',()=>{const p=ctx.monthly([row('a','2026-01'),row('b','2026-01',null,40)]);assert.equal(p[0].kwh,null);assert.equal(p[0].eur,60);assert.equal(p[0].missingKwh,1);assert(!ctx.cost(p).includes('<circle'));});
+test('A partial numeric month is not plotted as if all values were known',()=>{const p=ctx.monthly([row('a','2026-01'),row('b','2026-01',null,40)]);assert.equal(p[0].kwh,100);assert.equal(p[0].eur,60);assert.equal(p[0].costEur,20);assert.equal(p[0].costKwh,100);assert.equal(p[0].missingKwh,1);assert(ctx.cost(p).includes('data-cost="0.2"'));});
+test('Unread one CUPS retains known consumption and pairs €/kWh with exactly the same known invoices',()=>{
+ const rows=[
+  {...row('a','2026-04',100,20),reading_status:'actual'},
+  {...row('b','2026-04',0,50),reading_status:'no_distributor_reading'},
+  {...row('c','2026-04',200,80),reading_status:'actual'}
+ ];
+ const p=ctx.monthly(rows)[0];
+ assert.equal(p.kwh,300,'Known measured consumption must remain on portfolio chart');
+ assert.equal(p.eur,150,'Real invoices remain included in total billed spending');
+ assert.equal(p.costKwh,300);
+ assert.equal(p.costEur,100,'Do not mix excluded unread invoice charges into price numerator');
+ assert.equal(p.missingKwh,1);
+ assert.equal(p.chartReadingPartial,true);
+ assert(ctx.plot([p],'kwh',String).includes('data-value="300"'));
+ assert(ctx.cost([p]).includes('data-cost="0.3333333333333333"'));
+});
+test('No reading at any CUPS remains missing rather than zero, but billing stays real',()=>{
+ const p=ctx.monthly([{...row('a','2026-04',0,15),reading_status:'no_distributor_reading'}])[0];
+ assert.equal(p.kwh,null);
+ assert.equal(p.eur,15);
+ assert.equal(p.costKwh,null);
+ assert(!ctx.cost([p]).includes('<circle'));
+});
+test('Estimation needs three prior valid monthly invoices for each missing CUPS, and never changes stored data',()=>{
+ const rows=[
+  row('a','2026-01',100,20),row('a','2026-02',200,40),row('a','2026-03',300,60),
+  {...row('a','2026-04',0,15),reading_status:'no_distributor_reading'},
+  row('b','2026-04',500,100)
+ ];
+ const copy=JSON.stringify(rows);
+ const points=ctx.monthly(rows);
+ const estimated=ctx.portfolio(rows,[{id:'a'},{id:'b'},{id:'c'}],points);
+ const april=estimated.find(p=>p.key==='2026-04');
+ assert.equal(april.unread,1);
+ assert.equal(april.missingInvoices,1);
+ assert.equal(april.estimable,1,'Unknown CUPS with no previous records cannot be estimated');
+ assert.equal(april.estimateKwh,200);
+ assert.equal(april.estimateEur,40);
+ assert.equal(april.unestimable,1);
+ assert.equal(points.find(p=>p.key==='2026-04').kwh,500,'Estimate must not be added to actual chart');
+ assert.equal(JSON.stringify(rows),copy,'No historical mutation');
+});
 test('Portfolio charts retain old low-coverage months with their stored totals',()=>{const p=[{key:'2026-01',kwh:100,eur:20,supplies:1,records:1,supplySet:'["a"]',missingKwh:0,missingEur:0},{key:'2026-02',kwh:4200,eur:900,supplies:42,records:42,supplySet:'[]',missingKwh:0,missingEur:0}];const v=ctx.view(p,52);assert.equal(v.excluded,0);assert.deepEqual(plain(v.points.map(x=>[x.key,x.kwh,x.eur])),[['2026-01',100,20],['2026-02',4200,900]]);});
 test('A low-coverage month inside a range remains a real plotted point',()=>{const p=[{key:'2026-01',kwh:100,eur:20,supplies:42,records:42,supplySet:'a',missingKwh:0,missingEur:0},{key:'2026-02',kwh:5,eur:2,supplies:10,records:10,supplySet:'b',missingKwh:0,missingEur:0},{key:'2026-03',kwh:120,eur:24,supplies:44,records:44,supplySet:'c',missingKwh:0,missingEur:0}];const v=ctx.view(p,52);assert.equal(v.points.length,3);assert.equal(v.points[1].chartExcluded,false);assert.equal(v.points[1].kwh,5);const h=ctx.plot(v.points,'kwh',String);assert.equal((h.match(/<circle /g)||[]).length,3);assert.equal((h.match(/data-partial-segment="true"/g)||[]).length,0);});
 test('Latest partial portfolio month gets one plain-language note and no technical table',()=>{const p=[{key:'2026-07',kwh:200624.72,eur:55499.71,supplies:49,records:51,supplySet:'a',missingKwh:0,missingEur:0},{key:'2026-08',kwh:174077.40,eur:43720.70,supplies:28,records:28,supplySet:'b',missingKwh:0,missingEur:0}];const v=ctx.view(p,52),h=ctx.coverage(p,52,v);assert(h.includes('2026-08: datos parciales.'));assert(h.includes('28 de 52 suministros'));assert(h.includes('todavía no se compara'));assert(!h.includes('174077'));assert(!h.includes('<table'));assert(!h.includes('<details'));});

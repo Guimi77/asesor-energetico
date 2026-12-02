@@ -54,7 +54,7 @@ const server=http.createServer((req,res)=>{
   await page.goto(root+'/candidate/?ready=1&case=gap');await page.waitForSelector('#historyCostChart svg');
   assert.equal(await page.locator('#historyCostChart circle').count(),2);
   assert.equal(await page.locator('#historyCostChart .history-cost-missing').count(),1);
-  assert.match(await page.locator('.history-data-note').innerText(),/datos parciales/);
+  assert.match(await page.locator('.history-data-note').first().innerText(),/Cobertura parcial del histórico/);assert.match(await page.locator('.history-data-note').last().innerText(),/datos parciales/);
   assert.equal(await page.locator('.history-grid>.history-chart').count(),3);
   await page.goto(root+'/candidate/?ready=1&case=zero');await page.waitForSelector('.history-table');assert.equal(await page.locator('#historyCostChart circle').count(),0);assert.equal(await page.locator('#historyCostChart path').count(),0);assert((await page.locator('#historyCostChart .history-cost-missing').count())+(await page.locator('#historyCostChart .history-empty').count())>0);
   assert.deepEqual(errors,[]);
