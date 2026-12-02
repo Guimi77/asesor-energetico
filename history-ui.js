@@ -627,6 +627,7 @@
         const current=rows.filter(r=>monthKey(r.billing_end||r.billing_start)===p.key);
         if(current.length && current.every(r=>chartConsumption(r)!==null&&chartNumeric(r.total_eur)))continue;
         if(current.length)unread++;else missingInvoices++;
+        if(current.some(r=>chartConsumption(r)!==null))continue;
         const prior=rows.filter(r=>monthKey(r.billing_end||r.billing_start)<p.key &&
           !missingDistributorReading(r) && chartNumeric(r.consumption_kwh) && chartNumeric(r.total_eur) &&
           billingSpanDays(r)>=20 && billingSpanDays(r)<=40)
@@ -690,10 +691,10 @@
     const comparableKeys = new Set(view.points.map(p => p.key));
     const interiorProblem = points.some((p,i) => {
       if (i === 0 || i === points.length - 1) return false;
-      return !comparableKeys.has(p.key) || p.missingKwh || p.missingEur || p.supplies === 0;
+      return !comparableKeys.has(p.key) || (p.missingKwh && !Number.isFinite(p.kwh)) || p.missingEur || p.supplies === 0;
     });
     if (interiorProblem) {
-      return '<div class="history-data-note history-data-note-neutral"><strong>Hay un mes con datos incompletos.</strong>La gráfica deja un hueco para no mostrar una subida o bajada falsa.</div>';
+      return '<div class="history-data-note history-data-note-neutral"><strong>Hay un mes sin registros suficientes.</strong>Se dejan huecos solo donde no existen datos conocidos para ese indicador; los totales medidos del resto del grupo no se eliminan.</div>';
     }
 
     if (expected === 1) {
@@ -757,7 +758,7 @@
     const pointLabel=p=>p?.label||monthLabel(p?.key);
     const pointContext=p=>p?.chartMode==='period'&&p?.billingDays?' · '+p.billingDays+' días':'';
     const W=680,H=192,padL=106,padR=40,padT=12,padB=40;
-    const values=points.map(p=>{const kwh=p.chartMode==='period'?p.kwh:p.costKwh;const eur=p.chartMode==='period'?p.eur:p.costEur;return Number.isFinite(kwh)&&kwh>0&&Number.isFinite(eur)?eur/kwh:null;});
+    const values=points.map(p=>{const kwh=Object.prototype.hasOwnProperty.call(p,'costKwh')?p.costKwh:p.kwh;const eur=Object.prototype.hasOwnProperty.call(p,'costEur')?p.costEur:p.eur;return Number.isFinite(kwh)&&kwh>0&&Number.isFinite(eur)?eur/kwh:null;});
     const valid=values.filter(v=>v!==null&&Number.isFinite(v));
     const max=Math.max(...valid,0.01),min=Math.min(...valid,0),span=Math.max(max-min,0.01);
     const innerW=W-padL-padR,innerH=H-padT-padB;
