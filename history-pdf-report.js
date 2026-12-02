@@ -109,19 +109,46 @@ async function brandLogo(){
     const img=new Image();img.src='assets/energia-bt-inferior.jpg';
     await new Promise((ok,fail)=>{img.onload=ok;img.onerror=fail;});
     if(!img.naturalWidth||!img.naturalHeight)throw Error('logo vacío');
-    const canvas=document.createElement('canvas');
-    canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;
-    canvas.getContext('2d').drawImage(img,0,0);
-    return {data:canvas.toDataURL('image/jpeg',.92),ratio:img.naturalWidth/img.naturalHeight};
+    // The existing source is a square, vertically stacked brand mark. Crop its
+    // real symbol and original wordmark separately to reproduce the horizontal
+    // official reference without distorting either of them.
+    const source=document.createElement('canvas');
+    source.width=img.naturalWidth;source.height=img.naturalHeight;
+    const ctx=source.getContext('2d',{willReadFrequently:true});
+    ctx.drawImage(img,0,0);
+    const pixels=ctx.getImageData(0,0,source.width,source.height).data;
+    function cropBand(from,to){
+      let minX=source.width,minY=source.height,maxX=-1,maxY=-1;
+      for(let y=from;y<to;y++)for(let x=0;x<source.width;x++){
+        const i=(y*source.width+x)*4;
+        if(pixels[i+3]>20&&(pixels[i]<235||pixels[i+1]<235||pixels[i+2]<235)){
+          minX=Math.min(minX,x);maxX=Math.max(maxX,x);
+          minY=Math.min(minY,y);maxY=Math.max(maxY,y);
+        }
+      }
+      if(maxX<minX||maxY<minY)throw Error('Componente del logo no localizado');
+      const inset=7,x=Math.max(0,minX-inset),y=Math.max(0,minY-inset);
+      const w=Math.min(source.width-x,maxX-minX+1+inset*2);
+      const h=Math.min(source.height-y,maxY-minY+1+inset*2);
+      const part=document.createElement('canvas');part.width=w;part.height=h;
+      part.getContext('2d').drawImage(source,x,y,w,h,0,0,w,h);
+      return {data:part.toDataURL('image/png'),ratio:w/h};
+    }
+    const split=Math.floor(source.height*.795);
+    return {symbol:cropBand(0,split),wordmark:cropBand(split,source.height)};
   }catch{return null;}
 }
 function pageShell(doc,data,logo,section){
   // jsPDF opens its first page automatically; never create/delete a dummy page.
   if(doc.internal.getNumberOfPages()>1||doc.__btStarted)doc.addPage();
   doc.__btStarted=true;
-  if(logo){
-    const maxW=55,maxH=20,actualW=Math.min(maxW,maxH*logo.ratio),actualH=actualW/logo.ratio;
-    doc.addImage(logo.data,'JPEG',13,9+(20-actualH)/2,actualW,actualH);
+  if(logo?.symbol&&logo?.wordmark){
+    const symbolW=19,symbolH=symbolW/logo.symbol.ratio;
+    const wordW=42,wordH=wordW/logo.wordmark.ratio;
+    doc.addImage(logo.symbol.data,'PNG',13,10+(19-symbolH)/2,symbolW,symbolH);
+    doc.addImage(logo.wordmark.data,'PNG',33,10+(19-wordH)/2,wordW,wordH);
+  }else if(logo?.data&&logo?.ratio){
+    const w=55,h=w/logo.ratio;doc.addImage(logo.data,'JPEG',13,10+(19-h)/2,w,h);
   }else txt(doc,'Energía BT',14,21,17,BRAND.teal,true);
   txt(doc,'ELECTRICA BT MALLORCA S.L.',196,15,8,BRAND.muted,false,{align:'right'});
   txt(doc,'ASESORAMIENTO ENERGÉTICO',196,21,8,BRAND.teal,true,{align:'right'});
@@ -147,7 +174,7 @@ function chart(doc,{x=13,y,w=184,h=43,title,rows,kind,color=BRAND.teal,other=nul
   const series=chartRows(rows,kind),second=other?chartRows(rows,other):null;
   const values=series.map(p=>p.value).concat(second?second.map(p=>p.value):[]).filter(v=>v!==null);
   if(!values.length){txt(doc,'No existen medidas fiables suficientes para representar esta gráfica',x+13,y+24,8,BRAND.muted);return;}
-  const ymax=Math.max(1,...values)*1.12;
+  const ymax=Math.max(kind==='price'||kind==='unit'?0.01:1,...values)*1.12;
   const left=x+26,right=x+w-10,top=y+(second?21:15),bottom=y+h-12;
   const height=Math.max(2,bottom-top),width=right-left;
   txt(doc,(ymax/1).toLocaleString('es-ES',{maximumFractionDigits:unit==='€/kWh'?3:0}),left-3,top+1,6.1,BRAND.muted,false,{align:'right'});
