@@ -38,3 +38,28 @@ const missing={...input,records:input.records.map(r=>r.id==='g'?{...r,reactive_c
 assert.equal(reports.reportData(missing,{now})[0].reactive,null,'Missing costs must not become zero');
 assert.throws(()=>reports.reportData({...input,records:[invoice('bad','2026-10-01','2026-10-31',{validation_status:'pending'})]},{now}),/validaci/);
 console.log('PDF report model tests: OK');
+
+(async()=>{
+  const existingDocument=global.document;
+  const scripts=[];
+  global.document={
+    createElement:()=>({}),
+    head:{appendChild(script){
+      scripts.push(script.src);
+      if(scripts.length===1){script.onerror();return;}
+      global.jspdf={jsPDF:function MockPdf(){}};
+      script.onload();
+    }}
+  };
+  delete global.jspdf;
+  try{
+    const ctor=await reports.ensurePdfLibrary();
+    assert.equal(typeof ctor,'function');
+    assert.equal(scripts.length,2,'Retry after first CDN failure');
+    assert.ok(scripts[0].includes('jsdelivr'));
+    assert.ok(scripts[1].includes('unpkg'));
+    assert.equal(await reports.ensurePdfLibrary(),ctor,'Reuse loaded constructor');
+    assert.equal(scripts.length,2,'Do not reload a healthy library');
+    console.log('PDF library fallback tests: OK');
+  }finally{if(existingDocument===undefined)delete global.document;else global.document=existingDocument;delete global.jspdf;}
+})().catch(error=>{console.error(error);process.exitCode=1;});

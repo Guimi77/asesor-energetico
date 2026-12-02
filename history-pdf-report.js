@@ -175,12 +175,38 @@ function renderSupply(jsPDF,data,logo){
   }
   return doc;
 }
+const PDF_CDN_SOURCES=Object.freeze([
+  'https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js',
+  'https://unpkg.com/jspdf@2.5.2/dist/jspdf.umd.min.js',
+  'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.2/jspdf.umd.min.js'
+]);
+let pdfLoadPromise=null;
+function loadScript(src){
+  return new Promise((resolve,reject)=>{
+    const script=document.createElement('script');
+    script.src=src;script.async=true;script.crossOrigin='anonymous';
+    script.onload=()=>root.jspdf?.jsPDF?resolve(root.jspdf.jsPDF):reject(Error('jsPDF no está disponible tras cargar '+new URL(src).hostname));
+    script.onerror=()=>reject(Error('No se pudo cargar '+new URL(src).hostname));
+    (document.head||document.body).appendChild(script);
+  });
+}
+async function ensurePdfLibrary(){
+  if(root.jspdf?.jsPDF)return root.jspdf.jsPDF;
+  if(pdfLoadPromise)return pdfLoadPromise;
+  pdfLoadPromise=(async()=>{
+    for(const src of PDF_CDN_SOURCES){
+      try{return await loadScript(src);}catch(error){if(root.jspdf?.jsPDF)return root.jspdf.jsPDF;}
+    }
+    throw Error('No se puede cargar el generador PDF desde las fuentes disponibles. Comprueba la conexión o el bloqueo de scripts externos del navegador.');
+  })();
+  try{return await pdfLoadPromise;}finally{pdfLoadPromise=null;}
+}
 async function exportSelection(input,options={}){
-  if(!root.jspdf?.jsPDF)throw Error('No está cargada la librería de generación PDF.');
+  const jsPDF=await ensurePdfLibrary();
   const reports=reportData(input),logo=await brandLogo(),files=[];
   for(const r of reports){
     if(options.stillCurrent&&!options.stillCurrent())throw Error('La selección ha cambiado: vuelve a generar los informes.');
-    const doc=renderSupply(root.jspdf.jsPDF,r,logo);
+    const doc=renderSupply(jsPDF,r,logo);
     files.push({name:'ENERGIA_BT_'+text(r.cups).replace(/[^a-zA-Z0-9]/g,'')+'_12_MESES.pdf',blob:doc.output('blob')});
   }
   if(options.stillCurrent&&!options.stillCurrent())throw Error('La selección ha cambiado: vuelve a generar los informes.');
@@ -188,6 +214,6 @@ async function exportSelection(input,options={}){
   else{if(!root.JSZip)throw Error('Falta el compresor ZIP.');const zip=new root.JSZip();files.forEach(f=>zip.file(f.name,f.blob));const blob=await zip.generateAsync({type:'blob'});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='ENERGIA_BT_INFORMES_12_MESES.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}
   return {files:files.length,records:reports.reduce((n,r)=>n+r.rows.length,0)};
 }
-const api=Object.freeze({startOfWindow,coverageCheck,reportData,chartRows,exportSelection});
+const api=Object.freeze({startOfWindow,coverageCheck,reportData,chartRows,ensurePdfLibrary,exportSelection});
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.IBTHistoryPdfReport=api;
 })(typeof globalThis!=='undefined'?globalThis:this);
