@@ -66,11 +66,11 @@ async function run(){
   await add('profiles',[a,b,admin].map(x=>({id:x.id,role:x.role,active:true})));
   await add('clients',[{id:clientA,status:'active'},{id:clientB,status:'active'}]);
   await add('client_users',[{user_id:a.id,client_id:clientA},{user_id:b.id,client_id:clientB}]);
-  await add('holders',[{id:holderA,client_id:clientA},{id:holderB,client_id:clientB}]);
+  await add('holders',[{id:holderA,client_id:clientA,tax_id:'B12345678'},{id:holderB,client_id:clientB,tax_id:'B87654321'}]);
   await add('supplies',[{id:supplyA,holder_id:holderA},{id:supplyB,holder_id:holderB}]);
   await add('invoices',[
-    {id:idA,supply_id:supplyA,invoice_number:'SYN-A-1',billing_start:'2026-10-01',billing_end:'2026-10-31'},
-    {id:idB,supply_id:supplyB,invoice_number:'SYN-B-1',billing_start:'2026-10-01',billing_end:'2026-10-31'}
+    {id:idA,supply_id:supplyA,invoice_number:'SYN-A-1',billing_start:'2026-10-01',billing_end:'2026-10-31',source_holder_tax_id:'ESB12345678'},
+    {id:idB,supply_id:supplyB,invoice_number:'SYN-B-1',billing_start:'2026-10-01',billing_end:'2026-10-31',source_holder_tax_id:'B87654321'}
   ]);
   pass('Local Auth issued three real client/admin sessions against synthetic records');
 
@@ -97,6 +97,18 @@ async function run(){
   check(metaError,'Client A metadata insert with ownership trigger');
   assert.ok(meta?.id);
   pass('Document metadata linked to validated invoice and verified Storage owner');
+  pass('Optional ES prefix on Spanish holder fiscal ID is accepted without changing documentary ownership');
+
+  const changedTax=await service.from('holders').update({tax_id:'B00000000'}).eq('id',holderA);
+  check(changedTax.error,'Simulate mismatched historical holder fiscal identity');
+  const mismatched=await a.api.from('invoice_documents').insert({
+    invoice_id:idA,sha256:sha,object_path:pathA,original_filename:'synthetic-wrong-holder.pdf',
+    size_bytes:pdf.byteLength,content_type:'application/pdf',uploaded_by:a.id
+  });
+  assert.ok(mismatched.error,'Changed tax identity must not grant original PDF association');
+  const restoredTax=await service.from('holders').update({tax_id:'B12345678'}).eq('id',holderA);
+  check(restoredTax.error,'Restore synthetic holder tax ID');
+  pass('Historical holder identity mismatch is rejected for manual review');
 
   const duplicated=await a.api.storage.from(BUCKET).upload(pathA,
     new Blob([pdf],{type:'application/pdf'}),{contentType:'application/pdf',upsert:false});
