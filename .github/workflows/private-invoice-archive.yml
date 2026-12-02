@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'invoice-documents.js'
+      - 'history-ui.js'
+      - 'tests/security/invoice-period-document-list.sql'
       - 'tests/invoice-documents.test.cjs'
       - 'tests/fixtures/pr179-postgres-schema.sql'
       - 'tests/security/pr179-invoice-document-rls.sql'
@@ -26,6 +28,7 @@ jobs:
       - name: Syntax check
         run: |
           node --check invoice-documents.js
+          node --check history-ui.js
           node --check auth-bootstrap.js
           node --check tests/invoice-documents.test.cjs
       - name: Run isolated synthetic archive tests
@@ -61,5 +64,9 @@ jobs:
         run: psql -v ON_ERROR_STOP=1 -f tests/fixtures/pr179-postgres-schema.sql
       - name: Apply proposed document migration to isolated Postgres
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261202124029_private_invoice_documents_secure_archive.sql
+      - name: Add secure period-level original invoice listing RPC
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261202130920_invoice_period_document_access.sql
+      - name: Verify all period originals, rectifications, and cross-client isolation
+        run: psql -v ON_ERROR_STOP=1 -f tests/security/invoice-period-document-list.sql
       - name: Enforce client/document access isolation
         run: psql -v ON_ERROR_STOP=1 -f tests/security/pr179-invoice-document-rls.sql

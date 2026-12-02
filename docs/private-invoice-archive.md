@@ -21,6 +21,21 @@
 
 No se admiten valores inventados, ausencia convertida en cero ni vínculos basados en primeros 20 caracteres dentro del módulo documental.
 
+## Consulta de originales desde el Histórico
+
+La pantalla **Facturas** se utiliza exclusivamente para la carga y validación. No incluye un listado global de originales.
+
+Al abrir **Histórico → Periodos históricos → Detalle**, la aplicación llama a la función `list_invoice_period_documents(p_invoice_id)`. Esta función verifica la autorización y encuentra **todos los PDF archivados del mismo suministro y periodo exacto**, incluidas facturas rectificadas que la lectura normal del histórico oculta, siempre que el cliente tenga derecho documental.
+
+- **Un único PDF:** descarga directa del original sin transformarlo.
+- **Dos o más PDF:** una única descarga ZIP generada **en el navegador**, sin transferir contenido a servicios de compresión externos. El ZIP incluye documentos asociados a distintas facturas del periodo y varios documentos de una misma factura.
+- **Sin PDF:** solo se muestra un aviso discreto `PDF no archivado`. No se ofrecen botones inactivos.
+- **Error de autorización, conexión o descarga parcial:** no se entrega ZIP incompleto ni se muestran documentos de otros clientes.
+
+La identificación del periodo se basa en `invoice_id`, `supply_id`, `billing_start` y `billing_end` de la base de datos. El sufijo opcional del CUPS (por ejemplo `0F`) no participa en la decisión. Las contraseñas y documentos no se incluyen en el repositorio.
+
+La gestión excepcional de **borrados pendientes** está en `Configuración → Archivo documental`, solo para administradores, con registro auditable y reintentos controlados.
+
 ## Conservación, borrado y recuperación
 
 La tabla `invoice_documents` usa `ON DELETE CASCADE` exclusivamente para sus **metadatos** cuando la factura se purga. Dos triggers registran, en la misma transacción, el trabajo pendiente en `private.invoice_document_gc_jobs`: rutas vinculadas y posibles archivos que se subieron pero no lograron registrar metadatos. 

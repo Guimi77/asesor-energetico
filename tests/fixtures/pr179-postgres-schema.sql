@@ -27,6 +27,8 @@ create table public.supplies (
 create table public.invoices (
   id uuid primary key, supply_id uuid not null, invoice_number text not null,
   source_holder_tax_id text,
+  billing_start date not null default '2026-10-01',
+  billing_end date not null default '2026-10-31',
   superseded_by uuid
 );
 
