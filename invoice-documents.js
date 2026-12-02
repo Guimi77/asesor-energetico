@@ -152,127 +152,172 @@
       return {status:'error',removed,failed,pending,reason:String(e?.message || e)};
     } finally { cleanupBusy=false; }
   }
-  let docs = [], nextOffset = 0;
-  const PAGE_SIZE = 100;
-  async function reload(options) {
-    const append = options?.append === true;
-    const panel = $('#invoiceArchivePanel'), content = $('#invoiceArchiveContent');
-    if (!panel || !content || !active()) return;
-    if (!append) { docs = []; nextOffset = 0; content.textContent = 'Cargando documentos autorizados…'; }
-    const db = window.ibtSupabase;
-    const { data, error } = await db.from('invoice_documents')
-      .select('id,invoice_id,object_path,original_filename,created_at')
-      .order('created_at', { ascending:false }).order('id', { ascending:false })
-      .range(nextOffset, nextOffset + PAGE_SIZE - 1);
-    if (error) { content.textContent = 'No se pudo consultar el archivo privado: ' + error.message; return; }
-    const page = data || [];
-    if (!page.length && !append) {
-      content.textContent = 'Todavía no hay PDFs originales archivados para esta cuenta.';
-      const more=$('#invoiceArchiveMore'); if(more)more.hidden=true;
+  // Period documents are resolved by the backend using the selected invoice ID.
+  // This includes rectified originals for the same supply and *exact* billing
+  // dates, and excludes documents belonging to a different customer.
+  const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+  const SHA_PDF = /^[0-9a-f]{64}[.]pdf$/i;
+  let periodRequest = 0;
+  async function listForPeriod(invoiceId) {
+    if (!active() || !UUID.test(String(invoiceId || ''))) throw Error('Factura no autorizada');
+    const { data, error } = await window.ibtSupabase.rpc(
+      'list_invoice_period_documents', { p_invoice_id: invoiceId }
+    );
+    if (error) throw error;
+    if (!Array.isArray(data)) throw Error('La consulta documental no ha devuelto una lista válida');
+    const seen = new Set();
+    for (const doc of data) {
+      const parts = String(doc?.object_path || '').split('/');
+      if (!doc?.id || !UUID.test(String(doc.invoice_id || '')) ||
+          parts.length !== 2 || parts[0].toLowerCase() !== String(doc.invoice_id).toLowerCase() ||
+          !SHA_PDF.test(parts[1]) || seen.has(doc.object_path)) {
+        throw Error('El archivo documental contiene un vínculo incoherente');
+      }
+      seen.add(doc.object_path);
+    }
+    return data;
+  }
+
+  function safeFilePart(value) {
+    return String(value || '').normalize('NFC')
+      .replace(/[\x00-\x1f\x7f<>:"/\\|?*]+/g, '_')
+      .replace(/^\.+/, '').trim().slice(0, 130) || 'factura';
+  }
+  function saveBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+  async function downloadPeriod(docs) {
+    if (!active() || !Array.isArray(docs) || !docs.length) throw Error('Ningún PDF autorizado para descargar');
+    // Download EVERY document first; if one fails, never deliver a misleading partial ZIP.
+    const files = [];
+    for (const doc of docs) {
+      const { data, error } = await window.ibtSupabase.storage.from(BUCKET).download(doc.object_path);
+      if (error || !data) throw (error || Error('No se pudo descargar un PDF del periodo'));
+      files.push({ doc, blob: data });
+    }
+    if (!active()) throw Error('La sesión ha cambiado durante la descarga');
+    if (files.length === 1) {
+      const name = safeFilePart(files[0].doc.original_filename);
+      saveBlob(files[0].blob, /\.pdf$/i.test(name) ? name : name + '.pdf');
+      return { status:'downloaded', count:1, type:'pdf' };
+    }
+    if (typeof window.JSZip !== 'function') throw Error('No está disponible el generador ZIP');
+    const zip = new window.JSZip();
+    files.forEach(({doc,blob}, i) => {
+      const sourceName = safeFilePart(doc.original_filename);
+      const filename = /\.pdf$/i.test(sourceName) ? sourceName : sourceName + '.pdf';
+      const number = safeFilePart(doc.invoice_number || 'factura');
+      zip.file(String(i + 1).padStart(3, '0') + '_' + number + '_' + filename, blob);
+    });
+    const archive = await zip.generateAsync({ type:'blob', compression:'STORE' });
+    if (!active()) throw Error('La sesión ha cambiado durante la descarga');
+    saveBlob(archive, 'Facturas_del_periodo_' + files.length + '_PDF.zip');
+    return { status:'downloaded', count:files.length, type:'zip' };
+  }
+
+  async function showForPeriod(invoiceId, host) {
+    if (!host) return;
+    const token = ++periodRequest;
+    host.replaceChildren();
+    host.textContent = 'Comprobando PDF…';
+    try {
+      const docs = await listForPeriod(invoiceId);
+      if (token !== periodRequest || host.isConnected === false) return;
+      host.replaceChildren();
+      if (!docs.length) {
+        const note = document.createElement('small');
+        note.className = 'history-pdf-note';
+        note.textContent = 'PDF no archivado';
+        host.append(note);
+        return;
+      }
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'secondary history-pdf-download';
+      button.textContent = docs.length === 1
+        ? 'Descargar factura PDF'
+        : 'Descargar todas (' + docs.length + ' PDF · ZIP)';
+      const feedback = document.createElement('small');
+      feedback.className = 'history-pdf-note';
+      button.addEventListener('click', async () => {
+        if (button.disabled) return;
+        button.disabled = true;
+        const originalLabel = button.textContent;
+        button.textContent = 'Preparando descarga…';
+        feedback.textContent = '';
+        try {
+          const result = await downloadPeriod(docs);
+          feedback.textContent = result.count === 1 ? 'PDF descargado' : result.count + ' PDF incluidos en ZIP';
+        } catch (error) {
+          console.warn('Descarga del archivo privado no completada', error);
+          feedback.textContent = 'No se pudieron descargar todos los PDF. Revisa la sesión o la conexión.';
+        } finally {
+          button.disabled = false;
+          button.textContent = originalLabel;
+        }
+      });
+      host.append(button, feedback);
+    } catch (error) {
+      if (token !== periodRequest || host.isConnected === false) return;
+      console.warn('Consulta de documentos privados no disponible', error);
+      host.replaceChildren();
+      const note = document.createElement('small');
+      note.className = 'history-pdf-note';
+      note.textContent = 'No se pudo consultar el PDF';
+      host.append(note);
+    }
+  }
+
+  // Administrative retries belong in Settings, never in the invoice upload view.
+  function mountAdminCleanup() {
+    const previous = $('#invoiceArchiveMaintenance');
+    if (window.ibtCurrentProfile?.role !== 'admin' || !window.ibtSupabase) {
+      previous?.remove();
       return;
     }
-    docs = append ? docs.concat(page) : page;
-    nextOffset = docs.length;
-    const more=$('#invoiceArchiveMore'); if(more)more.hidden=page.length<PAGE_SIZE;
-    if (!page.length) return;
-    const ids = [...new Set(page.map(x => x.invoice_id))];
-    const { data: invoices, error: invoiceError } = await db.from('invoices')
-      .select('id,invoice_number,supply_id').in('id', ids);
-    if (invoiceError) { content.textContent = 'No se pudo comprobar el vínculo de facturas.'; return; }
-    const supplyIds = [...new Set((invoices || []).map(x => x.supply_id))];
-    let supplies = [];
-    if (supplyIds.length) {
-      const { data, error: supplyError } = await db.from('supplies')
-        .select('id,cups,supply_name').in('id', supplyIds);
-      if (supplyError) { content.textContent = 'No se pudo comprobar el suministro.'; return; }
-      supplies = data || [];
-    }
-    const byInvoice = new Map((invoices || []).map(x => [x.id,x]));
-    const bySupply = new Map(supplies.map(x => [x.id,x]));
-    const entries = page.map(doc => {
-      const invoice = byInvoice.get(doc.invoice_id);
-      const supply = bySupply.get(invoice?.supply_id);
-      // The invoices SELECT policy intentionally hides superseded invoices.
-      // Document RLS authorizes their originals independently. Never hide an
-      // authorized PDF merely because its invoice detail is not selectable.
-      const displayNumber = invoice?.invoice_number || 'Factura anterior archivada';
-      const displayCups = supply?.cups || '';
-      const filterText = [displayNumber, displayCups, supply?.supply_name, doc.original_filename].filter(Boolean).join(' ');
-      return '<div class="invoice-archive-entry" data-filter="' + esc(filterText.toLowerCase()) +
-        '" style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid #ddd">' +
-        '<span><strong>' + esc(displayNumber) + '</strong>' + (displayCups ? ' · ' + esc(displayCups) : '') +
-        ' · ' + esc(doc.original_filename) + '</span>' +
-        '<button type="button" class="secondary" data-document-id="' + esc(doc.id) + '">Descargar PDF</button></div>';
-    }).join('');
-    if (append) content.insertAdjacentHTML('beforeend', entries);
-    else content.innerHTML = entries || 'No se han encontrado documentos vinculados.';
-    filter();
-  }
-  function filter() {
-    const q = String($('#invoiceArchiveSearch')?.value || '').trim().toLowerCase();
-    document.querySelectorAll('#invoiceArchiveContent .invoice-archive-entry').forEach(el => {
-      el.hidden = !!q && !el.dataset.filter.includes(q);
-    });
-  }
-  function mount() {
-    if ($('#invoiceArchivePanel')) return;
-    const host = $('#facturasView');
+    if (previous) return;
+    const host = $('#settingsView');
     if (!host) return;
-    const panel = document.createElement('section');
-    panel.className = 'card';
-    panel.id = 'invoiceArchivePanel';
-    panel.style.marginTop = '14px';
-    panel.innerHTML = '<div class="section-head"><div><p class="eyebrow">Documentos confidenciales</p>' +
-      '<h2>Facturas PDF originales</h2></div><div style="display:flex;gap:8px;flex-wrap:wrap">' +
-      '<button id="invoiceArchiveCleanup" class="secondary" type="button">Reintentar borrados de PDF</button>' +
-      '<button id="invoiceArchiveRefresh" class="secondary" type="button">Actualizar</button></div></div>' +
-      '<p>Solo se muestran facturas de suministros autorizados para tu cuenta.</p>' +
-      '<input id="invoiceArchiveSearch" placeholder="Buscar por CUPS, factura o archivo" ' +
-      'aria-label="Buscar facturas PDF" style="width:100%;margin-bottom:10px" />' +
-      '<div id="invoiceArchiveContent" aria-live="polite"></div>' +
-      '<button id="invoiceArchiveMore" class="secondary" type="button" hidden>Cargar más facturas</button>';
-    host.append(panel);
-    const retry=$('#invoiceArchiveCleanup');
-    retry.hidden=window.ibtCurrentProfile?.role!=='admin';
-    retry.addEventListener('click',async()=>{
-      if(window.ibtCurrentProfile?.role!=='admin')return;
-      retry.disabled=true;
-      try{
-        const result=await cleanupPending();
-        alert(result.status==='complete'
-          ? 'Limpieza verificada. PDF eliminados: '+result.removed+'.'
-          : 'Eliminación de PDF pendiente: '+result.failed+' fallidos. Reintenta más tarde.');
-      }finally{retry.disabled=false}
-    });
-    $('#invoiceArchiveRefresh').addEventListener('click',()=>reload());
-    $('#invoiceArchiveMore').addEventListener('click',()=>reload({append:true}));
-    $('#invoiceArchiveSearch').addEventListener('input', filter);
-    $('#invoiceArchiveContent').addEventListener('click', async event => {
-      const button = event.target.closest('button[data-document-id]');
-      if (!button) return;
-      const doc = docs.find(x => x.id === button.dataset.documentId);
-      if (!doc) return;
+    const section = document.createElement('section');
+    section.id = 'invoiceArchiveMaintenance';
+    section.className = 'card';
+    section.innerHTML =
+      '<div class="section-head"><div><h2>Archivo documental</h2>' +
+      '<p class="subtitle">Mantenimiento de borrados pendientes de PDF privados.</p></div>' +
+      '<button class="secondary" type="button" id="invoiceArchiveCleanup">Reintentar borrados</button></div>' +
+      '<div id="invoiceArchiveCleanupStatus" role="status" aria-live="polite"></div>';
+    host.append(section);
+    const button = $('#invoiceArchiveCleanup', section);
+    const status = $('#invoiceArchiveCleanupStatus', section);
+    button.addEventListener('click', async () => {
       button.disabled = true;
-      try { await download(doc); }
-      catch (error) { alert('No se pudo descargar la factura: ' + String(error?.message || error)); }
-      finally { button.disabled = false; }
+      status.textContent = 'Comprobando eliminaciones pendientes…';
+      try {
+        const result = await cleanupPending();
+        status.textContent = result.status === 'complete'
+          ? 'Limpieza verificada. PDF eliminados: ' + result.removed + '.'
+          : 'Eliminaciones pendientes o sin verificar: ' + result.failed + '.';
+      } finally {
+        button.disabled = false;
+      }
     });
-    reload();
   }
   function activate() {
-    if (!active()) {
-      docs = [];
-      $('#invoiceArchivePanel')?.remove();
-      return;
-    }
-    mount();
-    const retry=$('#invoiceArchiveCleanup');
-    if(retry)retry.hidden=window.ibtCurrentProfile?.role!=='admin';
-    reload();
+    ++periodRequest;
+    mountAdminCleanup();
   }
-  window.IBTInvoiceDocuments = { archive, reload, activate, cleanupPending, bucket:BUCKET };
+  window.IBTInvoiceDocuments = {
+    archive, listForPeriod, showForPeriod, downloadPeriod, cleanupPending, activate, bucket:BUCKET
+  };
   window.addEventListener('ibt-role-changed', activate);
-  window.addEventListener('xtra-history-updated', reload);
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', activate, { once:true });
-  else activate();
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', activate, { once:true });
+  } else activate();
 })();
