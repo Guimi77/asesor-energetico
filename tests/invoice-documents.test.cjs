@@ -55,19 +55,19 @@ function setup({role='client',invoiceRows=[invoice],supplyRows=[{id:SUPPLY_ID,cu
 
 test('document archive refuses users without an authenticated role',async()=>{
   const {api,uploads}=setup({role:null});
-  const result=await api.archive(pdf,parsed);
+  const result=await api.archive(pdf,parsed,{invoice_id:INVOICE_ID});
   assert.equal(result.status,'error');
   assert.equal(uploads.length,0);
 });
-test('document archive rejects ambiguous invoice identity before upload',async()=>{
-  const {api,uploads}=setup({invoiceRows:[invoice,{...invoice,id:'dddddddd-dddd-4ddd-8ddd-dddddddddddd'}]});
-  const result=await api.archive(pdf,parsed);
+test('document archive rejects a mismatch with the persisted invoice before upload',async()=>{
+  const {api,uploads}=setup({invoiceRows:[{...invoice,invoice_number:'DEMO-OTHER'}]});
+  const result=await api.archive(pdf,parsed,{invoice_id:INVOICE_ID});
   assert.equal(result.status,'error');
   assert.equal(uploads.length,0);
 });
 test('document archive uploads exactly once to invoice UUID/hash path',async()=>{
   const {api,uploads,saved}=setup();
-  const result=await api.archive(pdf,parsed);
+  const result=await api.archive(pdf,parsed,{invoice_id:INVOICE_ID});
   assert.equal(result.status,'stored');
   assert.equal(uploads.length,1);
   assert.match(uploads[0].objectPath,/^[a-f0-9-]{36}\/[a-f0-9]{64}\.pdf$/);
@@ -79,19 +79,19 @@ test('document archive uploads exactly once to invoice UUID/hash path',async()=>
 test('document archive rejects oversized and invalid PDF before upload',async()=>{
   const {api,uploads}=setup();
   const tooBig={...pdf,size:20*1024*1024+1};
-  assert.equal((await api.archive(tooBig,parsed)).status,'error');
+  assert.equal((await api.archive(tooBig,parsed,{invoice_id:INVOICE_ID})).status,'error');
   const bad={...pdf,arrayBuffer:async()=>new TextEncoder().encode('NOT-A-PDF').buffer};
-  assert.equal((await api.archive(bad,parsed)).status,'error');
+  assert.equal((await api.archive(bad,parsed,{invoice_id:INVOICE_ID})).status,'error');
   assert.equal(uploads.length,0);
 });
 test('failed storage uploads do not write document metadata',async()=>{
   const {api,uploads,saved}=setup({uploadError:{message:'Access denied'}});
-  const result=await api.archive(pdf,parsed);
+  const result=await api.archive(pdf,parsed,{invoice_id:INVOICE_ID});
   assert.equal(result.status,'error');
   assert.equal(uploads.length,1);
   assert.equal(saved.length,0);
 });
-test('document archive rejects unknown supply',async()=>{
+test('document archive rejects missing invoice identity from the backend',async()=>{
   const {api,uploads}=setup({supplyRows:[]});
   assert.equal((await api.archive(pdf,parsed)).status,'error');
   assert.equal(uploads.length,0);
@@ -100,7 +100,7 @@ test('document archive rejects unknown supply',async()=>{
 test('already archived hash is idempotent and skips upload',async()=>{
   const digest = Buffer.from(await webcrypto.subtle.digest('SHA-256',content)).toString('hex');
   const {api,uploads,saved}=setup({existingDocuments:[{id:'existing-1',invoice_id:INVOICE_ID,sha256:digest}]});
-  const result=await api.archive(pdf,parsed);
+  const result=await api.archive(pdf,parsed,{invoice_id:INVOICE_ID});
   assert.equal(result.status,'existing');
   assert.equal(result.id,'existing-1');
   assert.equal(uploads.length,0);
@@ -109,21 +109,21 @@ test('already archived hash is idempotent and skips upload',async()=>{
 
 test('interrupted metadata write reports error, not success',async()=>{
   const {api,uploads,saved}=setup({metadataError:{message:'database write failed'}});
-  const result=await api.archive(pdf,parsed);
+  const result=await api.archive(pdf,parsed,{invoice_id:INVOICE_ID});
   assert.equal(result.status,'error');
   assert.equal(uploads.length,1);
   assert.equal(saved.length,0);
 });
 test('existing orphan can be linked after Storage 409',async()=>{
   const {api,uploads,saved}=setup({uploadError:{statusCode:'409',message:'The resource already exists'}});
-  const result=await api.archive(pdf,parsed);
+  const result=await api.archive(pdf,parsed,{invoice_id:INVOICE_ID});
   assert.equal(result.status,'stored');
   assert.equal(uploads.length,1);
   assert.equal(saved.length,1);
 });
 test('orphan owned by someone else is rejected by backend verification',async()=>{
   const {api,saved}=setup({uploadError:{statusCode:'409',message:'The resource already exists'},metadataError:{code:'42501',message:'not owner'}});
-  const result=await api.archive(pdf,parsed);
+  const result=await api.archive(pdf,parsed,{invoice_id:INVOICE_ID});
   assert.equal(result.status,'error');
   assert.equal(saved.length,0);
 });
@@ -161,20 +161,31 @@ test('superseded invoice PDF stays downloadable in list when invoices RLS hides 
   assert.match(content.innerHTML,/data-document-id="archive-a"/);
 });
 
-test('20-character invoice CUPS matches a 22-character supply key without losing identity', async()=>{
-  const supply = {id:SUPPLY_ID,cups:CUPS+'XX',cups_key:CUPS+'XX'};
-  const {api,uploads}=setup({supplyRows:[supply]});
-  const result=await api.archive(pdf,parsed);
-  assert.equal(result.status,'stored');
-  assert.equal(uploads.length,1);
+
+test('optional 0F suffix never decides PDF archival after validated history write',async()=>{
+  for (const cups of [CUPS, CUPS+'0F', '', 'ES-TEST-SHORT']) {
+    const {api,uploads,saved}=setup();
+    const res=await api.archive(pdf,{...parsed,cups},{invoice_id:INVOICE_ID});
+    assert.equal(res.status,'stored',cups);
+    assert.equal(uploads.length,1);
+    assert.equal(saved[0].invoice_id,INVOICE_ID);
+  }
 });
-test('ambiguous CUPS base across supplies fails closed before Storage upload', async()=>{
-  const supplies=[
-    {id:SUPPLY_ID,cups:CUPS,cups_key:CUPS},
-    {id:'dddddddd-dddd-4ddd-8ddd-dddddddddddd',cups:CUPS+'XX',cups_key:CUPS+'XX'}
-  ];
-  const {api,uploads}=setup({supplyRows:supplies});
-  const result=await api.archive(pdf,parsed);
+test('wrong invoice id cannot be linked even when the parsed CUPS matches',async()=>{
+  const {api,uploads}=setup({invoiceRows:[invoice]});
+  const result=await api.archive(pdf,parsed,{invoice_id:'dddddddd-dddd-4ddd-8ddd-dddddddddddd'});
+  assert.equal(result.status,'error');
+  assert.equal(uploads.length,0);
+});
+test('missing backend invoice id must never silently fall back to a CUPS guess',async()=>{
+  const {api,uploads}=setup();
+  const result=await api.archive(pdf,parsed,{ok:true,mode:'inserted'});
+  assert.equal(result.status,'error');
+  assert.equal(uploads.length,0);
+});
+test('an invoice superseded after ingestion cannot accept a new PDF',async()=>{
+  const {api,uploads}=setup({invoiceRows:[{...invoice,superseded_by:'dddddddd-dddd-4ddd-8ddd-dddddddddddd'}]});
+  const result=await api.archive(pdf,parsed,{invoice_id:INVOICE_ID});
   assert.equal(result.status,'error');
   assert.equal(uploads.length,0);
 });
