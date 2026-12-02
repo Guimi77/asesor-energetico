@@ -25,6 +25,7 @@ const makeClient=(key)=>createClient(url,key,{
 });
 const service=makeClient(serviceKey);
 const idA='aaaaaaaa-0000-4000-8000-000000000003';
+const idA2='aaaaaaaa-0000-4000-8000-000000000004';
 const idB='bbbbbbbb-0000-4000-8000-000000000003';
 const supplyA='aaaaaaaa-0000-4000-8000-000000000002';
 const supplyB='bbbbbbbb-0000-4000-8000-000000000002';
@@ -36,6 +37,9 @@ const BUCKET='invoice-originals';
 const pdf=Buffer.from('%PDF-1.4\n% synthetic fixture, no real people, no real CUPS\n');
 const sha=createHash('sha256').update(pdf).digest('hex');
 const pathA=idA+'/'+sha+'.pdf';
+const pdf2=Buffer.from('%PDF-1.4\n% second synthetic invoice, same billing period\n');
+const sha2=createHash('sha256').update(pdf2).digest('hex');
+const pathA2=idA2+'/'+sha2+'.pdf';
 const recorded=[];
 function pass(msg){recorded.push(msg);process.stdout.write('PASS: '+msg+'\n');}
 function check(error,desc){if(error)throw Error(desc+': '+String(error.message||error));}
@@ -70,6 +74,7 @@ async function run(){
   await add('supplies',[{id:supplyA,holder_id:holderA},{id:supplyB,holder_id:holderB}]);
   await add('invoices',[
     {id:idA,supply_id:supplyA,invoice_number:'SYN-A-1',billing_start:'2026-10-01',billing_end:'2026-10-31',source_holder_tax_id:'ESB12345678'},
+    {id:idA2,supply_id:supplyA,invoice_number:'SYN-A-2',billing_start:'2026-10-01',billing_end:'2026-10-31',source_holder_tax_id:'ESB12345678'},
     {id:idB,supply_id:supplyB,invoice_number:'SYN-B-1',billing_start:'2026-10-01',billing_end:'2026-10-31',source_holder_tax_id:'B87654321'}
   ]);
   pass('Local Auth issued three real client/admin sessions against synthetic records');
@@ -98,6 +103,32 @@ async function run(){
   assert.ok(meta?.id);
   pass('Document metadata linked to validated invoice and verified Storage owner');
   pass('Optional ES prefix on Spanish holder fiscal ID is accepted without changing documentary ownership');
+
+  // Same real Storage API, second invoice in the same billing period.
+  const second=await a.api.storage.from(BUCKET).upload(pathA2,
+    new Blob([pdf2],{type:'application/pdf'}),{contentType:'application/pdf',upsert:false,cacheControl:'0'});
+  check(second.error,'Client A upload second invoice of the same billing period');
+  const secondMeta=await a.api.from('invoice_documents').insert({
+    invoice_id:idA2,sha256:sha2,object_path:pathA2,original_filename:'synthetic-a2.pdf',
+    size_bytes:pdf2.byteLength,content_type:'application/pdf',uploaded_by:a.id
+  });
+  check(secondMeta.error,'Link second invoice original');
+  const periodDocs=await a.api.rpc('list_invoice_period_documents',{p_invoice_id:idA});
+  check(periodDocs.error,'List all originals from both invoices in same period');
+  assert.equal(periodDocs.data.length,2);
+  assert.deepEqual(new Set(periodDocs.data.map(x=>x.object_path)),new Set([pathA,pathA2]));
+  const bPeriod=await b.api.rpc('list_invoice_period_documents',{p_invoice_id:idA});
+  assert.ok(bPeriod.error,'Client B must not enumerate client A period');
+  const anonPeriod=await anonymous.rpc('list_invoice_period_documents',{p_invoice_id:idA});
+  assert.ok(anonPeriod.error,'Anonymous must not enumerate private invoice originals');
+  pass('Real API lists every PDF of same billing period, denies other customers');
+
+  const supersede=await service.from('invoices').update({superseded_by:idA}).eq('id',idA2);
+  check(supersede.error,'Mark second synthetic invoice superseded');
+  const originalDocs=await a.api.rpc('list_invoice_period_documents',{p_invoice_id:idA});
+  check(originalDocs.error,'Query authorized rectified PDF originals');
+  assert.equal(originalDocs.data.length,2);
+  pass('Real API keeps rectified original in period without bypassing client ownership');
 
   const changedTax=await service.from('holders').update({tax_id:'B00000000'}).eq('id',holderA);
   check(changedTax.error,'Simulate mismatched historical holder fiscal identity');
