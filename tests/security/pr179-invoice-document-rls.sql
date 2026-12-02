@@ -227,6 +227,12 @@ update public.holders set client_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 -- emulate the Storage API only. Production MUST use storage.remove().
 reset role;
 select set_config('request.jwt.claim.sub','99999999-9999-4999-8999-999999999999',false);
+-- This old purge scenario now requires an independent encrypted-backup
+-- receipt for the LINKED PDF. The orphan remains covered by the GC queue.
+insert into private.invoice_backup_receipts(object_path,sha256,size_bytes,archive_sha256)
+select d.object_path,d.sha256,d.size_bytes,repeat('e',64)
+from public.invoice_documents d
+where d.invoice_id='aaaaaaaa-0000-4000-8000-000000000003';
 delete from public.invoices where id='aaaaaaaa-0000-4000-8000-000000000003';
 select public.pr179_assert(
  (select count(*)=0 from public.invoice_documents),
