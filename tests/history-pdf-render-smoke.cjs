@@ -8,7 +8,13 @@ const root=path.join(__dirname,'..');
 const logoBytes=fs.readFileSync(path.join(root,'assets/energia-bt-inferior.jpg'));
 const image='data:image/jpeg;base64,'+logoBytes.toString('base64');
 const imageInfo=new jsPDF().getImageProperties(image);
-const logo={data:image,ratio:imageInfo.width/imageInfo.height};
+function part(name){
+  const filename='/tmp/ibt-logo-'+name+'.png';
+  const data='data:image/png;base64,'+fs.readFileSync(filename).toString('base64');
+  const props=new jsPDF().getImageProperties(data);
+  return {data,ratio:props.width/props.height};
+}
+const logo=fs.existsSync('/tmp/ibt-logo-symbol.png')?{symbol:part('symbol'),wordmark:part('wordmark')}:{data:image,ratio:imageInfo.width/imageInfo.height};
 const rows=Array.from({length:12},(_,i)=>{
  const index=i+10,year=2025+Math.floor(index/12),month=index%12+1;
  const last=new Date(Date.UTC(year,month,0)).getUTCDate();
@@ -35,7 +41,7 @@ const data={
   {kind:'reactive',action:'Medir el factor de potencia e inspeccionar la compensación de reactiva antes de corregir.'}
  ]
 };
-assert.ok(Math.abs(logo.ratio-imageInfo.width/imageInfo.height)<1e-10);
+assert.ok(logo.symbol&&logo.wordmark,'Smoke test must exercise the horizontal logo from the actual brand source');
 const doc=engine.renderSupply(jsPDF,data,logo);
 assert.equal(doc.internal.getNumberOfPages(),4);
 const out=path.resolve(process.argv[2]||'/tmp/ibt-pdf-report-smoke.pdf');
