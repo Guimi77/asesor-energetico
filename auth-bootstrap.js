@@ -138,18 +138,29 @@ window.addEventListener('DOMContentLoaded',()=>{
     document.body.appendChild(script);
   }
 
-  if(!document.querySelector('script[data-invoice-documents]')){
-    const script=document.createElement('script');
-    script.src='invoice-documents.js?v=20261202-1';
-    script.dataset.invoiceDocuments='1';
-    document.body.appendChild(script);
-  }
-
-  if(!document.querySelector('script[data-xtra-history]')){
+  // No activar el guardado del histórico antes de disponer del archivo PDF.
+  // Si el archivo falla, el histórico sigue funcionando y mostrará el fallo documental.
+  const loadXtraHistory=()=>{
+    if(document.querySelector('script[data-xtra-history]'))return;
     const script=document.createElement('script');
     script.type='module';
     script.src='xtra-history.js?v=251ae9bfbc6f';
     script.dataset.xtraHistory='1';
+    document.body.appendChild(script);
+  };
+  const existingArchive=document.querySelector('script[data-invoice-documents]');
+  if(existingArchive){
+    if(window.IBTInvoiceDocuments)loadXtraHistory();
+    else {
+      existingArchive.addEventListener('load',loadXtraHistory,{once:true});
+      existingArchive.addEventListener('error',loadXtraHistory,{once:true});
+    }
+  }else{
+    const script=document.createElement('script');
+    script.src='invoice-documents.js?v=20261202-2';
+    script.dataset.invoiceDocuments='1';
+    script.addEventListener('load',loadXtraHistory,{once:true});
+    script.addEventListener('error',loadXtraHistory,{once:true});
     document.body.appendChild(script);
   }
 
