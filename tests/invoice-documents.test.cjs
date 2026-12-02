@@ -18,8 +18,8 @@ const content = Buffer.from('%PDF-1.4\n% synthetic document without customer dat
 const pdf = {name:'synthetic.pdf',size:content.byteLength,
   arrayBuffer: async()=>content.buffer.slice(content.byteOffset,content.byteOffset+content.byteLength)};
 
-function setup({role='client',invoiceRows=[invoice],supplyRows=[{id:SUPPLY_ID,cups:CUPS,cups_key:CUPS}],uploadError=null}={}) {
-  const saved=[], uploads=[];
+function setup({role='client',invoiceRows=[invoice],supplyRows=[{id:SUPPLY_ID,cups:CUPS,cups_key:CUPS}],uploadError=null,existingDocuments=[]}={}) {
+  const saved=[...existingDocuments], uploads=[];
   const dataFor = table => {
     if (table==='supplies') return supplyRows;
     if (table==='invoices') return invoiceRows;
@@ -94,4 +94,14 @@ test('document archive rejects unknown supply',async()=>{
   const {api,uploads}=setup({supplyRows:[]});
   assert.equal((await api.archive(pdf,parsed)).status,'error');
   assert.equal(uploads.length,0);
+});
+
+test('already archived hash is idempotent and skips upload',async()=>{
+  const digest = Buffer.from(await webcrypto.subtle.digest('SHA-256',content)).toString('hex');
+  const {api,uploads,saved}=setup({existingDocuments:[{id:'existing-1',invoice_id:INVOICE_ID,sha256:digest}]});
+  const result=await api.archive(pdf,parsed);
+  assert.equal(result.status,'existing');
+  assert.equal(result.id,'existing-1');
+  assert.equal(uploads.length,0);
+  assert.equal(saved.length,1);
 });
