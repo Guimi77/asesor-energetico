@@ -586,7 +586,7 @@ async function archiveAfterPersistence(result) {
   if (!result?.ok || !['inserted','inserted_refacturation','existing_refreshed','existing_unchanged'].includes(String(result.mode || '').toLowerCase())) return result;
   const docs = window.IBTInvoiceDocuments;
   if (!docs?.archive) return {...result,documentArchive:{status:'error',reason:'Módulo de archivo no disponible'}};
-  const documentArchive = await docs.archive(file, x);
+  const documentArchive = await docs.archive(file, x, result);
   return {...result, documentArchive};
 }
 if(profile.role==='client'){
