@@ -616,24 +616,24 @@ const supabase=window.ibtSupabase,profile=window.ibtCurrentProfile,view=$('#hist
 if(!view||!supabase||!['admin','staff'].includes(profile?.role))return;
 if(view.querySelector('#historyApp')){window.IBTHistoryUI?.reload?.();return;}
 const {count,error}=await supabase.from('invoices').select('id',{count:'exact',head:true});if(error)return;if(view.querySelector('#historyApp'))return;
-view.innerHTML=`<section class="card placeholder-view"><div class="upload-icon">◷</div><h2>Histórico energético · ${PILOT}</h2><p>Solo conserva información estructurada extraída y validada. Los PDF se procesan localmente y no se almacenan.</p><strong style="font-size:2rem">${count||0}</strong><small>periodos históricos guardados</small><span id="historySyncStatus" class="status ok">Sincronización preparada</span></section>`;
+view.innerHTML=`<section class="card placeholder-view"><div class="upload-icon">◷</div><h2>Histórico energético · ${PILOT}</h2><p>Conserva el histórico energético estructurado y permite archivar los PDF originales de facturas validadas en un almacenamiento privado.</p><strong style="font-size:2rem">${count||0}</strong><small>periodos históricos guardados</small><span id="historySyncStatus" class="status ok">Sincronización preparada</span></section>`;
 }
 let queue=Promise.resolve();
 function enqueue(files){
  const list=[...files].filter(f=>f.name?.toLowerCase().endsWith('.pdf'));if(!list.length)return;
  queue=queue.then(async()=>{
-  let saved=0,inserted=0,updated=0,duplicates=0,skipped=0,failed=0,unconfirmed=0,done=0,complete=0,review=0,skipReasons={},reviewItems=[],writeItems=[];
+  let saved=0,inserted=0,updated=0,duplicates=0,skipped=0,failed=0,unconfirmed=0,done=0,complete=0,review=0,documentStored=0,documentExisting=0,documentFailed=0,skipReasons={},reviewItems=[],writeItems=[];
   resetFenieHistoryShadow();resetEndesaHistoryShadow();fenieShadowStatus();endesaShadowStatus();
   historyReviewDetails([]);historyWriteDetails([]);
-  const summary=()=>`Histórico: ${done}/${list.length} · ${inserted} nuevas · ${updated} actualizadas · ${duplicates} facturas existentes/ignoradas · ${skipped} no guardadas${skipped?skipSummary(skipReasons):''} · ${unconfirmed} sin confirmar · ${failed} errores · ${review} a revisar`;
+  const summary=()=>`Histórico: ${done}/${list.length} · ${inserted} nuevas · ${updated} actualizadas · ${duplicates} facturas existentes/ignoradas · ${skipped} no guardadas${skipped?skipSummary(skipReasons):''} · ${unconfirmed} sin confirmar · ${failed} errores · ${review} a revisar · PDF: ${documentStored} archivados, ${documentExisting} existentes, ${documentFailed} sin archivar`;
   historyStatus('Histórico: 0/'+list.length+' · validando y guardando…','review');
   for(const file of list){
    try{
     const r=await persistOne(file),outcome=historyWriteOutcome(r);
     const doc=r?.documentArchive;
-    if(doc?.status==='error'){outcome.label+=' · PDF no archivado';outcome.reason=[outcome.reason,doc.reason].filter(Boolean).join(' · ')}
-    else if(doc?.status==='stored')outcome.label+=' · PDF privado archivado';
-    else if(doc?.status==='existing')outcome.label+=' · PDF ya archivado';
+    if(doc?.status==='error'){documentFailed++;outcome.label+=' · PDF no archivado';outcome.reason=[outcome.reason,doc.reason].filter(Boolean).join(' · ')}
+    else if(doc?.status==='stored'){documentStored++;outcome.label+=' · PDF privado archivado'}
+    else if(doc?.status==='existing'){documentExisting++;outcome.label+=' · PDF ya archivado'}
     writeItems.push({file:file.name,...outcome,documentArchive:doc});
     if(outcome.kind==='inserted'||outcome.kind==='updated'){
      saved++;if(outcome.kind==='inserted')inserted++;else updated++;
@@ -647,10 +647,10 @@ function enqueue(files){
    await new Promise(resolve=>setTimeout(resolve,0));
   }
   await renderSummary();
-  historyStatus(summary().replace(' · ',' · ✓ ')+' · '+complete+' completas',failed||skipped||unconfirmed||review?'review':'ok');
+  historyStatus(summary().replace(' · ',' · ✓ ')+' · '+complete+' completas',failed||skipped||unconfirmed||review||documentFailed?'review':'ok');
   historyWriteDetails(writeItems);historyReviewDetails(reviewItems);
   fenieShadowStatus();endesaShadowStatus();
-  window.dispatchEvent(new CustomEvent('xtra-history-updated',{detail:{saved,inserted,updated,duplicates,skipped,unconfirmed,failed,complete,review,reviewItems,writeItems,fenieShadow:fenieHistoryShadowSummary(),endesaShadow:endesaHistoryShadowSummary()}}));
+  window.dispatchEvent(new CustomEvent('xtra-history-updated',{detail:{saved,inserted,updated,duplicates,skipped,unconfirmed,failed,complete,review,documentStored,documentExisting,documentFailed,reviewItems,writeItems,fenieShadow:fenieHistoryShadowSummary(),endesaShadow:endesaHistoryShadowSummary()}}));
   if(saved>0)window.dispatchEvent(new CustomEvent('ibt-central-data-changed',{detail:{action:'history_ingest',saved,inserted,updated}}));
  }).catch(e=>{console.warn('Cola histórico XTRA',e);historyStatus('No se ha completado el guardado del histórico. Revisa la conexión.','review')});
 }
