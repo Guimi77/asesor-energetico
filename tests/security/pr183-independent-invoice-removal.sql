@@ -10,6 +10,18 @@ begin
 end;
 $$;
 
+select public.pr183_assert(
+ not has_table_privilege('authenticated','public.invoices','DELETE'),
+ 'Authenticated role must have no direct DELETE grant for invoices');
+select public.pr183_assert(
+ not has_table_privilege('anon','public.invoices','DELETE'),
+ 'Anonymous role must have no direct DELETE grant for invoices');
+select public.pr183_assert(
+ (select count(*)=0 from pg_policies
+  where schemaname='public' and tablename='invoices'
+    and policyname='invoices_internal_delete'),
+ 'Legacy internal direct DELETE policy must be removed');
+
 -- Nonadmins may not preview or perform ANY destructive action.
 set role authenticated;
 select set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',false);
