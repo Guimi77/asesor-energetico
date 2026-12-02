@@ -190,4 +190,69 @@ select public.pr179_assert(
   and name='aaaaaaaa-0000-4000-8000-000000000003/'||repeat('a',64)||'.pdf'),
  'Admin must access archived object'
 );
+
+-- A purge must never leave inaccessible permanent files without an audit trail.
+-- The synthetic fixture directly deletes a fake storage.objects row below to
+-- emulate the Storage API only. Production MUST use storage.remove().
+reset role;
+select set_config('request.jwt.claim.sub','99999999-9999-4999-8999-999999999999',false);
+delete from public.invoices where id='aaaaaaaa-0000-4000-8000-000000000003';
+select public.pr179_assert(
+ (select count(*)=0 from public.invoice_documents),
+ 'Document metadata must cascade when administrative purge deletes invoice'
+);
+select public.pr179_assert(
+ (select count(*)=2 from private.invoice_document_gc_jobs g where g.completed_at is null),
+ 'Both the linked document and the previously orphaned PDF must be queued'
+);
+set role authenticated;
+select set_config('request.jwt.claim.sub','22222222-2222-4222-8222-222222222222',false);
+do $
+declare rejected boolean := false;
+begin
+  begin
+    perform 1 from public.admin_pending_invoice_file_deletions(50);
+  exception when sqlstate '42501' then rejected := true;
+  end;
+  if not rejected then raise exception 'Client B obtained the admin deletion queue'; end if;
+end;
+$;
+select public.pr179_assert(
+ (select count(*)=0 from storage.objects where bucket_id='invoice-originals'),
+ 'Client B must not see pending-deletion objects'
+);
+select set_config('request.jwt.claim.sub','99999999-9999-4999-8999-999999999999',false);
+select public.pr179_assert(
+ (select count(*)=2 from public.admin_pending_invoice_file_deletions(50)),
+ 'Admin must list pending deletion work for retries'
+);
+select public.pr179_assert(
+ (public.admin_confirm_invoice_file_deletion(
+ 'aaaaaaaa-0000-4000-8000-000000000003/'||repeat('a',64)||'.pdf')->>'ok')::boolean = false,
+ 'Must not acknowledge before the physical Storage object is removed'
+);
+-- Emulate Storage API DELETE on synthetic fixture only.
+delete from storage.objects where bucket_id='invoice-originals'
+  and name in ('aaaaaaaa-0000-4000-8000-000000000003/'||repeat('a',64)||'.pdf',
+               'aaaaaaaa-0000-4000-8000-000000000003/'||repeat('c',64)||'.pdf');
+select public.pr179_assert(
+ (public.admin_confirm_invoice_file_deletion(
+ 'aaaaaaaa-0000-4000-8000-000000000003/'||repeat('a',64)||'.pdf')->>'ok')::boolean,
+ 'Admin must acknowledge deleted original PDF'
+);
+select public.pr179_assert(
+ (public.admin_confirm_invoice_file_deletion(
+ 'aaaaaaaa-0000-4000-8000-000000000003/'||repeat('c',64)||'.pdf')->>'ok')::boolean,
+ 'Admin must acknowledge cleaned orphan PDF'
+);
+reset role;
+select public.pr179_assert(
+ (select count(*)=0 from private.invoice_document_gc_jobs where completed_at is null),
+ 'Outbox must be empty after successful Storage API removal'
+);
+select public.pr179_assert(
+ (select count(*)=2 from private.invoice_document_gc_jobs where completed_at is not null),
+ 'Completed deletion jobs must preserve an audit trail'
+);
+
 \echo 'PR179 RLS ISOLATION: ALL SYNTHETIC SCENARIOS PASSED'
