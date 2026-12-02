@@ -22,6 +22,17 @@ select public.pr183_assert(
     and policyname='invoices_internal_delete'),
  'Legacy internal direct DELETE policy must be removed');
 
+select public.pr183_assert(
+ not has_function_privilege('authenticated',
+   'public.admin_register_verified_invoice_backup_v1(text,jsonb)','EXECUTE')
+ and not has_function_privilege('anon',
+   'public.admin_register_verified_invoice_backup_v1(text,jsonb)','EXECUTE'),
+ 'A browser user must never forge a verified external PDF backup');
+select public.pr183_assert(
+ has_function_privilege('service_role',
+   'public.admin_register_verified_invoice_backup_v1(text,jsonb)','EXECUTE'),
+ 'Authorized offline verifier must be able to register receipts');
+
 -- Nonadmins may not preview or perform ANY destructive action.
 set role authenticated;
 select set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',false);
@@ -73,6 +84,33 @@ select public.pr183_assert(
  (select count(*)=1 from public.invoice_documents where invoice_id='aaaaaaaa-0000-4000-8000-000000000003'),
  'PDF still exists after wrong confirmation'
 );
+-- Even an administrator cannot delete without a local encrypted proof.
+select public.pr183_assert(
+ (public.admin_remove_invoice_pdf_only_v1(
+ 'aaaaaaaa-0000-4000-8000-000000000003',
+ (select id from public.invoice_documents where original_filename='only-a.pdf'),
+ 'only-a.pdf','Attempt unbacked synthetic PDF removal')->>'reason')
+  = 'verified_external_backup_required',
+ 'Original PDF deletion must fail closed until the exact PDF is backed up'
+);
+select public.pr183_assert(
+ (select count(*)=1 from public.invoice_documents
+   where invoice_id='aaaaaaaa-0000-4000-8000-000000000003'),
+ 'Unbacked PDF must remain linked and downloadable');
+reset role;
+set role service_role;
+select public.pr183_assert(
+ (public.admin_register_verified_invoice_backup_v1(
+   repeat('f',64),
+   jsonb_build_array(jsonb_build_object(
+     'object_path','aaaaaaaa-0000-4000-8000-000000000003/'||repeat('a',64)||'.pdf',
+     'sha256',repeat('a',64),'size_bytes',1024
+   )))->>'registered')::int=1,
+ 'Trusted local verifier could not register synthetic encrypted backup');
+reset role;
+set role authenticated;
+select set_config('request.jwt.claim.sub','99999999-9999-4999-8999-999999999999',false);
+
 select public.pr183_assert(
  (public.admin_remove_invoice_pdf_only_v1(
  'aaaaaaaa-0000-4000-8000-000000000003',
