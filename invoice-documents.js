@@ -10,8 +10,12 @@
   const archiveError = (reason) => ({ status:'error', reason });
   async function findInvoice(parsed) {
     const db = window.ibtSupabase;
+    // The shared history RPC compares the 20-character CUPS identity:
+    // many supply master records carry optional two-character extensions.
+    const cupsBase = norm(parsed?.cups).slice(0, 20);
+    if (!/^ES[A-Z0-9]{18}$/.test(cupsBase)) throw Error('CUPS no válido para archivar');
     const { data: supplies, error: supplyError } = await db.from('supplies')
-      .select('id,cups').eq('cups_key', norm(parsed.cups));
+      .select('id,cups').like('cups_key', cupsBase + '%');
     if (supplyError) throw supplyError;
     if (supplies?.length !== 1) throw Error('Suministro no identificado de forma unívoca');
     const { data: invoices, error } = await db.from('invoices')
