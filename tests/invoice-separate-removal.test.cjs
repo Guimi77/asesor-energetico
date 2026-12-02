@@ -12,7 +12,7 @@ const PDF={id:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',invoice_id:INVOICE,
   object_path:INVOICE+'/'+('a'.repeat(64))+'.pdf'};
 const source=fs.readFileSync(path.join(__dirname,'..','invoice-documents.js'),'utf8');
 function makeHarness({role='admin',docs=[PDF],prompts=[],confirms=[],canDeleteHistory=false,
-  responseError=null}={}){
+  responseError=null,backedUp=true}={}){
   const calls=[],events=[],downloads=[],elements=[];
   const files=[...docs],answers=[...prompts],yes=[...confirms];
   function element(tag='span'){
@@ -32,6 +32,7 @@ function makeHarness({role='admin',docs=[PDF],prompts=[],confirms=[],canDeleteHi
       if(responseError) return {data:null,error:responseError};
       if(name==='list_invoice_period_documents')return {data:files,error:null};
       if(name==='admin_remove_invoice_pdf_only_v1'){
+        if(!backedUp)return {data:{ok:false,reason:'verified_external_backup_required'},error:null};
         const index=files.findIndex(d=>d.id===args.p_document_id);
         if(index<0)return {data:{ok:false,reason:'document_not_found'},error:null};
         files.splice(index,1);
@@ -82,6 +83,17 @@ test('PDF-only delete invokes only PDF RPC and leaves history untouched',async()
   assert.ok(!h.calls.some(c=>c.name==='admin_remove_invoice_history_only_v1'));
   assert.equal(h.events.length,0);
 });
+test('PDF-only delete is blocked without exact verified encrypted backup proof',async()=>{
+  const h=makeHarness({backedUp:false,prompts:['synthetic-01.pdf','Documento erróneo de prueba'],
+    confirms:[true]});
+  const result=await h.api.adminRemovePdfOnly(INVOICE,PDF);
+  assert.equal(result.status,'blocked');
+  assert.match(result.reason,/copia cifrada externa verificada/);
+  assert.equal(h.docs.length,1);
+  assert.ok(!h.calls.some(c=>c.name==='admin_pending_invoice_file_deletions'));
+  assert.ok(!h.calls.some(c=>c.name==='admin_remove_invoice_history_only_v1'));
+});
+
 test('history-only delete is blocked while PDF is linked, never calls deletion RPC',async()=>{
   const h=makeHarness({canDeleteHistory:false});
   const result=await h.api.adminRemoveHistoryOnly(INVOICE);
