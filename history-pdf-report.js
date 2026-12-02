@@ -263,7 +263,7 @@ function renderExcess(doc,data,logo){
   chart(doc,{x:13,y:163,w:184,h:56,rows:data.rows,kind:'power',other:'contract',title:'Punta máxima registrada y potencia contratada (kW)',color:BRAND.teal,otherColor:BRAND.orange,unit:'kW'});
   const evidence='Hay '+count+' facturas con cargos. '+(measured===null?'Los maxímetros no están suficientemente acreditados en el histórico.':'Máximo fiable registrado: '+fmtShort(measured,2)+' kW.')+(contract===null?' Falta potencia contratada fiable para comparar.':' Potencia contratada máxima informada: '+fmtShort(contract,2)+' kW.');
   twoColumns(doc,'¿Por qué ocurre?',evidence+' El cargo puede depender de los excesos medidos por cada periodo tarifario; la factura no identifica el equipo responsable.','¿Qué proponemos?','Obtener la curva cuarto-horaria, localizar arranques y simultaneidades, estudiar P1-P6 y simular el coste total antes de solicitar cualquier cambio contractual.',228);
-  txt(doc,'Dato relevante: '+(peak?'Mayor cargo: '+compactMoney(peak[key])+' ('+dateLabel(peak.billing_end)+'). ':'')+'Importe facturado, no ahorro previsto.',14,267,7.3,BRAND.muted,{maxWidth:181});
+  txt(doc,'Dato relevante: '+(peak?'Mayor cargo: '+compactMoney(peak[key])+' ('+dateLabel(peak.billing_end)+'). ':'')+'Importe facturado, no ahorro previsto.',14,267,7.3,BRAND.muted,false,{maxWidth:181});
   footer(doc,data,'Excesos');
 }
 function renderReactive(doc,data,logo){
