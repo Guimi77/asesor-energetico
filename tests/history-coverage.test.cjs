@@ -3,7 +3,7 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const {acceptedFile}=require('./helpers/regression-baseline.cjs');
 const ui=fs.readFileSync('history-ui.js','utf8');
 const ctx={Map,Set,Number,Math,JSON,String,CHART_MIN_COVERAGE_RATIO:0.8,n:v=>Number(v)||0,monthKey:v=>String(v||'').slice(0,7),monthLabel:v=>v,qty:(v,d)=>Number(v).toLocaleString('es-ES',{minimumFractionDigits:d,maximumFractionDigits:d}),money:v=>Number(v).toLocaleString('es-ES',{minimumFractionDigits:2,maximumFractionDigits:2}),esc:v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot',"'":'&#39;'}[c]))};
-vm.createContext(ctx);vm.runInContext(ui.slice(ui.indexOf('  function aggregateMonthly'),ui.indexOf('  function powerSignature'))+'\nglobalThis.monthly=chartMonthly;globalThis.series=chartSeries;globalThis.cadence=renderChartCadence;globalThis.view=chartCoverageView;globalThis.coverage=renderChartCoverage;globalThis.plot=svgChart;globalThis.cost=svgCostChart;',ctx);
+vm.createContext(ctx);vm.runInContext(ui.slice(ui.indexOf('  function aggregateMonthly'),ui.indexOf('  function powerSignature'))+'\nglobalThis.monthly=chartMonthly;globalThis.series=chartSeries;globalThis.cadence=renderChartCadence;globalThis.view=chartCoverageView;globalThis.coverage=renderChartCoverage;globalThis.plot=svgChart;globalThis.cost=svgCostChart;globalThis.portfolio=portfolioCoverageEstimates;',ctx);
 const row=(s,m,k=100,e=20)=>({supply_id:s,billing_start:m+'-01',billing_end:m+'-28',consumption_kwh:k,total_eur:e});
 const plain=v=>JSON.parse(JSON.stringify(v));
 const part=(s,a,b)=>{const i=s.indexOf(a),j=s.indexOf(b,i+a.length);assert(i>=0&&j>i);return s.slice(i,j)};
@@ -48,6 +48,25 @@ test('No reading at any CUPS remains missing rather than zero, but billing stays
  assert.equal(p.eur,15);
  assert.equal(p.costKwh,null);
  assert(!ctx.cost([p]).includes('<circle'));
+});
+test('Estimation needs three prior valid monthly invoices for each missing CUPS, and never changes stored data',()=>{
+ const rows=[
+  row('a','2026-01',100,20),row('a','2026-02',200,40),row('a','2026-03',300,60),
+  {...row('a','2026-04',0,15),reading_status:'no_distributor_reading'},
+  row('b','2026-04',500,100)
+ ];
+ const copy=JSON.stringify(rows);
+ const points=ctx.monthly(rows);
+ const estimated=ctx.portfolio(rows,[{id:'a'},{id:'b'},{id:'c'}],points);
+ const april=estimated.find(p=>p.key==='2026-04');
+ assert.equal(april.unread,1);
+ assert.equal(april.missingInvoices,1);
+ assert.equal(april.estimable,1,'Unknown CUPS with no previous records cannot be estimated');
+ assert.equal(april.estimateKwh,200);
+ assert.equal(april.estimateEur,40);
+ assert.equal(april.unestimable,1);
+ assert.equal(points.find(p=>p.key==='2026-04').kwh,500,'Estimate must not be added to actual chart');
+ assert.equal(JSON.stringify(rows),copy,'No historical mutation');
 });
 test('Portfolio charts retain old low-coverage months with their stored totals',()=>{const p=[{key:'2026-01',kwh:100,eur:20,supplies:1,records:1,supplySet:'["a"]',missingKwh:0,missingEur:0},{key:'2026-02',kwh:4200,eur:900,supplies:42,records:42,supplySet:'[]',missingKwh:0,missingEur:0}];const v=ctx.view(p,52);assert.equal(v.excluded,0);assert.deepEqual(plain(v.points.map(x=>[x.key,x.kwh,x.eur])),[['2026-01',100,20],['2026-02',4200,900]]);});
 test('A low-coverage month inside a range remains a real plotted point',()=>{const p=[{key:'2026-01',kwh:100,eur:20,supplies:42,records:42,supplySet:'a',missingKwh:0,missingEur:0},{key:'2026-02',kwh:5,eur:2,supplies:10,records:10,supplySet:'b',missingKwh:0,missingEur:0},{key:'2026-03',kwh:120,eur:24,supplies:44,records:44,supplySet:'c',missingKwh:0,missingEur:0}];const v=ctx.view(p,52);assert.equal(v.points.length,3);assert.equal(v.points[1].chartExcluded,false);assert.equal(v.points[1].kwh,5);const h=ctx.plot(v.points,'kwh',String);assert.equal((h.match(/<circle /g)||[]).length,3);assert.equal((h.match(/data-partial-segment="true"/g)||[]).length,0);});
