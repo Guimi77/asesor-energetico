@@ -98,6 +98,31 @@ revoke all on function public.admin_register_verified_invoice_backup_v1(text,jso
 grant execute on function public.admin_register_verified_invoice_backup_v1(text,jsonb)
   to service_role;
 
+-- Defense in depth: applies to ALL invoice_document deletions,
+-- including the cascades from existing admin supply/client purges. No browser
+-- role, privileged RPC, or SQL cascade can remove linked originals without
+-- a recent external encrypted archive receipt matching their exact bytes.
+create or replace function private.require_verified_pdf_backup_before_delete()
+returns trigger language plpgsql security definer set search_path=''
+as $backup_receipts$
+begin
+  if not exists (
+    select 1 from private.invoice_backup_receipts b
+    where b.object_path=old.object_path and b.sha256=old.sha256
+      and b.size_bytes=old.size_bytes
+      and b.verified_at>=now()-interval '30 days'
+  ) then
+    raise exception 'verified_external_backup_required' using errcode='42501';
+  end if;
+  return old;
+end;
+$backup_receipts$;
+revoke all on function private.require_verified_pdf_backup_before_delete()
+  from public, anon, authenticated;
+create trigger a_invoice_doc_backup_required_before_delete
+  before delete on public.invoice_documents for each row
+  execute function private.require_verified_pdf_backup_before_delete();
+
 -- A document whose object is waiting for physical deletion cannot be re-linked.
 -- After the Storage API confirms cleanup, the original may be uploaded again.
 create or replace function private.block_relink_pending_invoice_pdf()
