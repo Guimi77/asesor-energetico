@@ -2,7 +2,16 @@
   'use strict';
 
   const INTERNAL_ROLES = new Set(['admin', 'staff']);
-  const REFERENCE_LIMIT_BYTES = 500 * 1024 * 1024;
+  // Non-sensitive presentation reference. Verified against the project's
+  // organization subscription in Supabase (Pro, December 2026).
+  // Supabase billing cannot be safely read from a public browser client;
+  // revise this configuration when the organization's subscription changes.
+  // Pro includes 8 GiB of database DISK (not a hard 8 GB database-size cap).
+  const PLAN_REFERENCE = Object.freeze({
+    name: 'Pro',
+    includedDiskBytes: 8 * 1024 ** 3,
+    includedStorageBytes: 100 * 1024 ** 3
+  });
   const $ = (selector) => document.querySelector(selector);
   let requestSerial = 0;
 
@@ -13,6 +22,9 @@
   function formatBytes(value) {
     const bytes = Number(value) || 0;
     if (bytes < 1024 * 1024) return (bytes / 1024).toLocaleString('es-ES', { maximumFractionDigits: 1 }) + ' kB';
+    if (bytes >= 1024 ** 3) {
+      return (bytes / (1024 ** 3)).toLocaleString('es-ES', { maximumFractionDigits: 1 }) + ' GB';
+    }
     return (bytes / (1024 * 1024)).toLocaleString('es-ES', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' MB';
   }
 
@@ -44,7 +56,10 @@
   function render(card, data) {
     const databaseBytes = Number(data?.database_bytes) || 0;
     const publicBytes = Number(data?.public_schema_bytes) || 0;
-    const pct = REFERENCE_LIMIT_BYTES > 0 ? Math.min(100, databaseBytes / REFERENCE_LIMIT_BYTES * 100) : 0;
+    // An informative size comparison, NOT provisioned disk utilization.
+    const pct = Math.min(100, databaseBytes / PLAN_REFERENCE.includedDiskBytes * 100);
+    const diskLabel = formatBytes(PLAN_REFERENCE.includedDiskBytes);
+    const storageLabel = formatBytes(PLAN_REFERENCE.includedStorageBytes);
     const clients = Number(data?.clients) || 0;
     const holders = Number(data?.holders) || 0;
     const supplies = Number(data?.supplies) || 0;
@@ -55,21 +70,27 @@
         <div>
           <p class="eyebrow">Administración interna</p>
           <h2>Uso de base de datos</h2>
-          <p>Capacidad y volumen real del histórico energético almacenado.</p>
+          <p>Tamaño real de la base de datos · referencia de disco incluido en Supabase ${PLAN_REFERENCE.name}.</p>
         </div>
         <span class="status ok">Solo admin / staff</span>
       </div>
       <div class="internal-db-usage-grid">
-        <div><small>Base de datos</small><strong>${formatBytes(databaseBytes)}</strong><span>Referencia visual: 500 MB</span></div>
+        <div><small>Base de datos</small><strong>${formatBytes(databaseBytes)}</strong><span>Plan ${PLAN_REFERENCE.name} · ${diskLabel} de disco incluidos</span></div>
         <div><small>Datos de la app</small><strong>${formatBytes(publicBytes)}</strong><span>Esquema público estructurado</span></div>
         <div><small>Clientes</small><strong>${clients.toLocaleString('es-ES')}</strong><span>${holders.toLocaleString('es-ES')} titulares</span></div>
         <div><small>Suministros</small><strong>${supplies.toLocaleString('es-ES')}</strong><span>CUPS almacenados</span></div>
         <div><small>Facturas</small><strong>${invoices.toLocaleString('es-ES')}</strong><span>Histórico estructurado</span></div>
       </div>
-      <div class="internal-db-usage-meter" role="progressbar" aria-label="Uso de base de datos respecto a la referencia de 500 MB" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct.toFixed(2)}">
+      <div class="internal-db-usage-meter" role="progressbar" aria-label="Comparación orientativa del tamaño de la base de datos frente a ${diskLabel} de disco incluidos en el plan ${PLAN_REFERENCE.name}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct.toFixed(2)}">
         <span style="width:${pct.toFixed(2)}%"></span>
       </div>
-      <p class="internal-db-usage-note">${pct.toLocaleString('es-ES',{minimumFractionDigits:1,maximumFractionDigits:1})}% de la referencia de 500 MB. La cifra de 500 MB es una referencia visual y debe actualizarse si cambia el plan de Supabase.</p>
+      <p class="internal-db-usage-note">
+        <strong>Plan ${PLAN_REFERENCE.name}:</strong> el tamaño de la base equivale aproximadamente al
+        ${pct.toLocaleString('es-ES',{minimumFractionDigits:1,maximumFractionDigits:1})}% de los ${diskLabel} de disco incluidos por proyecto.
+        Este porcentaje no es una medición del uso físico del disco ni un límite rígido: Supabase puede ampliar el disco y facturar capacidad adicional.
+        Los ${storageLabel} de Storage incluidos a nivel de organización para archivos PDF se contabilizan aparte.
+        La referencia del plan es configuración de la aplicación, no una consulta automática de facturación.
+      </p>
     `;
   }
 
