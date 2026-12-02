@@ -203,7 +203,7 @@ window.addEventListener('DOMContentLoaded',()=>{
     window.IBTRecommendationResolution?.installPresentation?.();
     if(document.querySelector('script[data-history-ui]')){loadAnalysisUi();return;}
     const script=document.createElement('script');
-    script.src='history-ui.js?v=ef872593478c';
+    script.src='history-ui.js?v=f4a4d88acac4';
     script.dataset.historyUi='1';
     script.onload=()=>{
       loadAnalysisUi();
