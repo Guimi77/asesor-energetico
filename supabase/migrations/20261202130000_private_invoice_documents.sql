@@ -9,6 +9,7 @@ set public = false,
 create table if not exists public.invoice_documents (
   id uuid primary key default gen_random_uuid(),
   invoice_id uuid not null references public.invoices(id) on delete cascade,
+  client_id uuid not null references public.clients(id) on delete restrict,
   sha256 text not null check (sha256 ~ '^[0-9a-f]{64}$'),
   object_path text not null unique,
   original_filename text not null,
@@ -28,27 +29,43 @@ alter table public.invoice_documents enable row level security;
 revoke all on public.invoice_documents from anon, authenticated;
 grant select, insert on public.invoice_documents to authenticated;
 
--- Security-definer is required here ONLY to preserve access to a document
--- after its invoice has been superseded (invoices RLS hides old invoice rows).
--- It still verifies actual client entitlement from auth.uid() on every call.
-create or replace function private.can_access_invoice_document(p_invoice_id uuid)
-returns boolean language sql stable security definer set search_path = ''
-as $pr179$
-  select (select auth.uid()) is not null and exists (
-    select 1 from public.invoices i
-    where i.id = p_invoice_id
-      and private.can_access_client(private.client_id_for_supply(i.supply_id))
-  )
-$pr179$;
-revoke all on function private.can_access_invoice_document(uuid) from public, anon, authenticated;
-grant execute on function private.can_access_invoice_document(uuid) to authenticated;
-
+-- Each PDF keeps the client entitlement as a snapshot at upload time.
+-- Reassigning the CUPS/supply later MUST NOT grant the new customer access
+-- to originals issued to a previous holder. RLS uses this frozen client_id.
 -- A client may never forge document metadata. The binary must already exist
 -- and the authenticated user must actually own the Storage upload.
 create or replace function private.assert_invoice_document_uploaded()
 returns trigger language plpgsql security definer set search_path = ''
 as $pr179$
+declare
+  v_client_id uuid;
+  v_source_tax text;
+  v_holder_tax text;
 begin
+  select h.client_id,i.source_holder_tax_id,h.tax_id
+    into v_client_id,v_source_tax,v_holder_tax
+  from public.invoices i
+  join public.supplies s on s.id=i.supply_id
+  join public.holders h on h.id=s.holder_id
+  where i.id=new.invoice_id and i.superseded_by is null;
+  if v_client_id is null or not private.can_access_client(v_client_id) then
+    raise exception 'document client identity not authorized' using errcode = '42501';
+  end if;
+  -- A historical invoice for a different named tax holder may not silently
+  -- inherit the supply's CURRENT client entitlement.
+  if nullif(trim(coalesce(v_source_tax,'')),'') is not null
+     and nullif(trim(coalesce(v_holder_tax,'')),'') is not null
+     and regexp_replace(upper(v_source_tax),'[^A-Z0-9]','','g')
+       <> regexp_replace(upper(v_holder_tax),'[^A-Z0-9]','','g') then
+    raise exception 'invoice holder changed: review documentary access'
+      using errcode = '42501';
+  end if;
+  if exists (select 1 from public.invoice_documents d
+             where d.invoice_id=new.invoice_id and d.client_id<>v_client_id) then
+    raise exception 'document owner cannot be transferred' using errcode = '42501';
+  end if;
+  -- Ignore any supplied client_id; it is assigned by the trusted server.
+  new.client_id := v_client_id;
   if (select auth.uid()) is null or new.uploaded_by is distinct from (select auth.uid()) then
     raise exception 'document uploader not authorized' using errcode = '42501';
   end if;
@@ -73,16 +90,17 @@ create trigger invoice_documents_upload_verification
 
 create policy invoice_documents_access_select on public.invoice_documents
 for select to authenticated using (
-  private.can_access_invoice_document(invoice_id)
+  private.can_access_client(client_id)
 );
 
 create policy invoice_documents_access_insert on public.invoice_documents
 for insert to authenticated with check (
   uploaded_by = (select auth.uid())
+  and private.can_access_client(client_id)
   and exists (
     select 1 from public.invoices i
     where i.id = invoice_id and i.superseded_by is null
-      and private.can_access_client(private.client_id_for_supply(i.supply_id))
+      and client_id = private.client_id_for_supply(i.supply_id)
   )
 );
 
@@ -105,7 +123,7 @@ for select to authenticated using (
   and exists (
     select 1 from public.invoice_documents d
     where d.object_path = name
-      and private.can_access_invoice_document(d.invoice_id)
+      and private.can_access_client(d.client_id)
   )
 );
 
