@@ -123,6 +123,19 @@ async function run(){
   assert.deepEqual(Buffer.from(await adminDownload.data.arrayBuffer()),pdf);
   pass('Client A and active administrator can download identical original bytes');
 
+  // Change the current supply's client. Existing PDFs must stay confidential
+  // to the client that owned them when originally archived.
+  const transfer=await service.from('holders').update({client_id:clientB}).eq('id',holderA);
+  check(transfer.error,'Synthetic change of current holder/client assignment');
+  const formerOwner=await a.api.storage.from(BUCKET).download(pathA);
+  check(formerOwner.error,'Original document owner retained access after transfer');
+  assert.deepEqual(Buffer.from(await formerOwner.data.arrayBuffer()),pdf);
+  const newHolder=await b.api.storage.from(BUCKET).download(pathA);
+  assert.ok(newHolder.error,'New supply owner may not view old client PDF');
+  pass('Later supply reassignment does not transfer historical PDF confidentiality');
+  const restore=await service.from('holders').update({client_id:clientA}).eq('id',holderA);
+  check(restore.error,'Restore isolated fixture after ownership transfer');
+
   const fakePublicUrl=service.storage.from(BUCKET).getPublicUrl(pathA).data.publicUrl;
   const publicResponse=await fetch(fakePublicUrl);
   assert.notEqual(publicResponse.status,200,'Private original must not be accessible via public URL');
