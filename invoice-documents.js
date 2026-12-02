@@ -210,12 +210,26 @@
     panel.id = 'invoiceArchivePanel';
     panel.style.marginTop = '14px';
     panel.innerHTML = '<div class="section-head"><div><p class="eyebrow">Documentos confidenciales</p>' +
-      '<h2>Facturas PDF originales</h2></div><button id="invoiceArchiveRefresh" class="secondary" type="button">Actualizar</button></div>' +
+      '<h2>Facturas PDF originales</h2></div><div style="display:flex;gap:8px;flex-wrap:wrap">' +
+      '<button id="invoiceArchiveCleanup" class="secondary" type="button">Reintentar borrados de PDF</button>' +
+      '<button id="invoiceArchiveRefresh" class="secondary" type="button">Actualizar</button></div></div>' +
       '<p>Solo se muestran facturas de suministros autorizados para tu cuenta.</p>' +
       '<input id="invoiceArchiveSearch" placeholder="Buscar por CUPS, factura o archivo" ' +
       'aria-label="Buscar facturas PDF" style="width:100%;margin-bottom:10px" />' +
       '<div id="invoiceArchiveContent" aria-live="polite"></div>';
     host.append(panel);
+    const retry=$('#invoiceArchiveCleanup');
+    retry.hidden=window.ibtCurrentProfile?.role!=='admin';
+    retry.addEventListener('click',async()=>{
+      if(window.ibtCurrentProfile?.role!=='admin')return;
+      retry.disabled=true;
+      try{
+        const result=await cleanupPending();
+        alert(result.status==='complete'
+          ? 'Limpieza verificada. PDF eliminados: '+result.removed+'.'
+          : 'Eliminación de PDF pendiente: '+result.failed+' fallidos. Reintenta más tarde.');
+      }finally{retry.disabled=false}
+    });
     $('#invoiceArchiveRefresh').addEventListener('click', reload);
     $('#invoiceArchiveSearch').addEventListener('input', filter);
     $('#invoiceArchiveContent').addEventListener('click', async event => {
@@ -237,6 +251,8 @@
       return;
     }
     mount();
+    const retry=$('#invoiceArchiveCleanup');
+    if(retry)retry.hidden=window.ibtCurrentProfile?.role!=='admin';
     reload();
   }
   window.IBTInvoiceDocuments = { archive, reload, activate, cleanupPending, bucket:BUCKET };
