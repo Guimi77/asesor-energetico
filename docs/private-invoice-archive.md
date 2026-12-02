@@ -1,0 +1,49 @@
+# Archivo privado de facturas PDF (PR #179)
+
+## Alcance e invariantes
+
+- El **histórico estructurado** es el dato energético canónico. El PDF original es evidencia documental que se vincula después de un guardado validado.
+- El archivo se asocia mediante el **`invoice_id` devuelto por el backend**, nunca por longitud del CUPS, por un sufijo territorial o mediante un filtro visual. Una factura puede mostrar el CUPS con sufijo opcional (por ejemplo `0F`) o sin él.
+- El contenido del PDF no se cambia al archivar. SHA-256 evita duplicar una misma factura binaria; la ruta es `<invoice_uuid>/<sha256>.pdf`.
+- El CUPS es dato de origen y búsqueda, no una prueba independiente de autorización ni una causa de rechazo del PDF por el sufijo. Una identidad ambigua o un ID de factura no confirmado impide **vincular** automáticamente el archivo y genera aviso; no convierte una factura válida en inválida.
+- El bucket `invoice-originals` **nunca es público**. Los PDF y metadatos solo son accesibles con sesión válida y RLS de cliente/suministro. No crear URLs públicas, no copiar originales reales a GitHub.
+- Las pruebas permanentes usan solamente facturas sintéticas. No enviar PDF privados a servicios de OCR, scripts externos o conectores sin revisar previamente el destino y autorización.
+
+## Ingesta
+
+1. Extracción en navegador -> parser específico -> modelo común -> validación.
+2. RPC existente de histórico, que devuelve `invoice_id` confirmado.
+3. Verificación de identidad/periodo contra factura accesible, cálculo SHA-256 del archivo local.
+4. Subida inmutable (sin upsert) a Storage privado y registro de metadatos con trigger de verificación del propietario real del objeto.
+5. Mostrar explícitamente «histórico guardado» y «PDF archivado / ya existía / pendiente». Un error documental nunca borra el histórico.
+
+No se admiten valores inventados, ausencia convertida en cero ni vínculos basados en primeros 20 caracteres dentro del módulo documental.
+
+## Conservación, borrado y recuperación
+
+La tabla `invoice_documents` usa `ON DELETE CASCADE` exclusivamente para sus **metadatos** cuando la factura se purga. Dos triggers registran, en la misma transacción, el trabajo pendiente en `private.invoice_document_gc_jobs`: rutas vinculadas y posibles archivos que se subieron pero no lograron registrar metadatos. 
+
+Los archivos físicos solo se borran con `supabase.storage.from('invoice-originals').remove()`, **nunca con SQL sobre `storage.objects`**. La política Storage DELETE solo permite a administradores activos actuar sobre rutas pendientes en la cola privada. Una confirmación RPC verifica que no queda el objeto en Storage antes de cerrar el trabajo. Si falla la red o la autorización, el trabajo permanece pendiente, con recuento de reintentos y error acotado, y puede repetirse desde el botón administrativo.
+
+**Punto operativo:** si se purga un cliente y la descarga de la cola falla, la purga estructurada ya está confirmada; los PDF físicos quedan sin acceso ordinario, pero conservados en la cola hasta una limpieza posterior. No declarar «PDF eliminado» si la eliminación física no está confirmada.
+
+## Restauración y respaldo
+
+El backup normal de PostgreSQL **no contiene los binarios** de Supabase Storage. Antes de activar el archivo con datos reales:
+
+1. Definir destino autorizado y **cifrado** para una copia separada de los PDF, política de acceso, retención y periodicidad. No enviar a servicios ajenos sin verificar recorrido y base legal.
+2. Exportar de forma controlada los archivos por la Storage API o cliente S3 autorizado, y conservar metadatos `invoice_id`, `sha256`, `object_path`, fecha, propietario y relaciones.
+3. Verificar una restauración de muestra en entorno aislado, comparando SHA-256 y comprobando aislamiento RLS. El manifiesto de copia y los PDF no van a GitHub.
+4. Registrar revisiones, incidencias y operaciones destructivas. Un documento rectificado debe seguir asociado a su factura original para auditoría; el historial no debe contabilizarla dos veces.
+
+## Despliegue seguro
+
+1. Verificar regresiones existentes, tests Node y suite PostgreSQL 17 de aislamiento RLS, purgas y reintentos. **No actualizar baselines para ocultar fallos.**
+2. Verificar en entorno aislado una subida/descarga mediante **Storage API** con sesiones reales de admin, cliente A, cliente B y sin sesión. La prueba SQL emulada no demuestra por sí sola el comportamiento HTTP de Storage.
+3. Comprobar copia y restauración independiente de Storage.
+4. Aplicar primero la migración compatible y validar advisors, grants, políticas, procedimientos de purga y bucket privado. Confirmar que no altera facturas históricas existentes.
+5. Solo después fusionar/desplegar el frontend, comprobar el flujo con PDF sintético, y monitorizar errores y trabajos de limpieza pendientes. Si falla, revertir frontend primero sin borrar el almacenamiento/histórico nuevo.
+
+## Portabilidad
+
+`invoice_id`, `object_path`, `sha256` y la relación CUPS/suministro viven en el modelo persistente y pueden exportarse. La dependencia con Supabase se limita al adaptador documental (Storage API, políticas y metadatos), no a los parsers ni al núcleo energético.
