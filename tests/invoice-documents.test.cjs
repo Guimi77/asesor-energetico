@@ -18,7 +18,7 @@ const content = Buffer.from('%PDF-1.4\n% synthetic document without customer dat
 const pdf = {name:'synthetic.pdf',size:content.byteLength,
   arrayBuffer: async()=>content.buffer.slice(content.byteOffset,content.byteOffset+content.byteLength)};
 
-function setup({role='client',invoiceRows=[invoice],supplyRows=[{id:SUPPLY_ID,cups:CUPS}],uploadError=null}={}) {
+function setup({role='client',invoiceRows=[invoice],supplyRows=[{id:SUPPLY_ID,cups:CUPS,cups_key:CUPS}],uploadError=null}={}) {
   const saved=[], uploads=[];
   const dataFor = table => {
     if (table==='supplies') return supplyRows;
