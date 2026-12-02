@@ -13,7 +13,7 @@ function setup(){
  const db={clients:[{id:'client',name:'Synthetic client'}],holders:[{id:'holder',client_id:'client',legal_name:'Synthetic holder'}],supplies,invoices};
  window.mockQueries=0;
  window.ibtCurrentProfile=new URL(location.href).searchParams.has('ready')?{role:'staff'}:null;
- window.ibtSupabase={from(table){window.mockQueries++;let rows=db[table]||[];const q={select(){return q},order(){return q},eq(k,v){rows=rows.filter(r=>r[k]===v);return q},in(k,values){rows=rows.filter(r=>values.includes(r[k]));return q},gte(k,v){rows=rows.filter(r=>r[k]>=v);return q},lte(k,v){rows=rows.filter(r=>r[k]<=v);return q},then(resolve,reject){return Promise.resolve({data:structuredClone(rows),error:null}).then(resolve,reject)}};return q;}};
+ window.ibtSupabase={from(table){window.mockQueries++;let rows=db[table]||[];const q={select(){return q},order(){return q},eq(k,v){rows=rows.filter(r=>r[k]===v);return q},in(k,values){rows=rows.filter(r=>values.includes(r[k]));return q},gte(k,v){rows=rows.filter(r=>r[k]>=v);return q},lte(k,v){rows=rows.filter(r=>r[k]<=v);return q},range(start,end){rows=rows.slice(start,end+1);return q},then(resolve,reject){return Promise.resolve({data:structuredClone(rows),error:null}).then(resolve,reject)}};return q;}};
  window.restoreSession=()=>{window.ibtCurrentProfile={role:'staff'};window.dispatchEvent(new CustomEvent('ibt-role-changed',{detail:{profile:window.ibtCurrentProfile}}));};
 }
 const fixture='<!doctype html><html><head><link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="history-recommendations.css"></head><body><div id="historicoView"></div><script>('+setup.toString()+')();</script><script src="history-recommendations.js"></script><script src="auth-bootstrap.js"></script></body></html>';
