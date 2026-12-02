@@ -60,6 +60,6 @@ jobs:
       - name: Create synthetic Supabase security fixture
         run: psql -v ON_ERROR_STOP=1 -f tests/fixtures/pr179-postgres-schema.sql
       - name: Apply proposed document migration to isolated Postgres
-        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261202130000_private_invoice_documents.sql
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261202124029_private_invoice_documents_secure_archive.sql
       - name: Enforce client/document access isolation
         run: psql -v ON_ERROR_STOP=1 -f tests/security/pr179-invoice-document-rls.sql
