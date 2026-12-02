@@ -152,19 +152,30 @@
       return {status:'error',removed,failed,pending,reason:String(e?.message || e)};
     } finally { cleanupBusy=false; }
   }
-  let docs = [];
-  async function reload() {
+  let docs = [], nextOffset = 0;
+  const PAGE_SIZE = 100;
+  async function reload(options) {
+    const append = options?.append === true;
     const panel = $('#invoiceArchivePanel'), content = $('#invoiceArchiveContent');
     if (!panel || !content || !active()) return;
-    content.textContent = 'Cargando documentos autorizados…';
+    if (!append) { docs = []; nextOffset = 0; content.textContent = 'Cargando documentos autorizados…'; }
     const db = window.ibtSupabase;
     const { data, error } = await db.from('invoice_documents')
       .select('id,invoice_id,object_path,original_filename,created_at')
-      .order('created_at', { ascending:false }).limit(300);
+      .order('created_at', { ascending:false }).order('id', { ascending:false })
+      .range(nextOffset, nextOffset + PAGE_SIZE - 1);
     if (error) { content.textContent = 'No se pudo consultar el archivo privado: ' + error.message; return; }
-    docs = data || [];
-    if (!docs.length) { content.textContent = 'Todavía no hay PDFs originales archivados para esta cuenta.'; return; }
-    const ids = [...new Set(docs.map(x => x.invoice_id))];
+    const page = data || [];
+    if (!page.length && !append) {
+      content.textContent = 'Todavía no hay PDFs originales archivados para esta cuenta.';
+      const more=$('#invoiceArchiveMore'); if(more)more.hidden=true;
+      return;
+    }
+    docs = append ? docs.concat(page) : page;
+    nextOffset = docs.length;
+    const more=$('#invoiceArchiveMore'); if(more)more.hidden=page.length<PAGE_SIZE;
+    if (!page.length) return;
+    const ids = [...new Set(page.map(x => x.invoice_id))];
     const { data: invoices, error: invoiceError } = await db.from('invoices')
       .select('id,invoice_number,supply_id').in('id', ids);
     if (invoiceError) { content.textContent = 'No se pudo comprobar el vínculo de facturas.'; return; }
@@ -178,7 +189,7 @@
     }
     const byInvoice = new Map((invoices || []).map(x => [x.id,x]));
     const bySupply = new Map(supplies.map(x => [x.id,x]));
-    content.innerHTML = docs.map(doc => {
+    const entries = page.map(doc => {
       const invoice = byInvoice.get(doc.invoice_id);
       const supply = bySupply.get(invoice?.supply_id);
       // The invoices SELECT policy intentionally hides superseded invoices.
@@ -192,7 +203,9 @@
         '<span><strong>' + esc(displayNumber) + '</strong>' + (displayCups ? ' · ' + esc(displayCups) : '') +
         ' · ' + esc(doc.original_filename) + '</span>' +
         '<button type="button" class="secondary" data-document-id="' + esc(doc.id) + '">Descargar PDF</button></div>';
-    }).join('') || 'No se han encontrado documentos vinculados.';
+    }).join('');
+    if (append) content.insertAdjacentHTML('beforeend', entries);
+    else content.innerHTML = entries || 'No se han encontrado documentos vinculados.';
     filter();
   }
   function filter() {
@@ -216,7 +229,8 @@
       '<p>Solo se muestran facturas de suministros autorizados para tu cuenta.</p>' +
       '<input id="invoiceArchiveSearch" placeholder="Buscar por CUPS, factura o archivo" ' +
       'aria-label="Buscar facturas PDF" style="width:100%;margin-bottom:10px" />' +
-      '<div id="invoiceArchiveContent" aria-live="polite"></div>';
+      '<div id="invoiceArchiveContent" aria-live="polite"></div>' +
+      '<button id="invoiceArchiveMore" class="secondary" type="button" hidden>Cargar más facturas</button>';
     host.append(panel);
     const retry=$('#invoiceArchiveCleanup');
     retry.hidden=window.ibtCurrentProfile?.role!=='admin';
@@ -230,7 +244,8 @@
           : 'Eliminación de PDF pendiente: '+result.failed+' fallidos. Reintenta más tarde.');
       }finally{retry.disabled=false}
     });
-    $('#invoiceArchiveRefresh').addEventListener('click', reload);
+    $('#invoiceArchiveRefresh').addEventListener('click',()=>reload());
+    $('#invoiceArchiveMore').addEventListener('click',()=>reload({append:true}));
     $('#invoiceArchiveSearch').addEventListener('input', filter);
     $('#invoiceArchiveContent').addEventListener('click', async event => {
       const button = event.target.closest('button[data-document-id]');
