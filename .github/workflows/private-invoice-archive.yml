@@ -7,6 +7,7 @@ on:
       - 'history-ui.js'
       - 'tests/security/invoice-period-document-list.sql'
       - 'tests/invoice-documents.test.cjs'
+      - 'tests/invoice-separate-removal.test.cjs'
       - 'tests/fixtures/pr179-postgres-schema.sql'
       - 'tests/security/pr179-invoice-document-rls.sql'
       - 'auth-bootstrap.js'
@@ -32,8 +33,9 @@ jobs:
           node --check history-ui.js
           node --check auth-bootstrap.js
           node --check tests/invoice-documents.test.cjs
+          node --check tests/invoice-separate-removal.test.cjs
       - name: Run isolated synthetic archive tests
-        run: node --test tests/invoice-documents.test.cjs
+        run: node --test tests/invoice-documents.test.cjs tests/invoice-separate-removal.test.cjs
 
   postgres-rls:
     runs-on: ubuntu-latest
