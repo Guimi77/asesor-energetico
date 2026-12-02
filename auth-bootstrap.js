@@ -185,7 +185,7 @@ window.addEventListener('DOMContentLoaded',()=>{
     window.IBTRecommendationResolution?.installPresentation?.();
     if(document.querySelector('script[data-history-ui]')){loadAnalysisUi();return;}
     const script=document.createElement('script');
-    script.src='history-ui.js?v=a9b2ec838999';
+    script.src='history-ui.js?v=ef872593478c';
     script.dataset.historyUi='1';
     script.onload=()=>{
       loadAnalysisUi();
