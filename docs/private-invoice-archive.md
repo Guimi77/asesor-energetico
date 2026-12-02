@@ -65,6 +65,13 @@ es requisito para una eliminación histórica definitiva porque la estructura ac
 vincula los originales a `invoices` mediante clave foránea. No cambiar esta relación
 a `CASCADE` sin estas comprobaciones.
 
+La migración cierra también la antigua política `invoices_internal_delete` y
+revoca `DELETE` directo sobre `public.invoices` a `anon` y `authenticated`.
+Así el personal interno no puede saltarse las comprobaciones mediante
+`supabase.from('invoices').delete()`. Las purgas de suministro/cliente
+siguen disponibles a través de sus RPC `SECURITY DEFINER` ya existentes,
+sujetas a sus confirmaciones específicas.
+
 Solo los administradores pueden invocar estas operaciones, independientemente de la
 interfaz; ni personal `staff` ni clientes tienen permisos SQL de borrado. La auditoría
 está en esquema `private` sin permisos de consulta directa para usuarios de la web.
