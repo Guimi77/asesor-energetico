@@ -67,9 +67,27 @@
         detail:{action:isClient?'admin_client_deleted':'admin_supply_deleted'}
       }));
       window.dispatchEvent(new CustomEvent('ibt-role-changed',{detail:{profile:window.ibtCurrentProfile}}));
+      // DB deletion commits first. A transactional outbox stores the paths of
+      // physical PDFs pending deletion. Storage API removal is retried safely.
+      let documentNotice='';
+      try {
+        const archive = window.IBTInvoiceDocuments;
+        if (archive?.cleanupPending) {
+          const gc = await archive.cleanupPending();
+          if (gc?.status==='pending' || gc?.status==='error') {
+            documentNotice=' Hay PDF pendientes de eliminación física; se conservan en la cola privada para reintento.';
+          } else if (gc?.status==='complete' && gc.removed) {
+            documentNotice=' '+gc.removed+' PDF eliminados del almacenamiento privado.';
+          }
+        }
+      } catch (cleanupError) {
+        console.warn('La purga fue confirmada; limpieza física de archivos pendiente',cleanupError);
+        documentNotice=' Revisa la limpieza pendiente de PDF en el archivo privado.';
+      }
       report('Eliminación confirmada. '+result.invoice_count+' facturas y '+
         (isClient?result.supply_count:'1')+' suministro(s) eliminados.'+
-        (!isClient?' Cliente '+(result.client_deleted?'eliminado.':'conservado.'):' Cliente eliminado.'));
+        (!isClient?' Cliente '+(result.client_deleted?'eliminado.':'conservado.'):' Cliente eliminado.')+
+        documentNotice);
       return true;
     } catch(error) {
       console.error('Borrado definitivo',error);
