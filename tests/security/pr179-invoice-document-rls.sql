@@ -191,6 +191,37 @@ select public.pr179_assert(
  'Admin must access archived object'
 );
 
+-- Changing the current client assignment MUST NOT silently give the
+-- replacement client access to the former client's original PDFs.
+reset role;
+insert into public.client_users(user_id,client_id) values
+ ('11111111-1111-4111-8111-111111111111','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+update public.holders set client_id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+ where id='aaaaaaaa-0000-4000-8000-000000000001';
+set role authenticated;
+select set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',false);
+select public.pr179_assert(
+ (select count(*)=1 from public.invoice_documents),
+ 'Former customer must retain access to its historical original'
+);
+select public.pr179_assert(
+ (select count(*)=1 from storage.objects where bucket_id='invoice-originals'
+  and name='aaaaaaaa-0000-4000-8000-000000000003/'||repeat('a',64)||'.pdf'),
+ 'Former customer must be able to read its own historical original'
+);
+select set_config('request.jwt.claim.sub','22222222-2222-4222-8222-222222222222',false);
+select public.pr179_assert(
+ (select count(*)=0 from public.invoice_documents),
+ 'New supply customer must not see previous customer PDF'
+);
+select public.pr179_assert(
+ (select count(*)=0 from storage.objects where bucket_id='invoice-originals'),
+ 'New supply customer must not download previous customer PDF'
+);
+reset role;
+update public.holders set client_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+ where id='aaaaaaaa-0000-4000-8000-000000000001';
+
 -- A purge must never leave inaccessible permanent files without an audit trail.
 -- The synthetic fixture directly deletes a fake storage.objects row below to
 -- emulate the Storage API only. Production MUST use storage.remove().
