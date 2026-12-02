@@ -128,39 +128,122 @@ test('orphan owned by someone else is rejected by backend verification',async()=
   assert.equal(saved.length,0);
 });
 
-test('superseded invoice PDF stays downloadable in list when invoices RLS hides its row',async()=>{
-  const content = { textContent:'', innerHTML:'' };
-  const doc = { id:'archive-a', invoice_id:INVOICE_ID, object_path:INVOICE_ID+'/sample.pdf',
-    original_filename:'synthetic-rectified.pdf', created_at:'2026-10-10' };
-  const db = { from(table) {
-    return {
-      select(){return this},
-      order(){return this},
-      range(){return Promise.resolve({data:[doc],error:null})},
-      in(){assert.equal(table,'invoices');return Promise.resolve({data:[],error:null})}
-    };
-  }};
-  const document = {
-    readyState:'loading',
-    addEventListener(){},
-    querySelector(selector){
-      if(selector==='#invoiceArchivePanel')return {};
-      if(selector==='#invoiceArchiveContent')return content;
-      if(selector==='#invoiceArchiveSearch')return {value:''};
-      return null;
-    },
-    querySelectorAll(){return []}
-  };
-  const window = { ibtSupabase:db,ibtCurrentProfile:{role:'client'},addEventListener(){} };
-  const source = fs.readFileSync(path.join(__dirname,'..','invoice-documents.js'),'utf8');
-  vm.runInNewContext(source,{window,document,console,crypto:webcrypto,TextDecoder,Blob,
-    setTimeout,URL,alert(){throw Error('Unexpected alert')}});
-  await window.IBTInvoiceDocuments.reload();
-  assert.match(content.innerHTML,/Factura anterior archivada/);
-  assert.match(content.innerHTML,/synthetic-rectified\.pdf/);
-  assert.match(content.innerHTML,/data-document-id="archive-a"/);
-});
 
+function periodHarness({documents=[], downloadError='', role='client', rpcError=null}={}) {
+  const links=[], entries=[], downloaded=[], requests=[];
+  function element(tag='span') {
+    return {
+      tagName:tag, children:[], handlers:{}, textContent:'', className:'', disabled:false,
+      isConnected:true, style:{},
+      append(...children){this.children.push(...children)},
+      replaceChildren(...children){this.children=[...children];this.textContent=''},
+      addEventListener(name,fn){this.handlers[name]=fn},
+      click(){
+        if(tag==='a'){links.push({filename:this.download,href:this.href});return}
+        return this.handlers.click?.();
+      },
+      remove(){}
+    };
+  }
+  const doc = {readyState:'loading',addEventListener(){},body:{append(){}},
+    createElement:tag=>element(tag),querySelector:()=>null};
+  const db = {
+    rpc:async(name,args)=>{
+      requests.push({name,args});
+      assert.equal(name,'list_invoice_period_documents');
+      return {data:documents,error:rpcError};
+    },
+    storage:{from(bucket){
+      assert.equal(bucket,'invoice-originals');
+      return {download:async objectPath=>{
+        downloaded.push(objectPath);
+        return downloadError===objectPath
+          ? {data:null,error:{message:'Access denied'}}
+          : {data:new Blob([Buffer.from('%PDF-1.4\n% synthetic')],{type:'application/pdf'}),error:null};
+      }};
+    }}
+  };
+  const window={ibtSupabase:db,ibtCurrentProfile:role?{role}:null,
+    addEventListener(){},
+    JSZip:class{
+      file(filename,blob){entries.push({filename,blob})}
+      async generateAsync(){return new Blob([Buffer.from('synthetic-zip')],{type:'application/zip'})}
+    }
+  };
+  const urls={createObjectURL:()=>('blob:synthetic-'+(links.length+1)),revokeObjectURL(){}};
+  const source=fs.readFileSync(path.join(__dirname,'..','invoice-documents.js'),'utf8');
+  vm.runInNewContext(source,{window,document:doc,console,crypto:webcrypto,TextDecoder,Blob,
+    setTimeout:fn=>fn(),URL:urls,alert(){throw Error('Unexpected alert')}});
+  return {api:window.IBTInvoiceDocuments,host:element(),links,entries,downloaded,requests};
+}
+const PERIOD_DOCS = [
+  {id:'doc-1',invoice_id:INVOICE_ID,invoice_number:'DEMO-001',
+    object_path:INVOICE_ID+'/'+('a'.repeat(64))+'.pdf',original_filename:'factura-1.pdf'},
+  {id:'doc-2',invoice_id:INVOICE_ID,invoice_number:'DEMO-001',
+    object_path:INVOICE_ID+'/'+('b'.repeat(64))+'.pdf',original_filename:'factura-2.pdf'},
+  {id:'doc-3',invoice_id:'dddddddd-dddd-4ddd-8ddd-dddddddddddd',invoice_number:'DEMO-002',
+    object_path:'dddddddd-dddd-4ddd-8ddd-dddddddddddd/'+('c'.repeat(64))+'.pdf',
+    original_filename:'rectificativa.pdf'}
+];
+test('History period offers one ZIP with ALL originals, even multiple invoices and documents',async()=>{
+  const {api,host,links,entries,downloaded,requests}=periodHarness({documents:PERIOD_DOCS});
+  await api.showForPeriod(INVOICE_ID,host);
+  const buttons=host.children.filter(el=>el.tagName==='button');
+  assert.equal(buttons.length,1);
+  assert.match(buttons[0].textContent,/todas \(3 PDF.*ZIP\)/);
+  assert.equal(requests.length,1);
+  assert.equal(requests[0].args.p_invoice_id,INVOICE_ID);
+  await buttons[0].click();
+  assert.equal(downloaded.length,3,'Every authorized original must be fetched');
+  assert.deepEqual(downloaded,PERIOD_DOCS.map(doc=>doc.object_path));
+  assert.equal(entries.length,3,'ZIP must include every fetched PDF');
+  assert.equal(new Set(entries.map(f=>f.filename)).size,3);
+  assert.equal(links.length,1,'Browser receives one ZIP, not three blocked downloads');
+  assert.match(links[0].filename,/\.zip$/);
+});
+test('History period with exactly one original downloads a PDF directly',async()=>{
+  const {api,host,links,entries}=periodHarness({documents:PERIOD_DOCS.slice(0,1)});
+  await api.showForPeriod(INVOICE_ID,host);
+  const button=host.children.find(el=>el.tagName==='button');
+  assert.match(button.textContent,/Descargar factura PDF/);
+  await button.click();
+  assert.equal(links.length,1);
+  assert.match(links[0].filename,/\.pdf$/);
+  assert.equal(entries.length,0,'A single PDF must not become a ZIP');
+});
+test('History period without an archived PDF shows only a quiet note',async()=>{
+  const {api,host}=periodHarness();
+  await api.showForPeriod(INVOICE_ID,host);
+  assert.equal(host.children.some(el=>el.tagName==='button'),false);
+  assert.match(host.children[0].textContent,/no archivado/i);
+});
+test('A failed download never generates an incomplete ZIP',async()=>{
+  const {api,host,links,entries}=periodHarness({
+    documents:PERIOD_DOCS,downloadError:PERIOD_DOCS[1].object_path
+  });
+  await api.showForPeriod(INVOICE_ID,host);
+  await host.children.find(el=>el.tagName==='button').click();
+  assert.equal(links.length,0);
+  assert.equal(entries.length,0);
+  assert.match(host.children[1].textContent,/No se pudieron descargar todos/);
+});
+test('Document lookup rejects inconsistent backend object identity',async()=>{
+  const docs=[{...PERIOD_DOCS[0],object_path:'../../foreign.pdf'}];
+  const {api,host,links}=periodHarness({documents:docs});
+  await api.showForPeriod(INVOICE_ID,host);
+  assert.equal(host.children.some(el=>el.tagName==='button'),false);
+  assert.match(host.children[0].textContent,/No se pudo consultar/);
+  assert.equal(links.length,0);
+});
+test('Upload view has no original-PDF archive panel and History integrates on detail click',()=>{
+  const archive=fs.readFileSync(path.join(__dirname,'..','invoice-documents.js'),'utf8');
+  const history=fs.readFileSync(path.join(__dirname,'..','history-ui.js'),'utf8');
+  assert.ok(!archive.includes("$('#facturasView')"),'No archive list or search in invoice upload view');
+  assert.ok(archive.includes("$('#settingsView')"),'Admin cleanup belongs in Settings');
+  assert.ok(history.includes('data-history-pdf-invoice'));
+  assert.ok(history.includes('documents.showForPeriod(r.id, slot)'));
+  assert.ok(!archive.includes('getPublicUrl'),'Original PDF never uses public links');
+});
 
 test('optional 0F suffix never decides PDF archival after validated history write',async()=>{
   for (const cups of [CUPS, CUPS+'0F', '', 'ES-TEST-SHORT']) {
