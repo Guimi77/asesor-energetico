@@ -166,7 +166,7 @@ window.addEventListener('DOMContentLoaded',()=>{
 
   if(!document.querySelector('script[data-client-upload-access]')){
     const script=document.createElement('script');
-    script.src='client-upload-access.js?v=20260915-loopfix1';
+    script.src='client-upload-access.js?v=053bcbf84761';
     script.dataset.clientUploadAccess='1';
     document.body.appendChild(script);
   }
