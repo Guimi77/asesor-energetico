@@ -29,8 +29,59 @@ create table public.invoices (
   source_holder_tax_id text,
   billing_start date not null default '2026-10-01',
   billing_end date not null default '2026-10-31',
-  superseded_by uuid
+  superseded_by uuid,
+  updated_at timestamptz not null default now()
 );
+
+
+-- Minimum synthetic dependency graph required by administrative one-invoice
+-- deletion. Production already has these relations and retains richer fields.
+create table private.history_change_reviews (
+  id uuid primary key default gen_random_uuid(),
+  previous_invoice_id uuid references public.invoices(id) on delete restrict,
+  current_invoice_id uuid references public.invoices(id) on delete restrict
+);
+create table public.incidents (
+  id uuid primary key default gen_random_uuid(),
+  invoice_id uuid references public.invoices(id) on delete set null
+);
+create table public.recommendations (
+  id uuid primary key default gen_random_uuid(),
+  invoice_id uuid references public.invoices(id) on delete set null
+);
+create table public.invoice_energy_periods (
+  id uuid primary key default gen_random_uuid(),
+  invoice_id uuid references public.invoices(id) on delete cascade,
+  consumption_kwh numeric not null default 0
+);
+create table public.invoice_power_periods (
+  id uuid primary key default gen_random_uuid(), invoice_id uuid references public.invoices(id) on delete cascade
+);
+create table public.invoice_maximeters (
+  id uuid primary key default gen_random_uuid(), invoice_id uuid references public.invoices(id) on delete cascade
+);
+create table public.invoice_excesses (
+  id uuid primary key default gen_random_uuid(), invoice_id uuid references public.invoices(id) on delete cascade
+);
+create table public.invoice_reactive (
+  id uuid primary key default gen_random_uuid(), invoice_id uuid references public.invoices(id) on delete cascade
+);
+create table public.invoice_compensation_periods (
+  id uuid primary key default gen_random_uuid(), invoice_id uuid references public.invoices(id) on delete cascade
+);
+create table public.invoice_adjustments (
+  id uuid primary key default gen_random_uuid(), invoice_id uuid references public.invoices(id) on delete cascade
+);
+create table public.invoice_distributor_rights (
+  id uuid primary key default gen_random_uuid(), invoice_id uuid references public.invoices(id) on delete cascade
+);
+create table public.invoice_tax_lines (
+  id uuid primary key default gen_random_uuid(), invoice_id uuid references public.invoices(id) on delete cascade
+);
+create table public.invoice_pricing_assessments (
+  id uuid primary key default gen_random_uuid(), invoice_id uuid references public.invoices(id) on delete cascade
+);
+
 
 create table storage.buckets (
   id text primary key, name text not null, public boolean not null default false,
