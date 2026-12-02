@@ -189,6 +189,16 @@ async function run(){
   assert.equal(before.data.length,0);
   // PostgREST operations use service role only for synthetic setup and
   // administrative fixture deletion, never to bypass Storage RLS checks.
+  // Even the existing administrative invoice purge must not remove a LINKED
+  // original until a verified encrypted backup receipt exists.
+  const unbackedPurge=await service.from('invoices').delete().eq('id',idA);
+  assert.ok(unbackedPurge.error,'Cascaded delete without PDF backup receipt must be denied');
+  const verifiedInitial=await service.rpc('admin_register_verified_invoice_backup_v1',{
+    p_archive_sha256:'e'.repeat(64),
+    p_documents:[{object_path:pathA,sha256:sha,size_bytes:pdf.byteLength}]
+  });
+  check(verifiedInitial.error,'Trusted synthetic encrypted-backup receipt for original A');
+  assert.equal(verifiedInitial.data?.registered,1);
   const deleteInvoice=await service.from('invoices').delete().eq('id',idA);
   check(deleteInvoice.error,'Simulate existing admin purge transaction');
   const pending=await admin.api.rpc('admin_pending_invoice_file_deletions',{p_limit:50});
