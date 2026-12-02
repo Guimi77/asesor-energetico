@@ -134,8 +134,9 @@ async function brandLogo(){
       part.getContext('2d').drawImage(source,x,y,w,h,0,0,w,h);
       return {data:part.toDataURL('image/png'),ratio:w/h};
     }
-    const split=Math.floor(source.height*.795);
-    return {symbol:cropBand(0,split),wordmark:cropBand(split,source.height)};
+    const symbolEnd=Math.floor(source.height*.75);
+    const wordmarkStart=Math.floor(source.height*.77);
+    return {symbol:cropBand(0,symbolEnd),wordmark:cropBand(wordmarkStart,source.height)};
   }catch{return null;}
 }
 function pageShell(doc,data,logo,section){
