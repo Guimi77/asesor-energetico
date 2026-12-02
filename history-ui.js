@@ -411,10 +411,23 @@
     toggleSupplySelection(match.id);
   }
 
+  // Keep the full history, including every period detail. A single query joining every
+  // invoice in a large portfolio can exceed PostgREST's statement timeout.
+  const HISTORY_SUPPLY_BATCH_SIZE = 8;
+  const HISTORY_INVOICE_PAGE_SIZE = 100;
   async function fetchRecords(supplyIds) {
     if (!supplyIds.length) return [];
     const supabase = window.ibtSupabase;
-    let q = supabase.from('invoices').select(`
+    const from = $('#historyFrom')?.value;
+    const to = $('#historyTo')?.value;
+    const records = [];
+    const ids = [...new Set(supplyIds)];
+    const seen = new Set();
+    for (let index = 0; index < ids.length; index += HISTORY_SUPPLY_BATCH_SIZE) {
+      const batch = ids.slice(index, index + HISTORY_SUPPLY_BATCH_SIZE);
+      let offset = 0;
+      while (true) {
+        let q = supabase.from('invoices').select(`
       id,supply_id,invoice_number,billing_start,billing_end,billing_days,tariff,retailer,distributor,
       source_holder_name,source_holder_tax_id,
       consumption_kwh,energy_cost_eur,power_cost_eur,excess_cost_eur,reactive_cost_eur,compensation_eur,
@@ -427,14 +440,30 @@
       invoice_reactive(period,reactive_kvarh,amount_eur),
       invoice_compensation_periods(period,exported_kwh,unit_price_eur_kwh,amount_eur,vat_rate_pct),
       invoice_adjustments(concept,amount_eur,category)
-    `).in('supply_id', supplyIds).order('billing_start', { ascending: true });
-    const from = $('#historyFrom')?.value;
-    const to = $('#historyTo')?.value;
-    if (from) q = q.gte('billing_end', from);
-    if (to) q = q.lte('billing_start', to);
-    const { data, error } = await q;
-    if (error) throw error;
-    return data || [];
+    `).in('supply_id', batch)
+          .order('billing_start', { ascending: true })
+          .order('id', { ascending: true });
+        if (from) q = q.gte('billing_end', from);
+        if (to) q = q.lte('billing_start', to);
+        // Pagination is required: PostgREST otherwise returns at most its configured row limit.
+        const { data, error } = await q.range(offset, offset + HISTORY_INVOICE_PAGE_SIZE - 1);
+        if (error) throw error;
+        if (!Array.isArray(data)) throw Error('La base de datos no devolvió un lote válido del histórico.');
+        for (const invoice of data) {
+          if (!invoice?.id || !batch.includes(invoice.supply_id) || seen.has(invoice.id)) {
+            throw Error('El histórico ha devuelto facturas repetidas o fuera del grupo. No se mostrarán resultados incompletos.');
+          }
+          seen.add(invoice.id);
+          records.push(invoice);
+        }
+        if (data.length < HISTORY_INVOICE_PAGE_SIZE) break;
+        offset += HISTORY_INVOICE_PAGE_SIZE;
+      }
+    }
+    // Preserve the established chronological view across all supply batches.
+    records.sort((a, b) => String(a.billing_start || '').localeCompare(String(b.billing_start || ''))
+      || String(a.id).localeCompare(String(b.id)));
+    return records;
   }
 
   function supplyById(id) { return state.supplies.find(s => s.id === id); }
