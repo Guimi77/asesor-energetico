@@ -5,29 +5,30 @@
   const MAX_SIZE = 20 * 1024 * 1024;
   const $ = (sel, root = document) => root.querySelector(sel);
   const esc = value => String(value ?? '').replace(/[&<>"']/g, x => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
-  const norm = value => String(value ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   const active = () => window.ibtSupabase && ['admin','staff','client'].includes(window.ibtCurrentProfile?.role);
   const archiveError = (reason) => ({ status:'error', reason });
-  async function findInvoice(parsed) {
-    const db = window.ibtSupabase;
-    // The shared history RPC compares the 20-character CUPS identity:
-    // many supply master records carry optional two-character extensions.
-    const cupsBase = norm(parsed?.cups).slice(0, 20);
-    if (!/^ES[A-Z0-9]{18}$/.test(cupsBase)) throw Error('CUPS no válido para archivar');
-    const { data: supplies, error: supplyError } = await db.from('supplies')
-      .select('id,cups').like('cups_key', cupsBase + '%');
-    if (supplyError) throw supplyError;
-    if (supplies?.length !== 1) throw Error('Suministro no identificado de forma unívoca');
-    const { data: invoices, error } = await db.from('invoices')
-      .select('id,supply_id,invoice_number,billing_start,billing_end,superseded_by')
-      .eq('supply_id', supplies[0].id)
-      .eq('invoice_number', parsed.invoiceNumber)
-      .eq('billing_start', parsed.period.start)
-      .eq('billing_end', parsed.period.end)
-      .is('superseded_by', null);
+  async function findInvoice(parsed, savedResult) {
+    // The backend has already identified and persisted the invoice.
+    // CUPS suffixes (e.g. 0F) are NOT evidence of validity and must
+    // never drive document ownership or server authorization.
+    const invoiceId = String(savedResult?.invoice_id || '');
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(invoiceId)) {
+      throw Error('El histórico no ha confirmado la identidad de la factura; PDF pendiente');
+    }
+    const { data: invoices, error } = await window.ibtSupabase.from('invoices')
+      .select('id,invoice_number,billing_start,billing_end,superseded_by')
+      .eq('id', invoiceId).limit(2);
     if (error) throw error;
-    if (invoices?.length !== 1) throw Error('Factura no localizada o vínculo ambiguo: no se almacena el PDF');
-    return invoices[0].id;
+    if (invoices?.length !== 1 || invoices[0].superseded_by) {
+      throw Error('Factura histórica no accesible o sustituida; PDF pendiente');
+    }
+    const row = invoices[0];
+    if (row.invoice_number !== parsed?.invoiceNumber ||
+        row.billing_start !== parsed?.period?.start ||
+        row.billing_end !== parsed?.period?.end) {
+      throw Error('Los datos de la factura no coinciden con el histórico validado');
+    }
+    return row.id;
   }
   async function fingerprint(file) {
     const bytes = await file.arrayBuffer();
@@ -36,12 +37,12 @@
     const hash = await crypto.subtle.digest('SHA-256', bytes);
     return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
   }
-  async function archive(file, parsed) {
+  async function archive(file, parsed, savedResult) {
     if (!active()) return archiveError('Sesión no autorizada');
     if (!file || file.size < 5 || file.size > MAX_SIZE) return archiveError('Tamaño PDF no permitido (máximo 20 MB)');
     try {
       const db = window.ibtSupabase;
-      const invoiceId = await findInvoice(parsed);
+      const invoiceId = await findInvoice(parsed, savedResult);
       const sha256 = await fingerprint(file);
       const path = invoiceId + '/' + sha256 + '.pdf';
       const { data: already, error: readError } = await db.from('invoice_documents')
