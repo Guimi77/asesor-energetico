@@ -617,7 +617,7 @@ function enqueue(files){
   let saved=0,inserted=0,updated=0,duplicates=0,skipped=0,failed=0,unconfirmed=0,done=0,complete=0,review=0,skipReasons={},reviewItems=[],writeItems=[];
   resetFenieHistoryShadow();resetEndesaHistoryShadow();fenieShadowStatus();endesaShadowStatus();
   historyReviewDetails([]);historyWriteDetails([]);
-  const summary=()=>`Histórico: ${done}/${list.length} · ${inserted} nuevas · ${updated} actualizadas · ${duplicates} facturas existentes/ignoradas · ${skipped} no guardadas · ${unconfirmed} sin confirmar · ${failed} errores · ${review} a revisar`;
+  const summary=()=>`Histórico: ${done}/${list.length} · ${inserted} nuevas · ${updated} actualizadas · ${duplicates} facturas existentes/ignoradas · ${skipped} no guardadas${skipped?skipSummary(skipReasons):''} · ${unconfirmed} sin confirmar · ${failed} errores · ${review} a revisar`;
   historyStatus('Histórico: 0/'+list.length+' · validando y guardando…','review');
   for(const file of list){
    try{
@@ -635,7 +635,7 @@ function enqueue(files){
    await new Promise(resolve=>setTimeout(resolve,0));
   }
   await renderSummary();
-  historyStatus(summary()+' · '+complete+' completas',failed||skipped||unconfirmed||review?'review':'ok');
+  historyStatus(summary().replace('Histórico: ','Histórico: ✓ ')+' · '+complete+' completas',failed||skipped||unconfirmed||review?'review':'ok');
   historyWriteDetails(writeItems);historyReviewDetails(reviewItems);
   fenieShadowStatus();endesaShadowStatus();
   window.dispatchEvent(new CustomEvent('xtra-history-updated',{detail:{saved,inserted,updated,duplicates,skipped,unconfirmed,failed,complete,review,reviewItems,writeItems,fenieShadow:fenieHistoryShadowSummary(),endesaShadow:endesaHistoryShadowSummary()}}));
