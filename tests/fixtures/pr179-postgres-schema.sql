@@ -136,6 +136,12 @@ create policy invoices_client_access on public.invoices
 for select to authenticated using (private.can_access_client(private.client_id_for_supply(supply_id)));
 create policy invoices_current_only on public.invoices
 as restrictive for select to authenticated using (superseded_by is null);
+
+-- Reproduce the historical risky direct DELETE grant. The migration MUST
+-- remove it before the tests exercise the guarded admin-only RPC.
+create policy invoices_internal_delete on public.invoices
+for delete to authenticated using (private.is_internal_user());
+grant delete on public.invoices to anon, authenticated;
 alter table storage.objects enable row level security;
 grant usage on schema public, auth, private, storage to authenticated;
 grant usage on schema public, auth, storage to anon;
