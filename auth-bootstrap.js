@@ -157,7 +157,7 @@ window.addEventListener('DOMContentLoaded',()=>{
     }
   }else{
     const script=document.createElement('script');
-    script.src='invoice-documents.js?v=31d7f0028147';
+    script.src='invoice-documents.js?v=1900ad412402';
     script.dataset.invoiceDocuments='1';
     script.addEventListener('load',loadXtraHistory,{once:true});
     script.addEventListener('error',loadXtraHistory,{once:true});
@@ -203,7 +203,7 @@ window.addEventListener('DOMContentLoaded',()=>{
     window.IBTRecommendationResolution?.installPresentation?.();
     if(document.querySelector('script[data-history-ui]')){loadAnalysisUi();return;}
     const script=document.createElement('script');
-    script.src='history-ui.js?v=f4a4d88acac4';
+    script.src='history-ui.js?v=5b32ddf5b483';
     script.dataset.historyUi='1';
     script.onload=()=>{
       loadAnalysisUi();

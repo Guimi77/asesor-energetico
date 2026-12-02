@@ -222,6 +222,173 @@
     return { status:'downloaded', count:files.length, type:'zip' };
   }
 
+  // Removing a PDF and deleting a historical invoice are NEVER the same action.
+  // Both server endpoints recheck active admin privileges independently of UI.
+  const isAdmin = () => window.ibtCurrentProfile?.role === 'admin' && !!window.ibtSupabase;
+  const deletionBlockers = Object.freeze({
+    pdf_documents_or_cleanup_pending:'Hay PDF asociados o borrados físicos pendientes. Los documentos se gestionan por separado.',
+    history_reviews_linked:'Hay revisiones históricas vinculadas a esta factura.',
+    rectification_chain_linked:'La factura forma parte de una cadena de rectificación.',
+    incidents_linked:'Hay incidencias vinculadas a esta factura.',
+    recommendations_linked:'Hay recomendaciones vinculadas a esta factura.'
+  });
+  const button = (label, cls) => {
+    const node = document.createElement('button');
+    node.type = 'button';
+    node.className = cls || 'secondary';
+    node.textContent = label;
+    return node;
+  };
+  async function adminRemovePdfOnly(invoiceId, doc) {
+    if (!isAdmin()) throw Error('Acceso de administración denegado');
+    if (!window.confirm('¿Eliminar SOLO el archivo PDF «' + doc.original_filename +
+       '»? Los consumos, importes, gráficas y datos del histórico NO se borrarán.')) return {status:'cancelled'};
+    const typed = window.prompt('Escribe el nombre EXACTO del archivo PDF para confirmar:', '');
+    if (typed !== doc.original_filename) return {status:'cancelled'};
+    const reason = window.prompt('Motivo del borrado del PDF (mínimo 8 caracteres):', '');
+    if (!reason || reason.trim().length < 8) return {status:'cancelled'};
+    const { data, error } = await window.ibtSupabase.rpc('admin_remove_invoice_pdf_only_v1',{
+      p_invoice_id:doc.invoice_id,
+      p_document_id:doc.id,
+      p_confirm_filename:typed,
+      p_reason:reason.trim()
+    });
+    if (error) throw error;
+    if (data?.reason === 'verified_external_backup_required') {
+      return {status:'blocked', reason:'Este PDF no tiene una copia cifrada externa verificada recientemente. No se ha borrado ningún documento ni dato histórico.'};
+    }
+    if (!data?.ok || data.mode !== 'pdf_unlinked_cleanup_pending')
+      throw Error('La base de datos no confirmó el borrado del PDF: ' + (data?.reason || 'error'));
+    // The metadata was removed transactionally and no ordinary user can now
+    // download that object. The physical delete may be retried independently.
+    const cleanup = await cleanupPending();
+    return {status:cleanup.status==='complete' ? 'removed' : 'queued', cleanup};
+  }
+  async function adminRemoveHistoryOnly(invoiceId) {
+    if (!isAdmin()) throw Error('Acceso de administración denegado');
+    const { data:preview, error:previewError } = await window.ibtSupabase.rpc(
+      'admin_preview_invoice_history_removal_v1',{p_invoice_id:invoiceId});
+    if (previewError) throw previewError;
+    if (!preview?.ok) throw Error('No se pudo identificar la factura histórica');
+    if (!preview.can_delete) {
+      return { status:'blocked', reasons:(preview.blockers || []).map(
+        code => deletionBlockers[code] || 'Existe una relación histórica pendiente de revisión.'
+      ) };
+    }
+    const desc = preview.invoice_number + ' · ' + (preview.billing_start || 'sin fecha') +
+      ' a ' + (preview.billing_end || 'sin fecha');
+    if (!window.confirm('ELIMINAR DATOS DEL HISTÓRICO de la factura ' + desc +
+       '?\n\nSe eliminarán los consumos, importes y detalle energético de esta factura. NO se borran PDF automáticamente. Solo se permite si previamente no queda ningún archivo vinculado.\n\nSe conservará una auditoría privada.')) {
+      return {status:'cancelled'};
+    }
+    const typed = window.prompt('Escribe exactamente el NÚMERO DE FACTURA para confirmar:', '');
+    if (typed !== preview.invoice_number) return {status:'cancelled'};
+    const reason = window.prompt('Motivo de eliminar estos datos históricos (mínimo 8 caracteres):', '');
+    if (!reason || reason.trim().length < 8) return {status:'cancelled'};
+    if (!window.confirm('ÚLTIMA CONFIRMACIÓN: ¿Eliminar los datos históricos de ' +
+       preview.invoice_number + '? Esto modificará los cálculos y gráficas del suministro.')) {
+      return {status:'cancelled'};
+    }
+    if (!isAdmin()) throw Error('Los permisos de administración han cambiado');
+    const {data,error} = await window.ibtSupabase.rpc('admin_remove_invoice_history_only_v1',{
+      p_invoice_id:invoiceId,
+      p_confirm_number:typed,
+      p_expected_signature:preview.signature,
+      p_reason:reason.trim()
+    });
+    if (error) throw error;
+    if (!data?.ok || data.mode !== 'historic_invoice_deleted') {
+      return {status:'blocked',reasons:[data?.reason==='confirmation_or_preview_stale'
+        ? 'La factura cambió durante la confirmación. Actualiza el histórico e inténtalo de nuevo.'
+        : 'No se ha eliminado la factura. Hay relaciones o documentación que revisar.']};
+    }
+    window.dispatchEvent(new CustomEvent('xtra-history-saved',{detail:{mode:'admin_invoice_history_deleted'}}));
+    return {status:'removed'};
+  }
+  function showAdminActions(invoiceId, docs, host) {
+    if (!isAdmin()) return;
+    const pane = document.createElement('details');
+    pane.className = 'history-admin-deletion';
+    const heading = document.createElement('summary');
+    heading.textContent = 'Administrar PDF y datos históricos';
+    pane.append(heading);
+    const pdfSection = document.createElement('div');
+    pdfSection.className = 'history-admin-deletion-section';
+    const pdfTitle = document.createElement('strong');
+    pdfTitle.textContent = 'PDF originales (sin borrar histórico)';
+    pdfSection.append(pdfTitle);
+    if (!docs.length) {
+      const note = document.createElement('small');
+      note.textContent = 'No hay PDF archivados para este periodo.';
+      pdfSection.append(note);
+    }
+    const feedback = document.createElement('small');
+    feedback.className = 'history-pdf-note';
+    for (const doc of docs) {
+      const row = document.createElement('div');
+      row.className = 'history-admin-document-row';
+      const name = document.createElement('span');
+      name.textContent = doc.original_filename + ' · ' + (doc.invoice_number || 'Factura');
+      const remove = button('Eliminar este PDF','secondary history-admin-delete-pdf');
+      remove.addEventListener('click',async()=>{
+        if (remove.disabled || !isAdmin()) return;
+        remove.disabled = true;
+        feedback.textContent = '';
+        try {
+          const outcome = await adminRemovePdfOnly(invoiceId,doc);
+          if (outcome.status === 'blocked') {
+            feedback.textContent = outcome.reason;
+          } else if (outcome.status==='removed' || outcome.status==='queued') {
+            await showForPeriod(invoiceId,host);
+            // The refresh deliberately hides the removed PDF and leaves the
+            // historical energy period intact.
+            const message = document.createElement('small');
+            message.className = 'history-pdf-note';
+            message.textContent = outcome.status==='removed'
+              ? 'PDF eliminado; los datos históricos permanecen.'
+              : 'PDF desvinculado; eliminación física pendiente para reintento. Los datos históricos permanecen.';
+            host.append(message);
+          }
+        } catch (error) {
+          console.warn('Borrado aislado del PDF no confirmado',error);
+          feedback.textContent = 'No se pudo confirmar el borrado del PDF. No se han tocado los datos históricos.';
+        } finally { remove.disabled = false; }
+      });
+      row.append(name,remove);
+      pdfSection.append(row);
+    }
+    pdfSection.append(feedback);
+    const historySection = document.createElement('div');
+    historySection.className = 'history-admin-deletion-section';
+    const historyTitle = document.createElement('strong');
+    historyTitle.textContent = 'Datos energéticos del histórico (sin borrado automático de PDF)';
+    const desc = document.createElement('small');
+    desc.textContent = 'Solo una factura. Bloqueado si tiene PDF, rectificaciones, incidencias u otras relaciones.';
+    const erase = button('Eliminar datos de esta factura','secondary history-admin-delete-history');
+    const result = document.createElement('small');
+    result.className = 'history-pdf-note';
+    erase.addEventListener('click',async()=>{
+      if (erase.disabled || !isAdmin()) return;
+      erase.disabled = true;
+      result.textContent = '';
+      try {
+        const outcome=await adminRemoveHistoryOnly(invoiceId);
+        if (outcome.status==='blocked') {
+          result.textContent = 'Operación bloqueada: '+outcome.reasons.join(' ');
+        } else if (outcome.status==='removed') {
+          host.replaceChildren();
+          host.textContent='Datos de la factura eliminados del histórico; otros periodos y suministros conservados.';
+        }
+      } catch (error) {
+        console.warn('Borrado del histórico rechazado',error);
+        result.textContent='No se ha eliminado el histórico: error de autorización o validación.';
+      } finally { erase.disabled = false; }
+    });
+    historySection.append(historyTitle,desc,erase,result);
+    pane.append(pdfSection,historySection);
+    host.append(pane);
+  }
+
   async function showForPeriod(invoiceId, host) {
     if (!host) return;
     const token = ++periodRequest;
@@ -236,6 +403,7 @@
         note.className = 'history-pdf-note';
         note.textContent = 'PDF no archivado';
         host.append(note);
+        showAdminActions(invoiceId, docs, host);
         return;
       }
       const button = document.createElement('button');
@@ -264,6 +432,7 @@
         }
       });
       host.append(button, feedback);
+      showAdminActions(invoiceId, docs, host);
     } catch (error) {
       if (token !== periodRequest || host.isConnected === false) return;
       console.warn('Consulta de documentos privados no disponible', error);
@@ -314,7 +483,7 @@
     mountAdminCleanup();
   }
   window.IBTInvoiceDocuments = {
-    archive, listForPeriod, showForPeriod, downloadPeriod, cleanupPending, activate, bucket:BUCKET
+    archive, listForPeriod, showForPeriod, downloadPeriod, cleanupPending, adminRemovePdfOnly, adminRemoveHistoryOnly, activate, bucket:BUCKET
   };
   window.addEventListener('ibt-role-changed', activate);
   if (document.readyState === 'loading') {

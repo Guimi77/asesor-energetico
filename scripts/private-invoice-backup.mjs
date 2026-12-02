@@ -10,8 +10,8 @@ process.umask(0o077);
 const BUCKET='invoice-originals';
 const PASS=process.env.BT_INVOICE_BACKUP_PASSPHRASE;
 const mode=process.argv[2], target=process.argv[3];
-if(!['backup','verify'].includes(mode)||!target||!isAbsolute(target)){
-  throw Error('Usage: node scripts/private-invoice-backup.mjs backup|verify /absolute/secure/path');
+if(!['backup','verify','register'].includes(mode)||!target||!isAbsolute(target)){
+  throw Error('Usage: node scripts/private-invoice-backup.mjs backup|verify|register /absolute/secure/path');
 }
 const dir=resolve(target);
 const HEADERS=(secret)=>({apikey:secret,Authorization:'Bearer '+secret});
@@ -98,9 +98,45 @@ async function verify(){
   if(actual.length!==seen.size)throw Error('Backup contains missing or unexpected encrypted objects');
   const directory=await stat(dir);
   if(!directory.isDirectory())throw Error('Not a backup directory');
-  process.stdout.write('Encrypted backup verified and restorable in memory: '+seen.size+' PDFs.\n');
+  if(mode==='verify') process.stdout.write('Encrypted backup verified and restorable in memory: '+seen.size+' PDFs.\n');
+  return manifest;
 }
-(mode==='backup'?backup():verify()).catch(e=>{
+// Register only externally encrypted and VERIFIED originals as removable.
+// This is an administrative local-machine operation, not a browser or CI
+// operation against real clients. No PDF bytes or customer filenames leave
+// the backup workstation in this request, only hashes/paths already stored
+// in the same Supabase project.
+async function register(){
+  const manifest=await verify(); // full AES-GCM and SHA-256 verification first
+  const url=assertLocalUrl(process.env.SUPABASE_URL);
+  const secret=process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if(!secret||secret.length<32)throw Error('Missing privileged service credentials');
+  if(manifest.source!==url)throw Error('Backup belongs to a different source Supabase project');
+  if(manifest.documents.length===0) {
+    process.stdout.write('No archived PDFs to register as protected.\n');
+    return;
+  }
+  const archiveHash=sha256(await readFile(join(dir,'manifest.btenc')));
+  let registered=0;
+  for(let offset=0;offset<manifest.documents.length;offset+=200){
+    const documents=manifest.documents.slice(offset,offset+200)
+      .map(d=>({object_path:d.object_path,sha256:d.sha256,size_bytes:d.size_bytes}));
+    const response=await fetch(url+'/rest/v1/rpc/admin_register_verified_invoice_backup_v1',{
+      method:'POST',headers:{...HEADERS(secret),'Content-Type':'application/json'},
+      redirect:'error',body:JSON.stringify({
+        p_archive_sha256:archiveHash,p_documents:documents
+      })
+    });
+    if(!response.ok)throw Error('Backup proof registration failed with HTTP '+response.status);
+    const result=await response.json();
+    if(result?.ok!==true||result.registered!==documents.length)
+      throw Error('Backup proof registration not confirmed');
+    registered+=result.registered;
+  }
+  process.stdout.write('Encrypted backup proof registered: '+registered+' PDF originals.\n');
+}
+
+(mode==='backup'?backup():mode==='register'?register():verify()).catch(e=>{
   console.error('Private invoice backup did not complete:',e.message);
   process.exitCode=1;
 });

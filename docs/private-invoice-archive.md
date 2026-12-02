@@ -36,6 +36,49 @@ La identificación del periodo se basa en `invoice_id`, `supply_id`, `billing_st
 
 La gestión excepcional de **borrados pendientes** está en `Configuración → Archivo documental`, solo para administradores, con registro auditable y reintentos controlados.
 
+## Borrados independientes: PDF original frente a histórico
+
+Desde **Histórico → Detalle**, solo un administrador activo dispone del desplegable
+**«Administrar PDF y datos históricos»**, con **dos operaciones distintas**:
+
+1. **Eliminar este PDF:** exige una copia cifrada externa **verificada en los últimos 30 días** para esa ruta, tamaño y SHA-256 concretos. La copia debe estar en un destino controlado por ELECTRICA BT, separado de Supabase. Si no consta prueba verificada, el servidor devuelve `verified_external_backup_required`, sin desvincular ni borrar nada. Se selecciona *un documento concreto* (no necesariamente
+   el único de la factura o del periodo), se confirma su nombre literal y un motivo.
+   La RPC `admin_remove_invoice_pdf_only_v1` elimina solo el registro documental,
+   deja intactos factura, importes, consumos, periodos, gráficas y análisis, y genera
+   una auditoría privada. El objeto físico se elimina exclusivamente por Storage
+   API mediante la cola de borrados verificable y reintentable. Si hay fallo en
+   Storage, el PDF deja de estar disponible para clientes, pero el borrado físico
+   queda **pendiente**. No mostrar éxito definitivo hasta que se confirme.
+2. **Eliminar datos de esta factura del histórico:** requiere vista previa, número de
+   factura exacto, motivo y doble confirmación. La RPC
+   `admin_remove_invoice_history_only_v1` **no borra documentos**:
+   falla de forma controlada mientras haya PDF, objetos físicos huérfanos o trabajos
+   de limpieza pendientes. También bloquea rectificaciones, cambios históricos,
+   incidencias y recomendaciones vinculadas. Si está aislada, guarda en
+   `private.invoice_removal_audit` una instantánea completa de la factura y detalle
+   energético antes de eliminar solo esa factura; las gráficas y resultados se
+   recalculan a partir del histórico restante.
+
+**Nunca usar la acción de borrado de histórico para retirar un PDF.** Si se necesitan
+ambas, deben ser dos decisiones y autorizaciones explícitas. Retirar el PDF primero
+es requisito para una eliminación histórica definitiva porque la estructura actual
+vincula los originales a `invoices` mediante clave foránea. No cambiar esta relación
+a `CASCADE` sin estas comprobaciones.
+
+La migración cierra también la antigua política `invoices_internal_delete` y
+revoca `DELETE` directo sobre `public.invoices` a `anon` y `authenticated`.
+Así el personal interno no puede saltarse las comprobaciones mediante
+`supabase.from('invoices').delete()`. Las purgas de suministro/cliente
+siguen disponibles a través de sus RPC `SECURITY DEFINER` ya existentes,
+sujetas a sus confirmaciones específicas.
+
+Solo los administradores pueden invocar estas operaciones, independientemente de la
+interfaz; ni personal `staff` ni clientes tienen permisos SQL de borrado. La auditoría
+está en esquema `private` sin permisos de consulta directa para usuarios de la web.
+La capacidad de verificación y recuperación del backup externo sigue siendo crítica
+antes de ejecutar borrados definitivos sobre documentación real. Confirmar las
+obligaciones de conservación documental antes de aprobar cada operación.
+
 ## Conservación, borrado y recuperación
 
 La tabla `invoice_documents` usa `ON DELETE CASCADE` exclusivamente para sus **metadatos** cuando la factura se purga. Dos triggers registran, en la misma transacción, el trabajo pendiente en `private.invoice_document_gc_jobs`: rutas vinculadas y posibles archivos que se subieron pero no lograron registrar metadatos. 
@@ -53,6 +96,40 @@ El backup normal de PostgreSQL **no contiene los binarios** de Supabase Storage.
 3. Verificar una restauración de muestra en entorno aislado, comparando SHA-256 y comprobando aislamiento RLS. El manifiesto de copia y los PDF no van a GitHub.
 4. Registrar revisiones, incidencias y operaciones destructivas. Un documento rectificado debe seguir asociado a su factura original para auditoría; el historial no debe contabilizarla dos veces.
 
+
+### Activación segura del borrado con respaldo por documento
+
+Las opciones de eliminación están **protegidas por defecto**. No basta con
+aceptar diálogos ni con disponer del rol \`admin\`: el servidor exige una
+prueba registrada de que **ese PDF original exacto** (ruta, tamaño y SHA-256)
+está en una copia externa cifrada, cuya integridad se verificó hace menos de
+30 días. El mismo control se aplica al borrado en cascada de documentos
+vinculados durante una purga de suministros o clientes.
+
+En un ordenador **autorizado y con almacenamiento cifrado**:
+
+1. Elegir un destino de copia fuera de Supabase, privado y con retención aprobada.
+2. Cargar \`SUPABASE_URL\`, \`SUPABASE_SERVICE_ROLE_KEY\` y
+   \`BT_INVOICE_BACKUP_PASSPHRASE\` desde un gestor seguro de secretos.
+3. Ejecutar \`node scripts/private-invoice-backup.mjs backup /ruta/privada/copia-nueva\`.
+4. Comprobar \`node scripts/private-invoice-backup.mjs verify /ruta/privada/copia-nueva\`.
+5. Solo después, registrar la prueba con
+   \`node scripts/private-invoice-backup.mjs register /ruta/privada/copia-nueva\`.
+
+El comando \`register\` vuelve a descifrar y revalidar **todos** los originales
+en memoria, comprueba que la copia pertenece al **mismo proyecto** y envía a la
+RPC administrativa solo el hash del manifiesto cifrado y las rutas/hashes/tamaños
+ya existentes en Supabase. No publica archivos, nombres, NIF ni PDF en GitHub,
+y jamás debe ejecutarse con secretos desde una página pública o CI con datos
+reales. La RPC de registro solo admite \`service_role\`; una sesión \`admin\`
+del navegador no puede fingir un respaldo.
+
+Este control acredita la **integridad de una copia local verificada**. No
+demuestra por sí solo la existencia de una segunda copia física, su política
+de retención ni una restauración íntegra en un equipo de ELECTRICA BT.
+Queda pendiente configurar y probar esas operaciones antes de empezar a
+eliminar documentos reales. El acceso a las pruebas registradas debe seguir
+sin exponerse a clientes ni al frontend.
 
 ### Respaldo cifrado y restaurabilidad
 

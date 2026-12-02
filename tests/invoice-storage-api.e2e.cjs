@@ -189,6 +189,16 @@ async function run(){
   assert.equal(before.data.length,0);
   // PostgREST operations use service role only for synthetic setup and
   // administrative fixture deletion, never to bypass Storage RLS checks.
+  // Even the existing administrative invoice purge must not remove a LINKED
+  // original until a verified encrypted backup receipt exists.
+  const unbackedPurge=await service.from('invoices').delete().eq('id',idA);
+  assert.ok(unbackedPurge.error,'Cascaded delete without PDF backup receipt must be denied');
+  const verifiedInitial=await service.rpc('admin_register_verified_invoice_backup_v1',{
+    p_archive_sha256:'e'.repeat(64),
+    p_documents:[{object_path:pathA,sha256:sha,size_bytes:pdf.byteLength}]
+  });
+  check(verifiedInitial.error,'Trusted synthetic encrypted-backup receipt for original A');
+  assert.equal(verifiedInitial.data?.registered,1);
   const deleteInvoice=await service.from('invoices').delete().eq('id',idA);
   check(deleteInvoice.error,'Simulate existing admin purge transaction');
   const pending=await admin.api.rpc('admin_pending_invoice_file_deletions',{p_limit:50});
@@ -212,6 +222,80 @@ async function run(){
   check(final.error,'Confirm empty GC outbox');
   assert.equal(final.data.length,0);
   pass('Storage API physically deletes queued PDF and audit outbox closes only after confirmation');
+
+  // Prove the two destructive operations are separate under REAL HTTP Auth RLS.
+  const secondId=await service.from('invoice_documents').select('id')
+    .eq('invoice_id',idA2).single();
+  check(secondId.error,'Find synthetic second invoice PDF document');
+  const deniedDelete=await b.api.rpc('admin_remove_invoice_pdf_only_v1',{
+    p_invoice_id:idA2,p_document_id:secondId.data.id,
+    p_confirm_filename:'synthetic-a2.pdf',p_reason:'Synthetic client denial test'
+  });
+  assert.ok(deniedDelete.error,'Client must never call administrative PDF-only deletion');
+  const unbacked=await admin.api.rpc('admin_remove_invoice_pdf_only_v1',{
+    p_invoice_id:idA2,p_document_id:secondId.data.id,
+    p_confirm_filename:'synthetic-a2.pdf',p_reason:'Test deletion without offline backup'
+  });
+  check(unbacked.error,'Unbacked PDF deletion should return controlled rejection');
+  assert.equal(unbacked.data?.reason,'verified_external_backup_required');
+  const forgedProof=await admin.api.rpc('admin_register_verified_invoice_backup_v1',{
+    p_archive_sha256:'f'.repeat(64),p_documents:[{
+      object_path:pathA2,sha256:sha2,size_bytes:pdf2.byteLength
+    }]
+  });
+  assert.ok(forgedProof.error,'An admin browser must not be able to forge offline backup proof');
+  const verified=await service.rpc('admin_register_verified_invoice_backup_v1',{
+    p_archive_sha256:'f'.repeat(64),p_documents:[{
+      object_path:pathA2,sha256:sha2,size_bytes:pdf2.byteLength
+    }]
+  });
+  check(verified.error,'Synthetic trusted verifier receipt');
+  assert.equal(verified.data?.registered,1);
+  pass('Real API blocks irreversible PDF removal without a trusted encrypted-backup receipt');
+
+  const pdfOnly=await admin.api.rpc('admin_remove_invoice_pdf_only_v1',{
+    p_invoice_id:idA2,p_document_id:secondId.data.id,
+    p_confirm_filename:'synthetic-a2.pdf',p_reason:'Synthetic admin PDF-only removal'
+  });
+  check(pdfOnly.error,'Admin PDF-only deletion');
+  assert.equal(pdfOnly.data?.mode,'pdf_unlinked_cleanup_pending');
+  const pdfGone=await a.api.storage.from(BUCKET).download(pathA2);
+  assert.ok(pdfGone.error,'Customer download must be revoked immediately after PDF metadata removal');
+  const stillInvoice=await service.from('invoices').select('id').eq('id',idA2).single();
+  check(stillInvoice.error,'PDF-only deletion must retain invoice data');
+  assert.equal(stillInvoice.data.id,idA2);
+  pass('Real API PDF-only deletion unlinks one PDF without deleting its invoice');
+
+  const pendingSecond=await admin.api.rpc('admin_pending_invoice_file_deletions',{p_limit:50});
+  check(pendingSecond.error,'Queue physical removal for PDF-only delete');
+  assert.ok(pendingSecond.data.some(x=>x.object_path===pathA2));
+  const physicallyRemoved=await admin.api.storage.from(BUCKET).remove([pathA2]);
+  check(physicallyRemoved.error,'Storage API delete selected PDF');
+  const closed=await admin.api.rpc('admin_confirm_invoice_file_deletion',{p_object_path:pathA2});
+  check(closed.error,'Finish queued physical deletion');
+  assert.equal(closed.data?.ok,true);
+  pass('Real Storage API physically removes only the explicitly selected PDF');
+
+  const anonHistory=await anonymous.rpc('admin_preview_invoice_history_removal_v1',{p_invoice_id:idB});
+  assert.ok(anonHistory.error,'Unauthenticated user may not preview history deletion');
+  const clientHistory=await b.api.rpc('admin_preview_invoice_history_removal_v1',{p_invoice_id:idB});
+  assert.ok(clientHistory.error,'Client may not preview administrative history deletion');
+  const ready=await admin.api.rpc('admin_preview_invoice_history_removal_v1',{p_invoice_id:idB});
+  check(ready.error,'Admin preview of independent B invoice without PDF');
+  assert.equal(ready.data?.can_delete,true);
+  const historyOnly=await admin.api.rpc('admin_remove_invoice_history_only_v1',{
+    p_invoice_id:idB,p_confirm_number:'SYN-B-1',p_expected_signature:ready.data.signature,
+    p_reason:'Synthetic historical invoice removal'
+  });
+  check(historyOnly.error,'Admin history-only deletion');
+  assert.equal(historyOnly.data?.mode,'historic_invoice_deleted');
+  const historyGone=await service.from('invoices').select('id').eq('id',idB);
+  check(historyGone.error,'Confirm historical data gone');
+  assert.equal(historyGone.data.length,0);
+  const unrelated=await service.from('invoices').select('id').eq('id',idA2).single();
+  check(unrelated.error,'Confirm other supply and period untouched');
+  pass('Real API history-only removal deletes one isolated invoice and preserves others');
+
   process.stdout.write('PR179 REAL LOCAL STORAGE API: '+recorded.length+' scenarios passed\n');
 }
 run().catch(error=>{

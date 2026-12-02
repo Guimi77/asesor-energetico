@@ -2,6 +2,7 @@
 -- This fixture has NO customer data and is NOT a copy of production.
 create role anon nologin;
 create role authenticated nologin;
+create role service_role nologin;
 
 create schema if not exists auth;
 create schema if not exists private;
@@ -29,8 +30,59 @@ create table public.invoices (
   source_holder_tax_id text,
   billing_start date not null default '2026-10-01',
   billing_end date not null default '2026-10-31',
-  superseded_by uuid
+  superseded_by uuid,
+  updated_at timestamptz not null default now()
 );
+
+
+-- Minimum synthetic dependency graph required by administrative one-invoice
+-- deletion. Production already has these relations and retains richer fields.
+create table private.history_change_reviews (
+  id uuid primary key default gen_random_uuid(),
+  previous_invoice_id uuid references public.invoices(id) on delete restrict,
+  current_invoice_id uuid references public.invoices(id) on delete restrict
+);
+create table public.incidents (
+  id uuid primary key default gen_random_uuid(),
+  invoice_id uuid references public.invoices(id) on delete set null
+);
+create table public.recommendations (
+  id uuid primary key default gen_random_uuid(),
+  invoice_id uuid references public.invoices(id) on delete set null
+);
+create table public.invoice_energy_periods (
+  id uuid primary key default gen_random_uuid(),
+  invoice_id uuid references public.invoices(id) on delete cascade,
+  consumption_kwh numeric not null default 0
+);
+create table public.invoice_power_periods (
+  id uuid primary key default gen_random_uuid(), invoice_id uuid references public.invoices(id) on delete cascade
+);
+create table public.invoice_maximeters (
+  id uuid primary key default gen_random_uuid(), invoice_id uuid references public.invoices(id) on delete cascade
+);
+create table public.invoice_excesses (
+  id uuid primary key default gen_random_uuid(), invoice_id uuid references public.invoices(id) on delete cascade
+);
+create table public.invoice_reactive (
+  id uuid primary key default gen_random_uuid(), invoice_id uuid references public.invoices(id) on delete cascade
+);
+create table public.invoice_compensation_periods (
+  id uuid primary key default gen_random_uuid(), invoice_id uuid references public.invoices(id) on delete cascade
+);
+create table public.invoice_adjustments (
+  id uuid primary key default gen_random_uuid(), invoice_id uuid references public.invoices(id) on delete cascade
+);
+create table public.invoice_distributor_rights (
+  id uuid primary key default gen_random_uuid(), invoice_id uuid references public.invoices(id) on delete cascade
+);
+create table public.invoice_tax_lines (
+  id uuid primary key default gen_random_uuid(), invoice_id uuid references public.invoices(id) on delete cascade
+);
+create table public.invoice_pricing_assessments (
+  id uuid primary key default gen_random_uuid(), invoice_id uuid references public.invoices(id) on delete cascade
+);
+
 
 create table storage.buckets (
   id text primary key, name text not null, public boolean not null default false,
@@ -85,9 +137,16 @@ create policy invoices_client_access on public.invoices
 for select to authenticated using (private.can_access_client(private.client_id_for_supply(supply_id)));
 create policy invoices_current_only on public.invoices
 as restrictive for select to authenticated using (superseded_by is null);
+
+-- Reproduce the historical risky direct DELETE grant. The migration MUST
+-- remove it before the tests exercise the guarded admin-only RPC.
+create policy invoices_internal_delete on public.invoices
+for delete to authenticated using (private.is_internal_user());
+grant delete on public.invoices to anon, authenticated;
 alter table storage.objects enable row level security;
 grant usage on schema public, auth, private, storage to authenticated;
 grant usage on schema public, auth, storage to anon;
+grant usage on schema public to service_role;
 grant select on public.invoices to authenticated;
 grant select, insert, delete on storage.objects to authenticated; -- emulates the Storage API role grants
 

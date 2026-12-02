@@ -3,9 +3,11 @@ on:
   pull_request:
     paths:
       - 'invoice-documents.js'
+      - 'tests/security/pr183-independent-invoice-removal.sql'
       - 'history-ui.js'
       - 'tests/security/invoice-period-document-list.sql'
       - 'tests/invoice-documents.test.cjs'
+      - 'tests/invoice-separate-removal.test.cjs'
       - 'tests/fixtures/pr179-postgres-schema.sql'
       - 'tests/security/pr179-invoice-document-rls.sql'
       - 'auth-bootstrap.js'
@@ -31,8 +33,9 @@ jobs:
           node --check history-ui.js
           node --check auth-bootstrap.js
           node --check tests/invoice-documents.test.cjs
+          node --check tests/invoice-separate-removal.test.cjs
       - name: Run isolated synthetic archive tests
-        run: node --test tests/invoice-documents.test.cjs
+        run: node --test tests/invoice-documents.test.cjs tests/invoice-separate-removal.test.cjs
 
   postgres-rls:
     runs-on: ubuntu-latest
@@ -68,5 +71,9 @@ jobs:
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261202130920_invoice_period_document_access.sql
       - name: Verify all period originals, rectifications, and cross-client isolation
         run: psql -v ON_ERROR_STOP=1 -f tests/security/invoice-period-document-list.sql
+      - name: Apply independent PDF and historical-removal security migration
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261202141814_separate_invoice_pdf_history_removal_backup_guard.sql
+      - name: Verify PDF-only, history-only, and client isolation invariants
+        run: psql -v ON_ERROR_STOP=1 -f tests/security/pr183-independent-invoice-removal.sql
       - name: Enforce client/document access isolation
         run: psql -v ON_ERROR_STOP=1 -f tests/security/pr179-invoice-document-rls.sql
