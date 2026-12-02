@@ -55,7 +55,12 @@ test('client portal observer remains idempotent and throttled to avoid login fre
 });
 
 test('portal control is loaded and uploads use the guarded central history RPC',()=>{
-  assert.match(bootstrap,/client-upload-access\.js\?v=20260915-loopfix1/);
+  // The client portal changed its privacy promise and therefore needs a real
+  // content-addressed cache-buster, not the old hardcoded rollout tag.
+  const bytes=fs.readFileSync(path.join(root,'client-upload-access.js'));
+  const hash=require('node:crypto').createHash('sha1').update('blob '+bytes.length)
+    .update(Buffer.from([0])).update(bytes).digest('hex').slice(0,12);
+  assert.ok(bootstrap.includes('client-upload-access.js?v='+hash));
   assert.match(history,/rpc\('upsert_xtra_energy_history_v3'/);
 });
 

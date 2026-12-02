@@ -12,16 +12,16 @@ window.addEventListener('DOMContentLoaded',()=>{
   if(signupCopy)signupCopy.textContent='Crea tu cuenta. El rol se asigna de forma segura desde Supabase según las reglas de acceso internas.';
 
   const uploadCopy=document.querySelector('#dropZone p');
-  if(uploadCopy)uploadCopy.textContent='Puedes cargar PDF sueltos, seleccionar una carpeta completa o arrastrar directamente la carpeta al recuadro. Se leerán todos los PDF que contenga, también los de sus subcarpetas. Los documentos se procesan únicamente en este navegador y no se almacenan.';
+  if(uploadCopy)uploadCopy.textContent='Puedes cargar PDF sueltos, seleccionar una carpeta completa o arrastrar directamente la carpeta al recuadro. Se leerán todos los PDF que contenga, también los de sus subcarpetas. Los documentos se procesan en el navegador; los PDF originales de facturas identificadas y validadas se archivan de forma privada en Supabase.';
 
   const privacy=document.querySelector('.privacy');
-  if(privacy)privacy.textContent='● Procesado local · los PDF no salen de tu equipo ni se almacenan';
+  if(privacy)privacy.textContent='● Lectura local · archivo privado de PDF originales validados en Supabase';
 
   const historic=document.querySelector('#historicoView .placeholder-view');
   if(historic){
     const p=historic.querySelector('p');
     const status=historic.querySelector('.status');
-    if(p)p.textContent='Aquí se conservan únicamente datos estructurados por CUPS y periodo: consumos, precios, potencias, tarifas, maxímetros, excesos, reactiva, recargos, impuestos, cambios y actuaciones. Los PDF no se almacenan.';
+    if(p)p.textContent='Aquí se conservan únicamente datos estructurados por CUPS y periodo: consumos, precios, potencias, tarifas, maxímetros, excesos, reactiva, recargos, impuestos, cambios y actuaciones. Los PDF originales de facturas validadas pueden archivarse de forma privada.';
     if(status)status.textContent='Piloto GRUPO XTRA · histórico estructurado';
   }
 
@@ -138,17 +138,35 @@ window.addEventListener('DOMContentLoaded',()=>{
     document.body.appendChild(script);
   }
 
-  if(!document.querySelector('script[data-xtra-history]')){
+  // No activar el guardado del histórico antes de disponer del archivo PDF.
+  // Si el archivo falla, el histórico sigue funcionando y mostrará el fallo documental.
+  const loadXtraHistory=()=>{
+    if(document.querySelector('script[data-xtra-history]'))return;
     const script=document.createElement('script');
     script.type='module';
-    script.src='xtra-history.js?v=251ae9bfbc6f';
+    script.src='xtra-history.js?v=44d4e6c3fe15';
     script.dataset.xtraHistory='1';
+    document.body.appendChild(script);
+  };
+  const existingArchive=document.querySelector('script[data-invoice-documents]');
+  if(existingArchive){
+    if(window.IBTInvoiceDocuments)loadXtraHistory();
+    else {
+      existingArchive.addEventListener('load',loadXtraHistory,{once:true});
+      existingArchive.addEventListener('error',loadXtraHistory,{once:true});
+    }
+  }else{
+    const script=document.createElement('script');
+    script.src='invoice-documents.js?v=da7e47368b16';
+    script.dataset.invoiceDocuments='1';
+    script.addEventListener('load',loadXtraHistory,{once:true});
+    script.addEventListener('error',loadXtraHistory,{once:true});
     document.body.appendChild(script);
   }
 
   if(!document.querySelector('script[data-client-upload-access]')){
     const script=document.createElement('script');
-    script.src='client-upload-access.js?v=20260915-loopfix1';
+    script.src='client-upload-access.js?v=053bcbf84761';
     script.dataset.clientUploadAccess='1';
     document.body.appendChild(script);
   }

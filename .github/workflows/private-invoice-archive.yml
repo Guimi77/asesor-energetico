@@ -1,0 +1,65 @@
+name: Private invoice archive checks
+on:
+  pull_request:
+    paths:
+      - 'invoice-documents.js'
+      - 'tests/invoice-documents.test.cjs'
+      - 'tests/fixtures/pr179-postgres-schema.sql'
+      - 'tests/security/pr179-invoice-document-rls.sql'
+      - 'auth-bootstrap.js'
+      - 'xtra-history.js'
+      - 'supabase/migrations/**'
+      - '.github/workflows/private-invoice-archive.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  archive-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Syntax check
+        run: |
+          node --check invoice-documents.js
+          node --check auth-bootstrap.js
+          node --check tests/invoice-documents.test.cjs
+      - name: Run isolated synthetic archive tests
+        run: node --test tests/invoice-documents.test.cjs
+
+  postgres-rls:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: pr179_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: pr179_test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Confirm postgres client
+        run: psql --version
+      - name: Create synthetic Supabase security fixture
+        run: psql -v ON_ERROR_STOP=1 -f tests/fixtures/pr179-postgres-schema.sql
+      - name: Apply proposed document migration to isolated Postgres
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261202124029_private_invoice_documents_secure_archive.sql
+      - name: Enforce client/document access isolation
+        run: psql -v ON_ERROR_STOP=1 -f tests/security/pr179-invoice-document-rls.sql

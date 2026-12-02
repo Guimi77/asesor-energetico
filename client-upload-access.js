@@ -17,7 +17,7 @@
     note.innerHTML=`
       <p class="eyebrow">Mi histórico energético</p>
       <h2 style="margin:2px 0 7px">Añadir facturas</h2>
-      <p style="margin:0 0 7px">Puedes cargar tus facturas PDF. Se procesan localmente en este navegador y el PDF no se almacena.</p>
+      <p style="margin:0 0 7px">Puedes cargar tus facturas PDF. Se analizan localmente en este navegador y, cuando el histórico acepta la factura, el PDF original se archiva de forma privada para su consulta.</p>
       <p style="margin:0"><strong>Solo se guardarán datos estructurados validados de CUPS que Instal·lacions BT haya vinculado previamente a tu cuenta.</strong> Si subes una factura de otro CUPS, no se incorporará al histórico y tendrás que contactar con nosotros para que lo revisemos.</p>`;
     view.prepend(note);
   }
@@ -26,7 +26,7 @@
     const copy=$('#dropZone p');
     if(!copy)return;
     if(currentRole==='client'){
-      const next='Carga una o varias facturas PDF de tus suministros. Se analizarán en este navegador y, si el CUPS está vinculado a tu cuenta y la lectura es válida, sus datos se añadirán al histórico compartido con Instal·lacions BT.';
+      const next='Carga una o varias facturas PDF de tus suministros. Se analizarán en este navegador. Si la factura queda validada y vinculada a un suministro autorizado, se guardarán los datos energéticos y se archivará el PDF original de forma privada. La ausencia del sufijo opcional del CUPS no invalida el documento.';
       // No reescribir el DOM si el texto ya es correcto. Un MutationObserver
       // sobre document.body que escriba siempre textContent se retroalimenta y
       // puede bloquear el navegador al entrar con rol Cliente.

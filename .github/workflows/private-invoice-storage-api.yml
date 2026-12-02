@@ -1,0 +1,56 @@
+name: Private invoice Storage API end-to-end
+on:
+  pull_request:
+    paths:
+      - 'invoice-documents.js'
+      - 'supabase/migrations/20261202124029_private_invoice_documents_secure_archive.sql'
+      - 'tests/invoice-storage-api.e2e.cjs'
+      - 'tests/fixtures/pr179-supabase-storage-e2e.sql'
+      - '.github/workflows/private-invoice-storage-api.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: invoice-storage-local-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  storage-api-local:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.119.0
+      - name: Start isolated local Supabase Auth and Storage services
+        env:
+          SUPABASE_TELEMETRY_DISABLED: '1'
+        run: |
+          mkdir -p .pr179-local-storage
+          cd .pr179-local-storage
+          supabase init
+          supabase start
+      - name: Create synthetic schema and apply proposed private invoice migration
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/fixtures/pr179-supabase-storage-e2e.sql
+          psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261202124029_private_invoice_documents_secure_archive.sql
+          psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -c "notify pgrst, 'reload schema';"
+      - name: Install pinned API client (CI-only dependency)
+        run: npm install --no-package-lock --no-save --ignore-scripts @supabase/supabase-js@2.58.0
+      - name: Exercise local Storage API and Auth with synthetic clients A/B
+        run: node tests/invoice-storage-api.e2e.cjs
+      - name: Stop and destroy local Supabase containers
+        if: always()
+        run: |
+          if [ -f .pr179-local-storage/supabase/config.toml ]; then
+            cd .pr179-local-storage
+            supabase stop --no-backup
+          fi

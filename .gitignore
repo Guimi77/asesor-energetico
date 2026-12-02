@@ -14,3 +14,8 @@ tests/**/*.pdf
 # Temporales
 .tmp/
 tmp/
+
+# Respaldo privado de originales PDF: nunca commitear siquiera cifrados
+private-invoice-backups/
+*.btenc
+.pr179-local-storage/

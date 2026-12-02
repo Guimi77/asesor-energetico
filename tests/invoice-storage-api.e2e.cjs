@@ -1,0 +1,189 @@
+'use strict';
+// Live Auth + Storage API checks on a throwaway LOCAL Supabase CLI stack only.
+// Never point this script at a connected/production Supabase project.
+const assert=require('node:assert/strict');
+const { execFileSync }=require('node:child_process');
+const { createHash }=require('node:crypto');
+const { createClient }=require('@supabase/supabase-js');
+
+const output=execFileSync('supabase',['status','-o','env'],{
+  cwd:'.pr179-local-storage',encoding:'utf8',stdio:['ignore','pipe','pipe']
+});
+const vars=Object.fromEntries(output.split('\n').map(line=>{
+  const match=line.match(/^([A-Z_]+)=(.*)$/);
+  return match?[match[1],match[2].replace(/^["']|["']$/g,'')]:[];
+}).filter(x=>x.length===2));
+const url=vars.API_URL;
+const anonKey=vars.ANON_KEY;
+const serviceKey=vars.SERVICE_ROLE_KEY;
+if(!url?.startsWith('http://127.0.0.1:')&&!url?.startsWith('http://localhost:'))
+  throw Error('Refusing to test non-local Supabase API URL');
+if(!anonKey||!serviceKey)throw Error('Local Supabase credentials not available');
+
+const makeClient=(key)=>createClient(url,key,{
+  auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}
+});
+const service=makeClient(serviceKey);
+const idA='aaaaaaaa-0000-4000-8000-000000000003';
+const idB='bbbbbbbb-0000-4000-8000-000000000003';
+const supplyA='aaaaaaaa-0000-4000-8000-000000000002';
+const supplyB='bbbbbbbb-0000-4000-8000-000000000002';
+const clientA='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const clientB='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const holderA='aaaaaaaa-0000-4000-8000-000000000001';
+const holderB='bbbbbbbb-0000-4000-8000-000000000001';
+const BUCKET='invoice-originals';
+const pdf=Buffer.from('%PDF-1.4\n% synthetic fixture, no real people, no real CUPS\n');
+const sha=createHash('sha256').update(pdf).digest('hex');
+const pathA=idA+'/'+sha+'.pdf';
+const recorded=[];
+function pass(msg){recorded.push(msg);process.stdout.write('PASS: '+msg+'\n');}
+function check(error,desc){if(error)throw Error(desc+': '+String(error.message||error));}
+async function newUser(name,role){
+  const email='pr179-'+name+'@example.invalid';
+  const password='Synthetic-Only-Pass-2026-'+name;
+  const {data,error}=await service.auth.admin.createUser({
+    email,password,email_confirm:true
+  });
+  check(error,'Create synthetic local account '+name);
+  assert.ok(data?.user?.id);
+  const api=makeClient(anonKey);
+  const result=await api.auth.signInWithPassword({email,password});
+  check(result.error,'Authenticate synthetic '+name);
+  assert.ok(result.data?.session?.access_token);
+  return {id:data.user.id,role,api};
+}
+async function add(table,rows){
+  const {error}=await service.from(table).insert(rows);
+  check(error,'Seed synthetic '+table);
+}
+async function run(){
+  const [a,b,admin]=await Promise.all([
+    newUser('client-a','client'),
+    newUser('client-b','client'),
+    newUser('admin','admin')
+  ]);
+  await add('profiles',[a,b,admin].map(x=>({id:x.id,role:x.role,active:true})));
+  await add('clients',[{id:clientA,status:'active'},{id:clientB,status:'active'}]);
+  await add('client_users',[{user_id:a.id,client_id:clientA},{user_id:b.id,client_id:clientB}]);
+  await add('holders',[{id:holderA,client_id:clientA,tax_id:'B12345678'},{id:holderB,client_id:clientB,tax_id:'B87654321'}]);
+  await add('supplies',[{id:supplyA,holder_id:holderA},{id:supplyB,holder_id:holderB}]);
+  await add('invoices',[
+    {id:idA,supply_id:supplyA,invoice_number:'SYN-A-1',billing_start:'2026-10-01',billing_end:'2026-10-31',source_holder_tax_id:'ESB12345678'},
+    {id:idB,supply_id:supplyB,invoice_number:'SYN-B-1',billing_start:'2026-10-01',billing_end:'2026-10-31',source_holder_tax_id:'B87654321'}
+  ]);
+  pass('Local Auth issued three real client/admin sessions against synthetic records');
+
+  const anonymous=makeClient(anonKey);
+  const deniedAnonymous=await anonymous.storage.from(BUCKET).download(pathA);
+  assert.ok(deniedAnonymous.error,'anonymous attempted download must be rejected');
+  pass('Anonymous authenticated-object download denied');
+
+  const invalidB=await b.api.storage.from(BUCKET).upload(pathA,
+    new Blob([pdf],{type:'application/pdf'}),{contentType:'application/pdf',upsert:false});
+  assert.ok(invalidB.error,'client B may not upload into A invoice path');
+  pass('Client B cannot upload to Client A invoice path');
+
+  const uploaded=await a.api.storage.from(BUCKET).upload(pathA,
+    new Blob([pdf],{type:'application/pdf'}),{contentType:'application/pdf',upsert:false,cacheControl:'0'});
+  check(uploaded.error,'Client A Storage API upload');
+  assert.equal(uploaded.data?.path,pathA);
+  pass('Client A uploaded a synthetic private PDF through real Storage API');
+
+  const {data:meta,error:metaError}=await a.api.from('invoice_documents').insert({
+    invoice_id:idA,sha256:sha,object_path:pathA,original_filename:'synthetic-a.pdf',
+    size_bytes:pdf.byteLength,content_type:'application/pdf',uploaded_by:a.id
+  }).select('id').single();
+  check(metaError,'Client A metadata insert with ownership trigger');
+  assert.ok(meta?.id);
+  pass('Document metadata linked to validated invoice and verified Storage owner');
+  pass('Optional ES prefix on Spanish holder fiscal ID is accepted without changing documentary ownership');
+
+  const changedTax=await service.from('holders').update({tax_id:'B00000000'}).eq('id',holderA);
+  check(changedTax.error,'Simulate mismatched historical holder fiscal identity');
+  const mismatched=await a.api.from('invoice_documents').insert({
+    invoice_id:idA,sha256:sha,object_path:pathA,original_filename:'synthetic-wrong-holder.pdf',
+    size_bytes:pdf.byteLength,content_type:'application/pdf',uploaded_by:a.id
+  });
+  assert.ok(mismatched.error,'Changed tax identity must not grant original PDF association');
+  const restoredTax=await service.from('holders').update({tax_id:'B12345678'}).eq('id',holderA);
+  check(restoredTax.error,'Restore synthetic holder tax ID');
+  pass('Historical holder identity mismatch is rejected for manual review');
+
+  const duplicated=await a.api.storage.from(BUCKET).upload(pathA,
+    new Blob([pdf],{type:'application/pdf'}),{contentType:'application/pdf',upsert:false});
+  assert.ok(duplicated.error,'Immutable PDF should reject identical re-upload');
+  const repeated=await a.api.from('invoice_documents').insert({
+    invoice_id:idA,sha256:sha,object_path:pathA,original_filename:'synthetic-a.pdf',
+    size_bytes:pdf.byteLength,content_type:'application/pdf',uploaded_by:a.id
+  });
+  assert.ok(repeated.error,'Metadata duplicate should be rejected');
+  pass('Storage refuses replacement and DB refuses duplicate metadata');
+
+  const foreign=await b.api.from('invoice_documents')
+    .select('id,invoice_id').eq('invoice_id',idA);
+  assert.ok(foreign.error||foreign.data?.length===0,'B should not see A metadata');
+  const foreignDownload=await b.api.storage.from(BUCKET).download(pathA);
+  assert.ok(foreignDownload.error,'B should not download A PDF');
+  pass('Client B cannot see or download Client A document');
+
+  const allowed=await a.api.storage.from(BUCKET).download(pathA);
+  check(allowed.error,'Client A authenticated download');
+  assert.deepEqual(Buffer.from(await allowed.data.arrayBuffer()),pdf);
+  const adminDownload=await admin.api.storage.from(BUCKET).download(pathA);
+  check(adminDownload.error,'Admin authenticated download');
+  assert.deepEqual(Buffer.from(await adminDownload.data.arrayBuffer()),pdf);
+  pass('Client A and active administrator can download identical original bytes');
+
+  // Change the current supply's client. Existing PDFs must stay confidential
+  // to the client that owned them when originally archived.
+  const transfer=await service.from('holders').update({client_id:clientB}).eq('id',holderA);
+  check(transfer.error,'Synthetic change of current holder/client assignment');
+  const formerOwner=await a.api.storage.from(BUCKET).download(pathA);
+  check(formerOwner.error,'Original document owner retained access after transfer');
+  assert.deepEqual(Buffer.from(await formerOwner.data.arrayBuffer()),pdf);
+  const newHolder=await b.api.storage.from(BUCKET).download(pathA);
+  assert.ok(newHolder.error,'New supply owner may not view old client PDF');
+  pass('Later supply reassignment does not transfer historical PDF confidentiality');
+  const restore=await service.from('holders').update({client_id:clientA}).eq('id',holderA);
+  check(restore.error,'Restore isolated fixture after ownership transfer');
+
+  const fakePublicUrl=service.storage.from(BUCKET).getPublicUrl(pathA).data.publicUrl;
+  const publicResponse=await fetch(fakePublicUrl);
+  assert.notEqual(publicResponse.status,200,'Private original must not be accessible via public URL');
+  pass('Unauthenticated public URL access denied');
+
+  const before=await admin.api.rpc('admin_pending_invoice_file_deletions',{p_limit:50});
+  check(before.error,'Admin pending deletion RPC');
+  assert.equal(before.data.length,0);
+  // PostgREST operations use service role only for synthetic setup and
+  // administrative fixture deletion, never to bypass Storage RLS checks.
+  const deleteInvoice=await service.from('invoices').delete().eq('id',idA);
+  check(deleteInvoice.error,'Simulate existing admin purge transaction');
+  const pending=await admin.api.rpc('admin_pending_invoice_file_deletions',{p_limit:50});
+  check(pending.error,'Read transactional GC outbox as admin');
+  assert.ok(pending.data.some(x=>x.object_path===pathA));
+  const cannotRead=await a.api.storage.from(BUCKET).download(pathA);
+  assert.ok(cannotRead.error,'Deleted invoice must revoke client PDF access');
+  const cannotList=await b.api.rpc('admin_pending_invoice_file_deletions',{p_limit:50});
+  assert.ok(cannotList.error,'Non-admin must not read GC outbox');
+  pass('Purging invoice revokes client access and queues physical PDF removal');
+
+  const beforeAck=await admin.api.rpc('admin_confirm_invoice_file_deletion',{p_object_path:pathA});
+  check(beforeAck.error,'Admin GC confirmation precondition call');
+  assert.equal(beforeAck.data?.ok,false,'Cannot claim delete while Storage object exists');
+  const removal=await admin.api.storage.from(BUCKET).remove([pathA]);
+  check(removal.error,'Admin deletes queued PDF via real Storage API');
+  const ack=await admin.api.rpc('admin_confirm_invoice_file_deletion',{p_object_path:pathA});
+  check(ack.error,'Admin confirms physically deleted PDF');
+  assert.equal(ack.data?.ok,true);
+  const final=await admin.api.rpc('admin_pending_invoice_file_deletions',{p_limit:50});
+  check(final.error,'Confirm empty GC outbox');
+  assert.equal(final.data.length,0);
+  pass('Storage API physically deletes queued PDF and audit outbox closes only after confirmation');
+  process.stdout.write('PR179 REAL LOCAL STORAGE API: '+recorded.length+' scenarios passed\n');
+}
+run().catch(error=>{
+  console.error('PR179 local Storage API test failed:',error.message);
+  process.exitCode=1;
+});
