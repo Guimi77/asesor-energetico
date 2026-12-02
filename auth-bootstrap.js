@@ -157,7 +157,7 @@ window.addEventListener('DOMContentLoaded',()=>{
     }
   }else{
     const script=document.createElement('script');
-    script.src='invoice-documents.js?v=7573bc764128';
+    script.src='invoice-documents.js?v=ba1f37884bb5';
     script.dataset.invoiceDocuments='1';
     script.addEventListener('load',loadXtraHistory,{once:true});
     script.addEventListener('error',loadXtraHistory,{once:true});
