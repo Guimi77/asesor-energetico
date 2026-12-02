@@ -254,6 +254,9 @@
       p_reason:reason.trim()
     });
     if (error) throw error;
+    if (data?.reason === 'verified_external_backup_required') {
+      return {status:'blocked', reason:'Este PDF no tiene una copia cifrada externa verificada recientemente. No se ha borrado ningún documento ni dato histórico.'};
+    }
     if (!data?.ok || data.mode !== 'pdf_unlinked_cleanup_pending')
       throw Error('La base de datos no confirmó el borrado del PDF: ' + (data?.reason || 'error'));
     // The metadata was removed transactionally and no ordinary user can now
@@ -333,7 +336,9 @@
         feedback.textContent = '';
         try {
           const outcome = await adminRemovePdfOnly(invoiceId,doc);
-          if (outcome.status==='removed' || outcome.status==='queued') {
+          if (outcome.status === 'blocked') {
+            feedback.textContent = outcome.reason;
+          } else if (outcome.status==='removed' || outcome.status==='queued') {
             await showForPeriod(invoiceId,host);
             // The refresh deliberately hides the removed PDF and leaves the
             // historical energy period intact.
