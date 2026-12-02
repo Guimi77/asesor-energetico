@@ -1,0 +1,97 @@
+'use strict';
+// Synthetic-only tests. Never add customer invoices or identifying values to this suite.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { webcrypto } = require('node:crypto');
+
+const INVOICE_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const SUPPLY_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const CUPS = 'ES0000000000000000AA';
+const invoice = { id: INVOICE_ID, supply_id:SUPPLY_ID, invoice_number:'DEMO-001',
+  billing_start:'2026-10-01',billing_end:'2026-10-31',superseded_by:null };
+const parsed = { cups:CUPS, invoiceNumber:invoice.invoice_number,
+  period:{start:invoice.billing_start,end:invoice.billing_end} };
+const content = Buffer.from('%PDF-1.4\n% synthetic document without customer data\n');
+const pdf = {name:'synthetic.pdf',size:content.byteLength,
+  arrayBuffer: async()=>content.buffer.slice(content.byteOffset,content.byteOffset+content.byteLength)};
+
+function setup({role='client',invoiceRows=[invoice],supplyRows=[{id:SUPPLY_ID,cups:CUPS}],uploadError=null}={}) {
+  const saved=[], uploads=[];
+  const dataFor = table => {
+    if (table==='supplies') return supplyRows;
+    if (table==='invoices') return invoiceRows;
+    if (table==='invoice_documents') return saved;
+    throw Error('Unexpected query '+table);
+  };
+  function query(table) {
+    const filters = [], result = {select(){return result},eq(field,value){filters.push([field,'eq',value]);return result},
+      is(field,value){filters.push([field,'is',value]);return result},
+      limit(){return result},order(){return result},
+      insert(row){this.inserting=row;return this},single(){return Promise.resolve({data:{id:'document-1'},error:null})},
+      then(ok,fail) { const rows=dataFor(table).filter(row => filters.every(([key,op,value]) =>
+        op==='is' ? row[key]===value : row[key]===value));
+        if (this.inserting) saved.push(this.inserting);
+        return Promise.resolve({data:rows,error:null}).then(ok,fail);
+      }};
+    return result;
+  }
+  const db = {from:query,auth:{getUser:async()=>({data:{user:{id:'cccccccc-cccc-4ccc-8ccc-cccccccccccc'}},error:null})},
+    storage:{from(bucket){assert.equal(bucket,'invoice-originals');return {
+      upload:async(objectPath,data,opts)=>{uploads.push({objectPath,data,opts});return {error:uploadError}},
+      download:async()=>({data:new Blob([content],{type:'application/pdf'}),error:null}) };
+    }}};
+  const events={}, window={ibtSupabase:db,ibtCurrentProfile:role?{role}:null,
+    addEventListener(name,fn){events[name]=fn}};
+  const document={readyState:'loading',addEventListener(){},querySelector(){return null}};
+  const source=fs.readFileSync(path.join(__dirname,'..','invoice-documents.js'),'utf8');
+  vm.runInNewContext(source,{window,document,console,crypto:webcrypto,TextDecoder,Blob,
+    setTimeout,URL,alert(){throw Error('Unexpected alert')}}, {filename:'invoice-documents.js'});
+  return {api:window.IBTInvoiceDocuments, saved,uploads};
+}
+
+test('document archive refuses users without an authenticated role',async()=>{
+  const {api,uploads}=setup({role:null});
+  const result=await api.archive(pdf,parsed);
+  assert.equal(result.status,'error');
+  assert.equal(uploads.length,0);
+});
+test('document archive rejects ambiguous invoice identity before upload',async()=>{
+  const {api,uploads}=setup({invoiceRows:[invoice,{...invoice,id:'dddddddd-dddd-4ddd-8ddd-dddddddddddd'}]});
+  const result=await api.archive(pdf,parsed);
+  assert.equal(result.status,'error');
+  assert.equal(uploads.length,0);
+});
+test('document archive uploads exactly once to invoice UUID/hash path',async()=>{
+  const {api,uploads,saved}=setup();
+  const result=await api.archive(pdf,parsed);
+  assert.equal(result.status,'stored');
+  assert.equal(uploads.length,1);
+  assert.match(uploads[0].objectPath,/^[a-f0-9-]{36}\/[a-f0-9]{64}\.pdf$/);
+  assert.equal(saved.length,1);
+  assert.equal(saved[0].invoice_id,INVOICE_ID);
+  assert.equal(saved[0].object_path,uploads[0].objectPath);
+  assert.equal(uploads[0].opts.upsert,false);
+});
+test('document archive rejects oversized and invalid PDF before upload',async()=>{
+  const {api,uploads}=setup();
+  const tooBig={...pdf,size:20*1024*1024+1};
+  assert.equal((await api.archive(tooBig,parsed)).status,'error');
+  const bad={...pdf,arrayBuffer:async()=>new TextEncoder().encode('NOT-A-PDF').buffer};
+  assert.equal((await api.archive(bad,parsed)).status,'error');
+  assert.equal(uploads.length,0);
+});
+test('failed storage uploads do not write document metadata',async()=>{
+  const {api,uploads,saved}=setup({uploadError:{message:'Access denied'}});
+  const result=await api.archive(pdf,parsed);
+  assert.equal(result.status,'error');
+  assert.equal(uploads.length,1);
+  assert.equal(saved.length,0);
+});
+test('document archive rejects unknown supply',async()=>{
+  const {api,uploads}=setup({supplyRows:[]});
+  assert.equal((await api.archive(pdf,parsed)).status,'error');
+  assert.equal(uploads.length,0);
+});
