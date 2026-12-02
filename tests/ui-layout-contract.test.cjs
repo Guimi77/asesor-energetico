@@ -40,8 +40,10 @@ test('administrative database usage is isolated in Configuración',()=>{
   // Preserve the layout contract while checking that the browser gets the
   // current version of the script, rather than a stale hard-coded filename.
   const source=fs.readFileSync(path.join(root,'internal-db-usage.js'));
-  const hash=crypto.createHash('sha1').update('blob '+source.length+'\\0').update(source).digest('hex').slice(0,12);
-  assert.match(html,new RegExp('internal-db-usage\\\\.js\\\\?v='+hash));
+  const hash=crypto.createHash('sha1').update('blob '+source.length)
+    .update(Buffer.from([0])).update(source).digest('hex').slice(0,12);
+  assert.ok(html.includes('internal-db-usage.js?v='+hash),
+    'Configuración debe cargar la versión actual del componente');
 });
 
 test('database usage keeps its compact grid presentation contract',()=>{
