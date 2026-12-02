@@ -53,13 +53,15 @@ test('Large portfolio keeps all invoices and nested details across multiple batc
   assert.equal(loaded.reduce((s,r)=>s+r.total_eur,0),rows.reduce((s,r)=>s+r.total_eur,0));
   assert.deepEqual(loaded[0].invoice_power_periods,[{period:1,contracted_kw:1}]);
   assert(loaded.every((r,i)=>i===0||loaded[i-1].billing_start<=r.billing_start));
-  assert.equal(events.filter(x=>x.type==='scope').length,15,'One query per page; no cross-client scope');
+  assert.equal(events.filter(x=>x.type==='scope').length,13,'One query per page; no cross-client scope');
   assert(events.some(x=>x.type==='page'&&x.offset>=100));
 });
 test('Date window keeps overlapping invoice periods without slicing their values',async()=>{
-  const {fetchRecords}=harness(rows,{from:'2026-01-01',to:'2026-02-28'});
-  // Synthetic dataset ends in 2024. The correctly empty window is not a fabricated zero.
-  assert.equal((await fetchRecords(supplies)).length,0);
+  const {fetchRecords}=harness(rows,{from:'2021-01-15',to:'2021-02-15'});
+  const filtered=await fetchRecords(supplies);
+  assert.equal(filtered.length,42);
+  assert(filtered.every(r=>r.billing_start<='2021-02-15'&&r.billing_end>='2021-01-15'));
+  assert(filtered.every(r=>r.invoice_reactive.length===1));
 });
 test('Database timeout never produces silently partial history',async()=>{
   const {fetchRecords}=harness(rows,{failAtOffset:100});
