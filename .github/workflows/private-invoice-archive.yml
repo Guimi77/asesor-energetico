@@ -1,0 +1,30 @@
+name: Private invoice archive checks
+on:
+  pull_request:
+    paths:
+      - 'invoice-documents.js'
+      - 'tests/invoice-documents.test.cjs'
+      - 'auth-bootstrap.js'
+      - 'xtra-history.js'
+      - 'supabase/migrations/**'
+      - '.github/workflows/private-invoice-archive.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  archive-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Syntax check
+        run: |
+          node --check invoice-documents.js
+          node --check auth-bootstrap.js
+          node --check tests/invoice-documents.test.cjs
+      - name: Run isolated synthetic archive tests
+        run: node --test tests/invoice-documents.test.cjs
