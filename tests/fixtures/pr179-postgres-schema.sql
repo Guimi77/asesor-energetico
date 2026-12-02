@@ -86,7 +86,7 @@ alter table storage.objects enable row level security;
 grant usage on schema public, auth, private, storage to authenticated;
 grant usage on schema public, auth, storage to anon;
 grant select on public.invoices to authenticated;
-grant select, insert on storage.objects to authenticated;
+grant select, insert, delete on storage.objects to authenticated; -- emulates the Storage API role grants
 
 -- Synthetic fixtures for two isolated customer organizations and one internal admin.
 insert into auth.users(id) values
