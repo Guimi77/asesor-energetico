@@ -196,7 +196,7 @@ function renderSummary(doc,data,logo){
   heading(doc,'Diagnóstico de facturación','Elaborado el '+new Date().toLocaleDateString('es-ES')+' · Datos hasta el '+dateLabel(data.to));
   rect(doc,13,67,184,27,BRAND.light,BRAND.light);
   txt(doc,data.holder?.legal_name||data.client?.name||'Cliente',18,75,11.3,BRAND.dark,true,{maxWidth:160});
-  txt(doc,data.supply?.address||'Dirección no disponible',18,83,8.5,BRAND.teal,true,{maxWidth:112});
+  wrapped(doc,data.supply?.address||'Dirección no disponible',18,81.8,112,7.6,BRAND.teal,true,1.08);
   txt(doc,data.cups,18,90,8,BRAND.dark);
   txt(doc,String(data.rows.at(-1)?.tariff||'Tarifa no disponible'),192,83,8,BRAND.dark,false,{align:'right'});
   txt(doc,dateLabel(data.from)+' – '+dateLabel(data.to),192,90,7.3,BRAND.muted,false,{align:'right'});
