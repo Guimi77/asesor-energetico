@@ -1,4 +1,4 @@
--- Archivo privado e inmutable de facturas originales. Nunca publicar este bucket.
+-- PRIVATE ARCHIVE OF ORIGINAL INVOICES. Do not expose this bucket publicly.
 insert into storage.buckets(id, name, public, file_size_limit, allowed_mime_types)
 values ('invoice-originals', 'invoice-originals', false, 20971520, array['application/pdf'])
 on conflict (id) do update
@@ -28,26 +28,26 @@ alter table public.invoice_documents enable row level security;
 revoke all on public.invoice_documents from anon, authenticated;
 grant select, insert on public.invoice_documents to authenticated;
 
--- Las facturas rectificadas deben conservar sus documentos consultables,
--- pero la regla de SELECT de invoices oculta las facturas sustituidas.
--- Resolverlo en private con comprobacion de titularidad real, no con RLS relajado.
+-- Security-definer is required here ONLY to preserve access to a document
+-- after its invoice has been superseded (invoices RLS hides old invoice rows).
+-- It still verifies actual client entitlement from auth.uid() on every call.
 create or replace function private.can_access_invoice_document(p_invoice_id uuid)
 returns boolean language sql stable security definer set search_path = ''
-as $
+as $pr179$
   select (select auth.uid()) is not null and exists (
     select 1 from public.invoices i
     where i.id = p_invoice_id
       and private.can_access_client(private.client_id_for_supply(i.supply_id))
   )
-$;
+$pr179$;
 revoke all on function private.can_access_invoice_document(uuid) from public, anon, authenticated;
 grant execute on function private.can_access_invoice_document(uuid) to authenticated;
 
--- Comprobar que el PDF existe en Storage y fue enviado por el usuario autenticado.
--- No permitir metadatos huérfanos ni enlaces inventados con una solicitud REST.
+-- A client may never forge document metadata. The binary must already exist
+-- and the authenticated user must actually own the Storage upload.
 create or replace function private.assert_invoice_document_uploaded()
 returns trigger language plpgsql security definer set search_path = ''
-as $
+as $pr179$
 begin
   if (select auth.uid()) is null or new.uploaded_by is distinct from (select auth.uid()) then
     raise exception 'document uploader not authorized' using errcode = '42501';
@@ -58,12 +58,24 @@ begin
       and o.name = new.object_path
       and (o.owner = (select auth.uid()) or o.owner_id = (select auth.uid())::text)
       and (o.metadata->>'mimetype') = new.content_type
-      and (o.metadata->>'size') ~ '^[0-9]+create policy invoice_documents_access_select on public.invoice_documents
+      and (o.metadata->>'size') ~ '^[0-9]+$'
+      and (o.metadata->>'size')::bigint = new.size_bytes
+  ) then
+    raise exception 'PDF missing or not owned by uploader' using errcode = '42501';
+  end if;
+  return new;
+end;
+$pr179$;
+revoke all on function private.assert_invoice_document_uploaded() from public, anon, authenticated;
+create trigger invoice_documents_upload_verification
+  before insert on public.invoice_documents
+  for each row execute function private.assert_invoice_document_uploaded();
+
+create policy invoice_documents_access_select on public.invoice_documents
 for select to authenticated using (
   private.can_access_invoice_document(invoice_id)
 );
 
--- Los metadatos los escribe el usuario real, nunca se permite modificar su propietario.
 create policy invoice_documents_access_insert on public.invoice_documents
 for insert to authenticated with check (
   uploaded_by = (select auth.uid())
@@ -74,8 +86,7 @@ for insert to authenticated with check (
   )
 );
 
--- Subida inicial únicamente. No UPSERT, UPDATE ni DELETE desde el navegador.
--- El primer segmento de la ruta es el UUID de factura.
+-- No UPDATE or DELETE policies. No public object URL.
 create policy invoice_originals_insert on storage.objects
 for insert to authenticated with check (
   bucket_id = 'invoice-originals'
@@ -87,7 +98,7 @@ for insert to authenticated with check (
       and private.can_access_client(private.client_id_for_supply(i.supply_id))
   )
 );
--- Un objeto solo puede descargarse si ya está asociado a un registro autorizado.
+
 create policy invoice_originals_select on storage.objects
 for select to authenticated using (
   bucket_id = 'invoice-originals'
@@ -95,63 +106,5 @@ for select to authenticated using (
     select 1 from public.invoice_documents d
     where d.object_path = name
       and private.can_access_invoice_document(d.invoice_id)
-  )
-);
-
-      and (o.metadata->>'size')::bigint = new.size_bytes
-  ) then
-    raise exception 'PDF missing or not owned by uploader' using errcode = '42501';
-  end if;
-  return new;
-end;
-$;
-revoke all on function private.assert_invoice_document_uploaded() from public, anon, authenticated;
-create trigger invoice_documents_upload_verification
-  before insert on public.invoice_documents
-  for each row execute function private.assert_invoice_document_uploaded();
-
--- Compartir las mismas autorizaciones del suministro; no confiar en un CUPS de la UI.
-create policy invoice_documents_access_select on public.invoice_documents
-for select to authenticated using (
-  exists (
-    select 1 from public.invoices i
-    where i.id = invoice_id
-      and private.can_access_client(private.client_id_for_supply(i.supply_id))
-  )
-);
-
--- Los metadatos los escribe el usuario real, nunca se permite modificar su propietario.
-create policy invoice_documents_access_insert on public.invoice_documents
-for insert to authenticated with check (
-  uploaded_by = (select auth.uid())
-  and exists (
-    select 1 from public.invoices i
-    where i.id = invoice_id and i.superseded_by is null
-      and private.can_access_client(private.client_id_for_supply(i.supply_id))
-  )
-);
-
--- Subida inicial únicamente. No UPSERT, UPDATE ni DELETE desde el navegador.
--- El primer segmento de la ruta es el UUID de factura.
-create policy invoice_originals_insert on storage.objects
-for insert to authenticated with check (
-  bucket_id = 'invoice-originals'
-  and name ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{64}\.pdf$'
-  and exists (
-    select 1 from public.invoices i
-    where i.id = split_part(name, '/', 1)::uuid
-      and i.superseded_by is null
-      and private.can_access_client(private.client_id_for_supply(i.supply_id))
-  )
-);
--- Un objeto solo puede descargarse si ya está asociado a un registro autorizado.
-create policy invoice_originals_select on storage.objects
-for select to authenticated using (
-  bucket_id = 'invoice-originals'
-  and exists (
-    select 1 from public.invoice_documents d
-    join public.invoices i on i.id = d.invoice_id
-    where d.object_path = name
-      and private.can_access_client(private.client_id_for_supply(i.supply_id))
   )
 );
