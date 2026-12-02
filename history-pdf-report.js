@@ -10,7 +10,7 @@ function startOfWindow(last){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(last))throw Error('Fecha final del histórico no válida.');
   const d=new Date(last+'T00:00:00Z');d.setUTCMonth(d.getUTCMonth()-12);d.setUTCDate(d.getUTCDate()+1);return d.toISOString().slice(0,10);
 }
-function monthIndex(value){const s=String(value||'').slice(0,7);return /^\\d{4}-\\d{2}$/.test(s)?Number(s.slice(0,4))*12+Number(s.slice(5,7))-1:null;}
+function monthIndex(value){const s=String(value||'').slice(0,7);return /^\d{4}-\d{2}$/.test(s)?Number(s.slice(0,4))*12+Number(s.slice(5,7))-1:null;}
 function coverageCheck(rows,now=new Date()){
   if(!rows.length)return {ok:false,reason:'No existen facturas validadas para este suministro.'};
   const latest=rows.map(r=>r.billing_end).sort().at(-1);
