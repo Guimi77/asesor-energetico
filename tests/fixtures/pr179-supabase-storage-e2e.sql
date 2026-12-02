@@ -10,7 +10,7 @@ create table public.profiles (
 create table public.clients (id uuid primary key, status text not null default 'active');
 create table public.client_users (user_id uuid not null, client_id uuid not null);
 create table public.holders (
-  id uuid primary key, client_id uuid not null, status text not null default 'active'
+  id uuid primary key, client_id uuid not null, tax_id text, status text not null default 'active'
 );
 create table public.supplies (
   id uuid primary key, holder_id uuid not null, status text not null default 'active'
@@ -21,6 +21,7 @@ create table public.invoices (
   invoice_number text not null,
   billing_start date not null,
   billing_end date not null,
+  source_holder_tax_id text,
   superseded_by uuid
 );
 
