@@ -13,22 +13,28 @@ function invoice(id,from,to,patch={}){
 }
 const input={client,holders:[holder],supplies:[supply],records:[
  invoice('a','2025-10-01','2025-10-31'),
- invoice('b','2025-11-01','2025-11-30',{excess_cost_eur:12}),
- invoice('c','2026-09-01','2026-09-06',{reactive_cost_eur:3}),
- invoice('d','2026-09-07','2026-09-30',{reactive_cost_eur:7}),
- invoice('e','2026-10-01','2026-10-31')
+ invoice('b','2026-05-01','2026-05-31',{excess_cost_eur:12}),
+ invoice('c','2026-06-01','2026-06-30',{reactive_cost_eur:3}),
+ invoice('d','2026-07-01','2026-07-31',{reactive_cost_eur:7}),
+ invoice('e','2026-08-01','2026-08-31'),
+ invoice('f','2026-09-01','2026-09-30'),
+ invoice('g','2026-10-01','2026-10-31')
 ]};
+const now=new Date('2026-12-02T00:00:00Z');
 assert.equal(reports.startOfWindow('2026-10-31'),'2025-11-01');
-const result=reports.reportData(input);
+assert.equal(reports.coverageCheck(input.records,now).ok,true);
+const result=reports.reportData(input,{now});
 assert.equal(result.length,1);
-assert.equal(result[0].rows.length,4,'Exclude invoice outside 12-month window');
-assert.equal(result[0].kwh,400);
-assert.equal(result[0].total,120);
+assert.equal(result[0].rows.length,6,'Exclude invoice outside 12-month window');
+assert.equal(result[0].kwh,600);
+assert.equal(result[0].total,180);
 assert.equal(result[0].excess,12);
 assert.equal(result[0].reactive,10);
 assert.equal(result[0].alerts.length,2);
-assert.equal(reports.chartRows(result[0].rows,'excess').length,4);
-const missing={...input,records:[invoice('m','2026-10-01','2026-10-31',{reactive_cost_eur:null})]};
-assert.equal(reports.reportData(missing)[0].reactive,null,'Missing costs must not become zero');
-assert.throws(()=>reports.reportData({...input,records:[invoice('bad','2026-10-01','2026-10-31',{validation_status:'pending'})]}),/validaci/);
+assert.equal(reports.chartRows(result[0].rows,'excess').length,6);
+assert.equal(reports.coverageCheck(input.records.slice(0,5),now).ok,false,'Stale history is blocked');
+assert.equal(reports.coverageCheck(input.records.filter(r=>r.id!=='e'),now).ok,false,'Gap is blocked');
+const missing={...input,records:input.records.map(r=>r.id==='g'?{...r,reactive_cost_eur:null}:r)};
+assert.equal(reports.reportData(missing,{now})[0].reactive,null,'Missing costs must not become zero');
+assert.throws(()=>reports.reportData({...input,records:[invoice('bad','2026-10-01','2026-10-31',{validation_status:'pending'})]},{now}),/validaci/);
 console.log('PDF report model tests: OK');
