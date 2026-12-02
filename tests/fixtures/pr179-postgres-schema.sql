@@ -146,6 +146,7 @@ grant delete on public.invoices to anon, authenticated;
 alter table storage.objects enable row level security;
 grant usage on schema public, auth, private, storage to authenticated;
 grant usage on schema public, auth, storage to anon;
+grant usage on schema public to service_role;
 grant select on public.invoices to authenticated;
 grant select, insert, delete on storage.objects to authenticated; -- emulates the Storage API role grants
 
