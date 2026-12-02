@@ -2,6 +2,7 @@
 -- This fixture has NO customer data and is NOT a copy of production.
 create role anon nologin;
 create role authenticated nologin;
+create role service_role nologin;
 
 create schema if not exists auth;
 create schema if not exists private;
