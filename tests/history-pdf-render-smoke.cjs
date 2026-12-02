@@ -29,8 +29,8 @@ const rows=Array.from({length:12},(_,i)=>{
 const data={
  client:{id:'c',name:'CLIENTE DEMOSTRACIÓN'},
  holder:{id:'h',legal_name:'TITULAR SINTÉTICO'},
- supply:{id:'s',cups:'ES00000000000000000000',address:'CALLE SINTÉTICA 37, 2º A, CIUDAD DE EJEMPLO 00000'},
- cups:'ES00000000000000000000',
+ supply:{id:'s',cups:'CUPS_SINTETICO',address:'CALLE SINTÉTICA 37, 2º A, CIUDAD DE EJEMPLO 00000'},
+ cups:'CUPS_SINTETICO',
  rows,from:rows[0].billing_start,to:rows.at(-1).billing_end,monthsCovered:12,
  kwh:rows.reduce((s,r)=>s+r.consumption_kwh,0),
  total:rows.reduce((s,r)=>s+r.total_eur,0),
