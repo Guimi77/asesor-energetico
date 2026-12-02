@@ -112,19 +112,27 @@
       .select('id,invoice_number,supply_id').in('id', ids);
     if (invoiceError) { content.textContent = 'No se pudo comprobar el vínculo de facturas.'; return; }
     const supplyIds = [...new Set((invoices || []).map(x => x.supply_id))];
-    const { data: supplies, error: supplyError } = await db.from('supplies')
-      .select('id,cups,supply_name').in('id', supplyIds);
-    if (supplyError) { content.textContent = 'No se pudo comprobar el suministro.'; return; }
+    let supplies = [];
+    if (supplyIds.length) {
+      const { data, error: supplyError } = await db.from('supplies')
+        .select('id,cups,supply_name').in('id', supplyIds);
+      if (supplyError) { content.textContent = 'No se pudo comprobar el suministro.'; return; }
+      supplies = data || [];
+    }
     const byInvoice = new Map((invoices || []).map(x => [x.id,x]));
-    const bySupply = new Map((supplies || []).map(x => [x.id,x]));
+    const bySupply = new Map(supplies.map(x => [x.id,x]));
     content.innerHTML = docs.map(doc => {
       const invoice = byInvoice.get(doc.invoice_id);
       const supply = bySupply.get(invoice?.supply_id);
-      if (!invoice || !supply) return '';
-      return '<div class="invoice-archive-entry" data-filter="' + esc(
-        [invoice.invoice_number,supply.cups,supply.supply_name,doc.original_filename].join(' ').toLowerCase()
-      ) + '" style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid #ddd">' +
-        '<span><strong>' + esc(invoice.invoice_number) + '</strong> · ' + esc(supply.cups) +
+      // The invoices SELECT policy intentionally hides superseded invoices.
+      // Document RLS authorizes their originals independently. Never hide an
+      // authorized PDF merely because its invoice detail is not selectable.
+      const displayNumber = invoice?.invoice_number || 'Factura anterior archivada';
+      const displayCups = supply?.cups || '';
+      const filterText = [displayNumber, displayCups, supply?.supply_name, doc.original_filename].filter(Boolean).join(' ');
+      return '<div class="invoice-archive-entry" data-filter="' + esc(filterText.toLowerCase()) +
+        '" style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid #ddd">' +
+        '<span><strong>' + esc(displayNumber) + '</strong>' + (displayCups ? ' · ' + esc(displayCups) : '') +
         ' · ' + esc(doc.original_filename) + '</span>' +
         '<button type="button" class="secondary" data-document-id="' + esc(doc.id) + '">Descargar PDF</button></div>';
     }).join('') || 'No se han encontrado documentos vinculados.';
