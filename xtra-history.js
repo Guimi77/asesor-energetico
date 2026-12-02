@@ -631,10 +631,10 @@ function enqueue(files){
    try{
     const r=await persistOne(file),outcome=historyWriteOutcome(r);
     const doc=r?.documentArchive;
-    writeItems.push({file:file.name,...outcome,documentArchive:doc});
     if(doc?.status==='error'){outcome.label+=' · PDF no archivado';outcome.reason=[outcome.reason,doc.reason].filter(Boolean).join(' · ')}
     else if(doc?.status==='stored')outcome.label+=' · PDF privado archivado';
     else if(doc?.status==='existing')outcome.label+=' · PDF ya archivado';
+    writeItems.push({file:file.name,...outcome,documentArchive:doc});
     if(outcome.kind==='inserted'||outcome.kind==='updated'){
      saved++;if(outcome.kind==='inserted')inserted++;else updated++;
      if(r.completeness==='complete')complete++;
