@@ -614,6 +614,54 @@
     return result;
   }
 
+  // Optional comparison, NEVER added to measured totals or persisted.
+  // Three earlier complete monthly invoices for the *same CUPS* are required.
+  // Missing bills may also mean a later activation or a previous retailer.
+  function portfolioCoverageEstimates(records, supplies, points) {
+    if ((supplies||[]).length < 2) return [];
+    const bySupply = new Map((supplies||[]).map(s=>[s.id,[]]));
+    for (const r of records||[]) if (bySupply.has(r.supply_id)) bySupply.get(r.supply_id).push(r);
+    return points.filter(p=>p.chartMode!=='period'&&p.records>0).map(p=>{
+      let missingInvoices=0,unread=0,estimable=0,estimateKwh=0,estimateEur=0;
+      for(const rows of bySupply.values()) {
+        const current=rows.filter(r=>monthKey(r.billing_end||r.billing_start)===p.key);
+        if(current.length && current.every(r=>chartConsumption(r)!==null&&chartNumeric(r.total_eur)))continue;
+        if(current.length)unread++;else missingInvoices++;
+        const prior=rows.filter(r=>monthKey(r.billing_end||r.billing_start)<p.key &&
+          !missingDistributorReading(r) && chartNumeric(r.consumption_kwh) && chartNumeric(r.total_eur) &&
+          billingSpanDays(r)>=20 && billingSpanDays(r)<=40)
+          .sort((a,b)=>String(b.billing_end).localeCompare(String(a.billing_end)));
+        // Avoid multiple invoices from the same month biasing the average.
+        const unique=new Map();
+        for(const row of prior){const month=monthKey(row.billing_end);if(!unique.has(month))unique.set(month,row);}
+        const sample=[...unique.values()].slice(0,3);
+        if(sample.length<3)continue;
+        estimable++;
+        estimateKwh+=sample.reduce((sum,r)=>sum+Number(r.consumption_kwh),0)/3;
+        estimateEur+=sample.reduce((sum,r)=>sum+Number(r.total_eur),0)/3;
+      }
+      return {key:p.key,expected:bySupply.size,present:p.supplies,missingInvoices,unread,estimable,
+        estimateKwh,estimateEur,unestimable:missingInvoices+unread-estimable};
+    }).filter(p=>p.missingInvoices||p.unread);
+  }
+  function renderPortfolioCoverageEstimate(records,supplies,points) {
+    const rows=portfolioCoverageEstimates(records,supplies,points);
+    if(!rows.length)return'';
+    const recent=rows.slice(-6);
+    const items=recent.map(p=>{
+      const projected=p.estimable
+        ?' · Referencia orientativa para '+p.estimable+' CUPS: '+qty(p.estimateKwh,0)+' kWh y '+money(p.estimateEur)+' €'
+        :' · Sin base suficiente para calcular una referencia';
+      return '<li>'+esc(monthLabel(p.key))+': '+p.present+' de '+p.expected+' CUPS con factura; '+p.unread+
+        ' sin lectura fiable y '+p.missingInvoices+' sin factura.'+projected+
+        (p.unestimable?' · '+p.unestimable+' CUPS sin estimación fiable':'')+'</li>';
+    }).join('');
+    return '<div class="history-data-note history-data-note-neutral" role="status"><strong>Cobertura parcial del histórico.</strong>'+
+      'Las gráficas mantienen los consumos e importes reales conocidos, sin convertir ausencias en cero. Pueden faltar facturas por falta de lectura, alta posterior, comercializadora anterior u otros motivos aún no comprobados. '+
+      'Las referencias siguientes son medias de las tres últimas facturas mensuales previas válidas del mismo CUPS, solo cuando existen; no son lecturas, facturación real ni previsiones garantizadas, y no se suman a las gráficas ni a los totales.'+
+      '<ul>'+items+'</ul></div>';
+  }
+
   function chartCoverageView(points, expected) {
     const total = Math.max(0, Number(expected) || 0);
     // Coverage is context, not a filter: every stored month with real data must remain visible.
@@ -925,7 +973,7 @@
     const series = chartSeries(records, $('#historyFrom')?.value, $('#historyTo')?.value);
     const coverageView = chartCoverageView(series.points, expectedSupplies);
     const chartPoints = coverageView.points;
-    const totalKwh = records.reduce((s,r)=>s+n(r.consumption_kwh),0);
+    const totalKwh = records.reduce((s,r)=>s+(chartConsumption(r)??0),0);
     const totalEur = records.reduce((s,r)=>s+n(r.total_eur),0);
     const compensationRecords = records.filter(r => (Array.isArray(r.invoice_compensation_periods) && r.invoice_compensation_periods.length) || n(r.compensation_eur) !== 0);
     const hasCompensation = compensationRecords.length > 0;
@@ -935,7 +983,10 @@
     const compensationDetailComplete = compensationRecords.every(r => n(r.compensation_eur) === 0 || (Array.isArray(r.invoice_compensation_periods) && r.invoice_compensation_periods.length));
     const totalExportedKwh = compensationRecords.reduce((sum,r)=>sum+(r.invoice_compensation_periods||[]).reduce((s,item)=>s+n(item.exported_kwh),0),0);
     const totalCompensationEur = compensationRecords.reduce((sum,r)=>sum+n(r.compensation_eur),0);
-    const avg = totalKwh ? totalEur/totalKwh : 0;
+    const knownForCost = records.filter(r=>chartConsumption(r)!==null&&chartNumeric(r.total_eur));
+    const costKwh = knownForCost.reduce((s,r)=>s+chartConsumption(r),0);
+    const costEur = knownForCost.reduce((s,r)=>s+Number(r.total_eur),0);
+    const avg = costKwh>0 ? costEur/costKwh : null;
     const latestBySupply = new Map();
     for (const r of records) {
       const stamp = String(r.billing_end || r.billing_start || '');
@@ -971,11 +1022,11 @@
         <div class="history-kpi"><small>Periodos guardados</small><strong>${records.length}</strong></div>
         <div class="history-kpi"><small>Consumo acumulado</small><strong>${qty(totalKwh,0)} kWh</strong></div>
         <div class="history-kpi"><small>Gasto acumulado</small><strong>${money(totalEur)} €</strong></div>
-        <div class="history-kpi"><small>Coste total medio</small><strong>${avg?qty(avg,4):'—'} €/kWh</strong></div>
+        <div class="history-kpi"><small>Coste medio · consumo conocido</small><strong>${avg!==null?qty(avg,4):'—'} €/kWh</strong></div>
         ${showCompensation ? `<div class="history-kpi"><small>Excedentes compensados</small><strong>${compensationDetailComplete ? qty(totalExportedKwh,2)+' kWh' : 'Detalle parcial'}</strong></div><div class="history-kpi"><small>Compensación acumulada</small><strong>${money(Math.abs(totalCompensationEur))} €</strong></div>` : ''}
         <div class="history-kpi"><small>Tarifa(s) más reciente(s)</small><strong>${esc(latestTariff)}</strong></div>
       </section>
-      ${(records||[]).some(missingDistributorReading) ? '<div class="history-data-note history-data-note-neutral" role="status"><strong>Consumo pendiente de lectura.</strong>Los periodos «Sin Lectura» dejan un hueco en las gráficas de consumo y coste medio. Se conservan los importes facturados y no se distribuyen regularizaciones entre meses sin evidencia.</div>' : ''}
+      ${(records||[]).some(missingDistributorReading) && expectedSupplies===1 ? '<div class="history-data-note history-data-note-neutral" role="status"><strong>Consumo pendiente de lectura.</strong>Los periodos «Sin Lectura» dejan un hueco en las gráficas de consumo y coste medio. Se conservan los importes facturados y no se distribuyen regularizaciones entre meses sin evidencia.</div>' : ''}
       <section class="history-grid">
         <div class="history-chart"><h3>Evolución del consumo</h3><p>${esc(scope)}</p>${svgChart(chartPoints,'kwh',v=>`${qty(v,0)} kWh`)}</div>
         <div class="history-chart"><h3>Evolución del gasto</h3><p>${esc(scope)}</p>${svgChart(chartPoints,'eur',v=>`${money(v)} €`)}</div>
@@ -983,7 +1034,7 @@
         ${showCompensation ? `<div class="history-chart"><h3>Excedentes compensados</h3><p>${esc(scope)}</p>${svgChart(chartPoints,'exportedKwh',v=>`${qty(v,2)} kWh`)}</div><div class="history-chart"><h3>Compensación económica</h3><p>${esc(scope)}</p>${svgChart(chartPoints,'compensationEur',v=>`${money(v)} €`,{valueTransform:v=>Math.abs(v)})}</div>` : ''}
       </section>
       ${mixedCompensationScope ? `<div class="history-data-note history-data-note-neutral" role="status"><strong>Excedentes y compensación no se agregan entre titulares distintos.</strong> Selecciona un titular o un CUPS para ver estas gráficas sin mezclar suministros de titulares diferentes.</div>` : ''}
-      ${series.mode==='period'?renderChartCadence(series):renderChartCoverage(series.points, expectedSupplies, coverageView)}
+      ${series.mode==='period'?renderChartCadence(series):renderPortfolioCoverageEstimate(records,effective,series.points)+renderChartCoverage(series.points, expectedSupplies, coverageView)}
       <section class="card">
         <div class="history-section-head"><div><p class="eyebrow">Cronología</p><h2 style="margin:0">Periodos históricos</h2></div><span class="history-scope">${esc(scope)}</span></div>
         <div id="historyPeriodsTableWrap" class="history-table-wrap" role="region" tabindex="0" aria-label="Periodos históricos. Desplazamiento vertical y horizontal" style="height:clamp(320px,44vh,430px);max-height:430px;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable both-edges;-webkit-overflow-scrolling:touch;touch-action:pan-x pan-y;">
