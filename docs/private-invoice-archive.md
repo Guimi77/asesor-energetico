@@ -41,7 +41,7 @@ La gestión excepcional de **borrados pendientes** está en `Configuración → 
 Desde **Histórico → Detalle**, solo un administrador activo dispone del desplegable
 **«Administrar PDF y datos históricos»**, con **dos operaciones distintas**:
 
-1. **Eliminar este PDF:** se selecciona *un documento concreto* (no necesariamente
+1. **Eliminar este PDF:** exige una copia cifrada externa **verificada en los últimos 30 días** para esa ruta, tamaño y SHA-256 concretos. La copia debe estar en un destino controlado por ELECTRICA BT, separado de Supabase. Si no consta prueba verificada, el servidor devuelve `verified_external_backup_required`, sin desvincular ni borrar nada. Se selecciona *un documento concreto* (no necesariamente
    el único de la factura o del periodo), se confirma su nombre literal y un motivo.
    La RPC `admin_remove_invoice_pdf_only_v1` elimina solo el registro documental,
    deja intactos factura, importes, consumos, periodos, gráficas y análisis, y genera
@@ -96,6 +96,40 @@ El backup normal de PostgreSQL **no contiene los binarios** de Supabase Storage.
 3. Verificar una restauración de muestra en entorno aislado, comparando SHA-256 y comprobando aislamiento RLS. El manifiesto de copia y los PDF no van a GitHub.
 4. Registrar revisiones, incidencias y operaciones destructivas. Un documento rectificado debe seguir asociado a su factura original para auditoría; el historial no debe contabilizarla dos veces.
 
+
+### Activación segura del borrado con respaldo por documento
+
+Las opciones de eliminación están **protegidas por defecto**. No basta con
+aceptar diálogos ni con disponer del rol \`admin\`: el servidor exige una
+prueba registrada de que **ese PDF original exacto** (ruta, tamaño y SHA-256)
+está en una copia externa cifrada, cuya integridad se verificó hace menos de
+30 días. El mismo control se aplica al borrado en cascada de documentos
+vinculados durante una purga de suministros o clientes.
+
+En un ordenador **autorizado y con almacenamiento cifrado**:
+
+1. Elegir un destino de copia fuera de Supabase, privado y con retención aprobada.
+2. Cargar \`SUPABASE_URL\`, \`SUPABASE_SERVICE_ROLE_KEY\` y
+   \`BT_INVOICE_BACKUP_PASSPHRASE\` desde un gestor seguro de secretos.
+3. Ejecutar \`node scripts/private-invoice-backup.mjs backup /ruta/privada/copia-nueva\`.
+4. Comprobar \`node scripts/private-invoice-backup.mjs verify /ruta/privada/copia-nueva\`.
+5. Solo después, registrar la prueba con
+   \`node scripts/private-invoice-backup.mjs register /ruta/privada/copia-nueva\`.
+
+El comando \`register\` vuelve a descifrar y revalidar **todos** los originales
+en memoria, comprueba que la copia pertenece al **mismo proyecto** y envía a la
+RPC administrativa solo el hash del manifiesto cifrado y las rutas/hashes/tamaños
+ya existentes en Supabase. No publica archivos, nombres, NIF ni PDF en GitHub,
+y jamás debe ejecutarse con secretos desde una página pública o CI con datos
+reales. La RPC de registro solo admite \`service_role\`; una sesión \`admin\`
+del navegador no puede fingir un respaldo.
+
+Este control acredita la **integridad de una copia local verificada**. No
+demuestra por sí solo la existencia de una segunda copia física, su política
+de retención ni una restauración íntegra en un equipo de ELECTRICA BT.
+Queda pendiente configurar y probar esas operaciones antes de empezar a
+eliminar documentos reales. El acceso a las pruebas registradas debe seguir
+sin exponerse a clientes ni al frontend.
 
 ### Respaldo cifrado y restaurabilidad
 
