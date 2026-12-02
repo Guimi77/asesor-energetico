@@ -207,7 +207,7 @@ select public.pr179_assert(
 );
 set role authenticated;
 select set_config('request.jwt.claim.sub','22222222-2222-4222-8222-222222222222',false);
-do $
+do $gc_regression$
 declare rejected boolean := false;
 begin
   begin
@@ -216,7 +216,7 @@ begin
   end;
   if not rejected then raise exception 'Client B obtained the admin deletion queue'; end if;
 end;
-$;
+$gc_regression$;
 select public.pr179_assert(
  (select count(*)=0 from storage.objects where bucket_id='invoice-originals'),
  'Client B must not see pending-deletion objects'
