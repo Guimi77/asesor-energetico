@@ -6,42 +6,25 @@ const eur=v=>numeric(v)===null?'No disponible':numeric(v).toLocaleString('es-ES'
 const fmt=(v,d=0)=>numeric(v)===null?'No disponible':numeric(v).toLocaleString('es-ES',{maximumFractionDigits:d});
 const months=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
 const dateLabel=s=>{const [y,m,d]=String(s||'').split('-');return d&&m&&y?d+'/'+m+'/'+y:String(s||'');};
-function startOfWindow(last){
-  if(!/^\d{4}-\d{2}-\d{2}$/.test(last))throw Error('Fecha final del histórico no válida.');
-  const d=new Date(last+'T00:00:00Z');d.setUTCMonth(d.getUTCMonth()-12);d.setUTCDate(d.getUTCDate()+1);return d.toISOString().slice(0,10);
-}
-function monthIndex(value){const s=String(value||'').slice(0,7);return /^\d{4}-\d{2}$/.test(s)?Number(s.slice(0,4))*12+Number(s.slice(5,7))-1:null;}
-function coverageCheck(rows,now=new Date()){
-  if(!rows.length)return {ok:false,reason:'No existen facturas validadas para este suministro.'};
-  const latest=rows.map(r=>r.billing_end).sort().at(-1);
-  const lastDate=new Date(latest+'T00:00:00Z');
-  const current=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate()));
-  if(!Number.isFinite(lastDate.getTime())||lastDate>current)return {ok:false,reason:'La fecha del último periodo facturado no es fiable.'};
-  // Give the most recent invoice up to 60 days to arrive, including the billing delay.
-  if((current-lastDate)/86400000>60)return {ok:false,reason:'La última factura es del '+dateLabel(latest)+'. Actualiza el histórico antes de generar el informe.'};
-  const endMonth=monthIndex(latest);
-  const covered=new Set(rows.map(r=>monthIndex(r.billing_end)));
-  const missing=[];for(let i=0;i<6;i++)if(!covered.has(endMonth-i))missing.push(endMonth-i);
-  if(missing.length)return {ok:false,reason:'Faltan '+missing.length+' de los últimos 6 meses consecutivos de facturación. Actualiza el histórico.'};
-  return {ok:true,monthsCovered:covered.size};
-}
-function reportData(input,options={}){
+function reportData(input){
   if(!root.IBTHistoryClientExport?.selection)throw Error('No está disponible la selección validada del histórico.');
   const scope=root.IBTHistoryClientExport.selection(input),supplies=[];
   for(const g of scope.groups)for(const supply of g.supplies.values()){
     const all=g.records.filter(r=>r.supply_id===supply.id);
     if(!all.length)continue;
-    const end=[...all].map(r=>r.billing_end).sort().at(-1);
-    const from=startOfWindow(end);
-    // Never prorate, because the period-level invoice data cannot be split reliably.
-    const rows=all.filter(r=>r.billing_start>=from&&r.billing_end<=end);
-    const coverage=coverageCheck(rows,options.now||new Date());
-    if(!coverage.ok)throw Error('CUPS '+supply.cups+': '+coverage.reason);
+    // The shared validated selection already applies the user's date filters by overlap.
+    // Preserve every eligible invoice, including bimonthly periods and historical gaps.
+    // Never cut or prorate an invoice at the requested filter boundary.
+    const rows=all;
+    const from=rows.reduce((min,r)=>r.billing_start<min?r.billing_start:min,rows[0].billing_start);
+    const to=rows.reduce((max,r)=>r.billing_end>max?r.billing_end:max,rows[0].billing_end);
     const monthsCovered=new Set(rows.map(r=>r.billing_end.slice(0,7)));
+    const requestedFrom=scope.from||'';
+    const requestedTo=scope.to||'';
     const nsum=key=>rows.every(r=>numeric(r[key])!==null)?rows.reduce((s,r)=>s+Number(r[key]),0):null;
     const charge=key=>rows.every(r=>numeric(r[key])!==null)?rows.reduce((s,r)=>s+Number(r[key]),0):null;
     const reactive=charge('reactive_cost_eur'),excess=charge('excess_cost_eur');
-    const data={client:scope.client,holder:g.holder,supply,cups:supply.cups,rows,from,to:end,monthsCovered:monthsCovered.size,
+    const data={client:scope.client,holder:g.holder,supply,cups:supply.cups,rows,from,to,requestedFrom,requestedTo,monthsCovered:monthsCovered.size,
       kwh:nsum('consumption_kwh'),total:nsum('total_eur'),reactive,excess,
       alerts:[]};
     if(excess!==null&&excess>0)data.alerts.push({kind:'excess',title:'Excesos de potencia',amount:excess,
@@ -102,7 +85,7 @@ function maxValue(rows,key){const vals=chartRows(rows,key).map(x=>x.value).filte
 function chargeCount(rows,key){return rows.filter(r=>numeric(r[key])!==null&&Number(r[key])>0).length;}
 function maxInvoice(rows,key){return rows.filter(r=>numeric(r[key])!==null).sort((a,b)=>Number(b[key])-Number(a[key]))[0]||null;}
 function subtitleCoverage(data){
-  return data.rows.length+' facturas validadas · '+data.monthsCovered+' meses de cierre representados · Sin prorrateo';
+  return data.rows.length+' facturas validadas · '+data.monthsCovered+' meses con cierre · Sin prorrateo';
 }
 async function brandLogo(){
   try{
@@ -222,6 +205,10 @@ function twoColumns(doc,leftTitle,leftText,rightTitle,rightText,y){
 function renderSummary(doc,data,logo){
   pageShell(doc,data,logo,'Informe energético / suministro');
   heading(doc,'Diagnóstico de facturación','Elaborado el '+new Date().toLocaleDateString('es-ES')+' · Datos hasta el '+dateLabel(data.to));
+  // The actual invoice period may extend past the requested dates; totals always use complete invoices.
+  const scopeLabel=(data.requestedFrom||data.requestedTo)
+    ?'Filtro solicitado: '+(data.requestedFrom?dateLabel(data.requestedFrom):'inicio del histórico')+' a '+(data.requestedTo?dateLabel(data.requestedTo):'fin del histórico')+'. Facturas coincidentes completas, sin prorrateo.'
+    :'Histórico completo disponible: todas las facturas validadas, sin límite de meses.';
   rect(doc,13,67,184,27,BRAND.light,BRAND.light);
   txt(doc,data.holder?.legal_name||data.client?.name||'Cliente',18,75,11.3,BRAND.dark,true,{maxWidth:160});
   wrapped(doc,data.supply?.address||'Dirección no disponible',18,81.8,112,7.6,BRAND.teal,true,1.08);
@@ -265,7 +252,8 @@ function renderSummary(doc,data,logo){
     txt(doc,String(i+1).padStart(2,'0'),18,sy,11,BRAND.teal,true);
     wrapped(doc,line,30,sy,160,7.5,BRAND.dark);
   });
-  txt(doc,'Alcance: '+subtitleCoverage(data)+'. Los cargos detectados no constituyen ahorros garantizados.',14,268,7.3,BRAND.muted);
+  wrapped(doc,scopeLabel,14,264,181,7.0,BRAND.muted);
+  txt(doc,'Alcance: '+subtitleCoverage(data)+'. Cargos facturados, no ahorros previstos.',14,278,7,BRAND.muted);
   footer(doc,data,'Resumen');
 }
 function renderEvolution(doc,data,logo){
@@ -374,19 +362,23 @@ async function ensurePdfLibrary(){
   })();
   try{return await pdfLoadPromise;}finally{pdfLoadPromise=null;}
 }
+function periodFileSuffix(data) {
+  const day=value=>String(value||'').replace(/-/g,'');
+  return (data.requestedFrom||data.requestedTo?'SELECCION_':'HISTORICO_')+day(data.requestedFrom||data.from)+'_'+day(data.requestedTo||data.to);
+}
 async function exportSelection(input,options={}){
   const jsPDF=await ensurePdfLibrary();
   const reports=reportData(input),logo=await brandLogo(),files=[];
   for(const r of reports){
     if(options.stillCurrent&&!options.stillCurrent())throw Error('La selección ha cambiado: vuelve a generar los informes.');
     const doc=renderSupply(jsPDF,r,logo);
-    files.push({name:'ENERGIA_BT_'+text(r.cups).replace(/[^a-zA-Z0-9]/g,'')+'_12_MESES.pdf',blob:doc.output('blob')});
+    files.push({name:'ENERGIA_BT_'+text(r.cups).replace(/[^a-zA-Z0-9]/g,'')+'_'+periodFileSuffix(r)+'.pdf',blob:doc.output('blob')});
   }
   if(options.stillCurrent&&!options.stillCurrent())throw Error('La selección ha cambiado: vuelve a generar los informes.');
   if(files.length===1){const url=URL.createObjectURL(files[0].blob),a=document.createElement('a');a.href=url;a.download=files[0].name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}
-  else{if(!root.JSZip)throw Error('Falta el compresor ZIP.');const zip=new root.JSZip();files.forEach(f=>zip.file(f.name,f.blob));const blob=await zip.generateAsync({type:'blob'});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='ENERGIA_BT_INFORMES_12_MESES.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}
+  else{if(!root.JSZip)throw Error('Falta el compresor ZIP.');const zip=new root.JSZip();files.forEach(f=>zip.file(f.name,f.blob));const blob=await zip.generateAsync({type:'blob'});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='ENERGIA_BT_INFORMES_'+(input.from||input.to?'PERIODO_SELECCIONADO':'HISTORICO_COMPLETO')+'.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}
   return {files:files.length,records:reports.reduce((n,r)=>n+r.rows.length,0)};
 }
-const api=Object.freeze({startOfWindow,coverageCheck,reportData,chartRows,renderSupply,ensurePdfLibrary,exportSelection});
+const api=Object.freeze({reportData,chartRows,renderSupply,ensurePdfLibrary,exportSelection});
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.IBTHistoryPdfReport=api;
 })(typeof globalThis!=='undefined'?globalThis:this);
