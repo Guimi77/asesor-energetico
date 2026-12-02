@@ -39,6 +39,30 @@ create trigger a_invoice_documents_relink_guard
   before insert on public.invoice_documents for each row
   execute function private.block_relink_pending_invoice_pdf();
 
+-- Keep existing supply/client purge safe if an orphaned PDF was re-uploaded
+-- under a path whose previous GC cycle was already completed.
+create or replace function private.enqueue_invoice_document_gc()
+returns trigger language plpgsql security definer set search_path = ''
+as $separate_delete$
+begin
+  insert into private.invoice_document_gc_jobs (object_path,invoice_id,requested_by)
+  select path,old.id,(select auth.uid())
+  from (
+    select d.object_path as path from public.invoice_documents d
+      where d.invoice_id=old.id
+    union
+    select o.name as path from storage.objects o
+      where o.bucket_id='invoice-originals' and o.name like old.id::text || '/%'
+  ) existing_paths
+  on conflict (object_path) do update
+  set queued_at=now(), requested_by=excluded.requested_by,
+      completed_at=null, completed_by=null, attempts=0, last_error=null
+  where private.invoice_document_gc_jobs.completed_at is not null;
+  return old;
+end;
+$separate_delete$;
+revoke all on function private.enqueue_invoice_document_gc() from public, anon, authenticated;
+
 -- A previously completed path may be queued again after a later re-upload.
 -- This does not erase the append-only per-action audit in private.invoice_removal_audit.
 create or replace function private.enqueue_deleted_invoice_document_gc()
