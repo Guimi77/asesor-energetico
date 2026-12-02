@@ -36,6 +36,7 @@ jobs:
           node --check history-ui.js
           node --check auth-bootstrap.js
           node --test tests/history-coverage.test.cjs
+          node --test tests/history-large-scope-pagination.test.cjs
       - name: Install isolated browser test dependencies
         run: |
           npm install --no-save --package-lock=false playwright@1.51.1 exceljs@4.4.0 jszip@3.10.1
