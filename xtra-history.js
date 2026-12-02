@@ -635,7 +635,7 @@ function enqueue(files){
    await new Promise(resolve=>setTimeout(resolve,0));
   }
   await renderSummary();
-  historyStatus(summary().replace('Histórico: ','Histórico: ✓ ')+' · '+complete+' completas',failed||skipped||unconfirmed||review?'review':'ok');
+  historyStatus(summary().replace(' · ',' · ✓ ')+' · '+complete+' completas',failed||skipped||unconfirmed||review?'review':'ok');
   historyWriteDetails(writeItems);historyReviewDetails(reviewItems);
   fenieShadowStatus();endesaShadowStatus();
   window.dispatchEvent(new CustomEvent('xtra-history-updated',{detail:{saved,inserted,updated,duplicates,skipped,unconfirmed,failed,complete,review,reviewItems,writeItems,fenieShadow:fenieHistoryShadowSummary(),endesaShadow:endesaHistoryShadowSummary()}}));
