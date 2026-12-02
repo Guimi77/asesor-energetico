@@ -583,7 +583,7 @@ energy_periods:x.energyPeriods,power_periods:x.powerPeriods,maximeters:x.maximet
 if(Array.isArray(x.compensationPeriods)){payload.compensation_periods=x.compensationPeriods;payload.exported_kwh=x.exportedKwh}
 async function archiveAfterPersistence(result) {
   // Archive only after the backend has accepted this invoice, never before validation.
-  if (!result?.ok || !['inserted','updated','duplicate','existing'].includes(String(result.mode || '').toLowerCase())) return result;
+  if (!result?.ok || !['inserted','inserted_refacturation','existing_refreshed','existing_unchanged'].includes(String(result.mode || '').toLowerCase())) return result;
   const docs = window.IBTInvoiceDocuments;
   if (!docs?.archive) return {...result,documentArchive:{status:'error',reason:'Módulo de archivo no disponible'}};
   const documentArchive = await docs.archive(file, x);
@@ -630,7 +630,11 @@ function enqueue(files){
   for(const file of list){
    try{
     const r=await persistOne(file),outcome=historyWriteOutcome(r);
-    writeItems.push({file:file.name,...outcome});
+    const doc=r?.documentArchive;
+    writeItems.push({file:file.name,...outcome,documentArchive:doc});
+    if(doc?.status==='error'){outcome.label+=' · PDF no archivado';outcome.reason=[outcome.reason,doc.reason].filter(Boolean).join(' · ')}
+    else if(doc?.status==='stored')outcome.label+=' · PDF privado archivado';
+    else if(doc?.status==='existing')outcome.label+=' · PDF ya archivado';
     if(outcome.kind==='inserted'||outcome.kind==='updated'){
      saved++;if(outcome.kind==='inserted')inserted++;else updated++;
      if(r.completeness==='complete')complete++;
