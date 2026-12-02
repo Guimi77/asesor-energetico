@@ -581,10 +581,18 @@ consumption_kwh:x.kwh,energy_cost_eur:x.energy,power_cost_eur:x.power,excess_cos
 parser_version:x.parserVersion||window.IBT_PARSER_VERSION||'FENIE',validation_message:'Validado contra parser principal antes de guardar histórico',completeness_assessment_status:x.assessment,source_completeness:x.completeness,
 energy_periods:x.energyPeriods,power_periods:x.powerPeriods,maximeters:x.maximeterRows,excess_periods:x.excessPeriods,reactive_periods:x.reactivePeriods,tax_lines:x.taxLines,distributor_rights:x.distributorRights,adjustments:x.adjustments};
 if(Array.isArray(x.compensationPeriods)){payload.compensation_periods=x.compensationPeriods;payload.exported_kwh=x.exportedKwh}
+async function archiveAfterPersistence(result) {
+  // Archive only after the backend has accepted this invoice, never before validation.
+  if (!result?.ok || !['inserted','updated','duplicate','existing'].includes(String(result.mode || '').toLowerCase())) return result;
+  const docs = window.IBTInvoiceDocuments;
+  if (!docs?.archive) return {...result,documentArchive:{status:'error',reason:'Módulo de archivo no disponible'}};
+  const documentArchive = await docs.archive(file, x);
+  return {...result, documentArchive};
+}
 if(profile.role==='client'){
   const {data:clientData,error:clientError}=await supabase.rpc('submit_client_energy_invoice_v1',{p_payload:payload});
   if(clientError)throw clientError;
-  return {...(clientData||{ok:false,reason:'save_without_result'}),completeness:clientData?.ok?x.assessment:null,historyReview:clientData?.ok&&x.assessment==='needs_review'?{invoiceNumber:x.invoiceNumber,reasons:reviewReasons(x.completeness)}:null};
+  return archiveAfterPersistence({...(clientData||{ok:false,reason:'save_without_result'}),completeness:clientData?.ok?x.assessment:null,historyReview:clientData?.ok&&x.assessment==='needs_review'?{invoiceNumber:x.invoiceNumber,reasons:reviewReasons(x.completeness)}:null});
  }
  const {data,error}=await supabase.rpc('upsert_xtra_energy_history_v3',{p_payload:payload});if(error)throw error;
 let result=data||{ok:false};
@@ -601,7 +609,7 @@ if(result?.ok){
     else if(readingData?.ok===false)console.warn('Calidad lectura XTRA:',file.name,readingData);
   }catch(readingError){console.warn('Calidad lectura XTRA:',file.name,readingError)}
 }
-return {...result,historyReview:x.assessment==='needs_review'?{invoiceNumber:x.invoiceNumber,reasons:reviewReasons(x.completeness)}:null};
+return archiveAfterPersistence({...result,historyReview:x.assessment==='needs_review'?{invoiceNumber:x.invoiceNumber,reasons:reviewReasons(x.completeness)}:null});
 }
 async function renderSummary(){
 const supabase=window.ibtSupabase,profile=window.ibtCurrentProfile,view=$('#historicoView');
