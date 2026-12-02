@@ -120,7 +120,10 @@
       }
       for (const job of jobs || []) {
         const item = String(job.object_path || '');
-        if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\\/[0-9a-f]{64}\\.pdf$/.test(item)) {
+        const segments = item.split('/');
+        if (segments.length !== 2 ||
+            !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(segments[0]) ||
+            !/^[0-9a-f]{64}[.]pdf$/.test(segments[1])) {
           failed++; continue;
         }
         try {
@@ -133,9 +136,13 @@
         } catch (e) {
           failed++;
           console.warn('Documento pendiente de eliminación', e);
-          await db.rpc('admin_note_invoice_file_deletion_failure',{
-            p_object_path:item,p_error:String(e?.message || e).slice(0,200)
-          }).catch?.(()=>{});
+          try {
+            await db.rpc('admin_note_invoice_file_deletion_failure',{
+              p_object_path:item,p_error:String(e?.message || e).slice(0,200)
+            });
+          } catch (noteError) {
+            console.warn('No se pudo anotar el fallo de limpieza',noteError);
+          }
         }
       }
       pending = (jobs || []).length === 50 ? 1 : failed;
