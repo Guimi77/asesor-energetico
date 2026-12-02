@@ -144,7 +144,7 @@ window.addEventListener('DOMContentLoaded',()=>{
     if(document.querySelector('script[data-xtra-history]'))return;
     const script=document.createElement('script');
     script.type='module';
-    script.src='xtra-history.js?v=251ae9bfbc6f';
+    script.src='xtra-history.js?v=7bdaf4fe6135';
     script.dataset.xtraHistory='1';
     document.body.appendChild(script);
   };
@@ -157,7 +157,7 @@ window.addEventListener('DOMContentLoaded',()=>{
     }
   }else{
     const script=document.createElement('script');
-    script.src='invoice-documents.js?v=20261202-2';
+    script.src='invoice-documents.js?v=7573bc764128';
     script.dataset.invoiceDocuments='1';
     script.addEventListener('load',loadXtraHistory,{once:true});
     script.addEventListener('error',loadXtraHistory,{once:true});
