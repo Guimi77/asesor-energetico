@@ -26,6 +26,10 @@ jobs:
         run: |
           python -m pip install --quiet Pillow
           python tests/pdf-logo-preview.py
+      - name: Validate report model and technical rules
+        run: |
+          node tests/history-pdf-report.test.cjs
+          node --test tests/technical-field-actions.test.cjs
       - name: Render report with synthetic records
         run: |
           NODE_PATH=/tmp/ibt-pdf-qa/node_modules node tests/history-pdf-render-smoke.cjs /tmp/ibt-pdf-report-smoke.pdf
