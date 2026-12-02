@@ -163,7 +163,7 @@ test('Limpiar análisis elimina estados transitorios del cargador y permite el s
 test('El estado de histórico es legible y ocupa su propia fila en el cargador',()=>{
  assert(source.includes("flex-basis:100%;width:100%;min-width:0"));
  assert(source.includes('Histórico: ${done}/${list.length} · ${inserted} nuevas · ${updated} actualizadas'));
- assert(source.includes("historyStatus(summary().replace('Histórico: ','Histórico: ✓ ')"));
+ assert(source.includes("historyStatus(summary().replace(' · ',' · ✓ ')"));
  assert(source.includes('${failed} errores · ${review} a revisar'));
  assert(source.includes("historyWriteDetails(writeItems);historyReviewDetails(reviewItems)"));
  assert(!source.includes('Histórico terminado: ${done}/${list.length}'));
