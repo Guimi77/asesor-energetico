@@ -188,6 +188,39 @@ test('manual retailer is audited and cannot be overwritten by later invoices or 
   assert.match(pilot,/manualRetailer: supply\.manual_retailer \|\| ''/);
 });
 
+test('manual retailer can be explicitly cleared without hiding or changing past invoices', () => {
+  const sql = fs.readFileSync(
+    path.join(root,'supabase','migrations','20261203162000_clear_manual_retailer_resume_invoice.sql'),'utf8'
+  );
+  assert.match(master,/const releaseRetailer = Boolean\(existingBefore && !requestedRetailer/);
+  assert.match(master,/supabase\.rpc\('clear_supply_retailer_manual'/);
+  assert.match(master,/if \(releaseError \|\| !releaseResult\?\.ok\)/);
+  assert.doesNotMatch(master,/La comercializadora fijada manualmente no puede quedar vacía/);
+  assert.match(sql,/function public\.clear_supply_retailer_manual\(p_cups text\)/i);
+  assert.match(sql,/v_user is null or not private\.is_internal_user\(\)/);
+  assert.match(sql,/set manual_retailer=null, current_retailer=null/);
+  assert.match(sql,/supply_retailer_auto_restored/);
+  assert.match(sql,/current_setting\('ibt\.allow_manual_retailer_clear', true\)/);
+  assert.match(sql,/grant execute on function public\.clear_supply_retailer_manual\(text\) to authenticated/);
+  assert.match(sql,/revoke all on function public\.clear_supply_retailer_manual\(text\) from public, anon/);
+  assert.doesNotMatch(sql,/delete\s+from\s+public\.(invoices|supplies)/i);
+});
+
+test('new validated non-superseded invoices may refresh automatic retailer without rewriting history', () => {
+  const sql = fs.readFileSync(
+    path.join(root,'supabase','migrations','20261203162000_clear_manual_retailer_resume_invoice.sql'),'utf8'
+  );
+  assert.match(sql,/after insert or update of retailer, validation_status, billing_end, issue_date, superseded_by/i);
+  assert.match(sql,/i\.validation_status='valid'/);
+  assert.match(sql,/i\.superseded_by is null/);
+  assert.match(sql,/i\.billing_end is not null/);
+  assert.match(sql,/order by i\.billing_end desc/);
+  assert.match(sql,/v_supply\.manual_retailer is not null/);
+  assert.match(sql,/where id=v_supply\.id and manual_retailer is null/);
+  assert.match(sql,/supply_retailer_from_validated_invoice/);
+  assert.doesNotMatch(sql,/update public\.invoices\s+set/i);
+});
+
 test('linking an existing holder to a group is guarded, audited and keeps supply identity', () => {
   const sql = fs.readFileSync(path.join(root,'supabase','migrations','20261118104500_link_existing_holder_to_group.sql'),'utf8');
   assert.match(sql,/function public\.link_existing_holder_to_group/i);
