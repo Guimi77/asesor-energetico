@@ -32,3 +32,24 @@ test('modern separa total factura de total a pagar y cupón Waylet',()=>{
  assert.equal(r.kwh,200.4);assert.equal(r.energy,22.63);assert.equal(r.power,24.44);
  assert.equal(r.periods.P1.consumption,69.56);assert.equal(r.periods.P3.consumption,62.75);assert.equal(r.contracted.P1,4.6);assert.equal(r.maximeters.P1,3.86);assert.equal(r.distributor,'EDISTRIBUCIÓN REDES DIGITALES S.L.U.');assert.match(r.supplyAddress,/CL DEMO 1 36 ESC D BJ D 07009 PALMA/);
 });
+
+test('modern recupera Total factura de línea siguiente sin confundir total a pagar',()=>{
+ const split=JSON.parse(JSON.stringify(modern));
+ const rows=split.pages[0];
+ rows.splice(rows.indexOf('Total factura 61,90 €'),1,'Total factura','61,90 €');
+ split.pages[1].push('Total factura','61,90 €');
+ split.text=split.pages.flat().join('\n');
+ const r=repsol.parse(split,{name:'synthetic-split-total.pdf'});
+ assert.equal(r.total,61.9);assert.equal(r.paymentTotal,41.9);
+ assert.equal(r.accounted,61.9);assert.equal(r.diff,0);assert.equal(r.readOk,true);
+});
+
+test('modern no interpreta conceptos siguientes como total cuando falta importe',()=>{
+ const split=JSON.parse(JSON.stringify(modern));
+ split.pages[0]=split.pages[0].filter(line=>line!=='Total factura 61,90 €');
+ split.pages[0].splice(3,0,'Total factura','Término fijo 24,44 €');
+ split.text=split.pages.flat().join('\n');
+ const r=repsol.parse(split,{name:'synthetic-missing-total.pdf'});
+ assert.equal(r.total,null);assert.equal(r.readOk,false);
+ assert.match(r.readMessage,/total/);
+});
