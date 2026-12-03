@@ -1,0 +1,133 @@
+
+/* Top navigation remains visible while the document scrolls. */
+body .app-shell > .topbar{
+  position:sticky!important;
+  top:0;
+  z-index:80;
+  background:rgba(246,250,249,.98);
+  border-bottom:1px solid #dfe9e7;
+  box-shadow:0 3px 12px rgba(20,54,51,.06);
+  padding:6px 10px;
+  margin-left:-10px;
+  margin-right:-10px;
+  border-radius:0 0 9px 9px;
+}
+body .app-shell .app-view{scroll-margin-top:115px}
+@media(max-width:900px){
+  body .app-shell > .topbar{
+    top:50px;
+    z-index:45;
+    padding:4px 8px;
+    min-height:0!important;
+  }
+  body .app-shell > .topbar .subtitle{display:none}
+  body .app-shell > .topbar .company-logo-wrap{display:none!important}
+  body .app-shell > .topbar h1{font-size:1.15rem!important}
+  body .app-shell > .topbar .eyebrow{font-size:.55rem!important}
+  body .app-shell .app-view{scroll-margin-top:140px}
+}
+/* Compact aligned headings for the four functional client columns. */
+body #companyGrid .client-column-headings,
+body #companyGrid .holder-folder > summary,
+body #companyGrid .holder-supply-row{
+  display:grid!important;
+  grid-template-columns:minmax(0,35fr) minmax(0,23fr) minmax(0,27fr) minmax(130px,15fr);
+  column-gap:12px;
+  align-items:center;
+}
+body #companyGrid .client-column-headings{
+  padding:9px 12px 9px 20px;
+  position:sticky;
+  top:113px;
+  z-index:18;
+  background:#e9f4f2;
+  color:#265a56;
+  font-size:11px;
+  font-weight:800;
+  border:1px solid #d4e5e2;
+  border-radius:7px;
+  margin:4px 0 9px;
+}
+body #companyGrid .holder-folder > summary{position:relative;padding-left:28px!important}
+body #companyGrid .holder-folder-icon{
+  position:absolute;left:8px;top:50%;transform:translateY(-50%);
+}
+body #companyGrid .holder-title-wrap{grid-column:1;min-width:0!important}
+body #companyGrid .holder-data-column{grid-column:2;min-width:0}
+body #companyGrid .holder-work-column{grid-column:3;min-width:0}
+body #companyGrid .holder-cups-count{font-size:10px;font-weight:600;color:#6b807c;white-space:nowrap}
+body #companyGrid .integrated-holder-actions{grid-column:4;margin-left:0;justify-content:flex-end;min-width:0}
+body #companyGrid .holder-contact-line{
+  display:flex;
+  flex-direction:column;
+  align-items:flex-start;
+  gap:3px;
+  font-size:11px!important;
+  width:100%;
+}
+body #companyGrid .holder-contact-item{min-width:0;max-width:100%;display:flex;flex-wrap:wrap}
+body #companyGrid .holder-contact-value{overflow-wrap:anywhere;user-select:text}
+body #companyGrid .holder-supplies{padding-left:12px!important;padding-right:10px!important}
+body #companyGrid .holder-supply-row{min-width:0;padding:9px 10px!important}
+body #companyGrid .holder-supply-row > div:first-child{grid-column:1;min-width:0}
+body #companyGrid .supply-data-column{grid-column:2;min-width:0}
+body #companyGrid .supply-work-column{
+  grid-column:3;display:flex;flex-direction:column;align-items:flex-start;
+  gap:3px;min-width:0;font-size:11px;
+}
+body #companyGrid .supply-work-column .supply-work-owner{margin-left:0;max-width:100%}
+body #companyGrid .supply-work-column .supply-work-label{margin-left:0}
+body #companyGrid .supply-action-column{grid-column:4;display:flex;justify-content:flex-end;min-width:0}
+body #companyGrid .holder-supply-actions{
+  grid-column:4;display:flex;justify-content:flex-end;min-width:0;
+}
+body #companyGrid .client-actions-menu{position:relative;min-width:110px}
+body #companyGrid .client-actions-menu > summary{
+  display:block!important;
+  list-style:none;cursor:pointer;text-align:center;
+  padding:7px 10px;border:1px solid #9bbfba;background:#edf8f5;
+  color:#225f59;font-size:11px;font-weight:800;border-radius:6px;
+}
+body #companyGrid .client-actions-menu > summary::-webkit-details-marker{display:none}
+body #companyGrid .client-actions-menu > summary::after{content:" ▾"}
+body #companyGrid .client-actions-options{
+  position:absolute;right:0;top:calc(100% + 4px);z-index:90;
+  width:min(240px,calc(100vw - 48px));padding:5px;
+  background:white;border:1px solid #cfdedb;border-radius:8px;
+  box-shadow:0 8px 26px rgba(14,47,45,.18);
+  display:flex;flex-direction:column;gap:3px;
+}
+body #companyGrid .client-actions-options button{
+  display:block!important;box-sizing:border-box;width:100%;height:auto;
+  padding:8px 10px!important;margin:0!important;
+  text-align:left;white-space:normal!important;line-height:1.3;
+  font-size:11px!important;background:#f8fbfa;color:#24504d;
+}
+body #companyGrid .client-actions-options .integrated-supply-purge{
+  color:#934144!important;background:#fff4f3!important;
+}
+body #companyGrid .holder-folder{overflow:visible!important}
+@media(max-width:1050px){
+  body #companyGrid .client-column-headings,
+  body #companyGrid .holder-folder > summary,
+  body #companyGrid .holder-supply-row{
+    grid-template-columns:minmax(0,37fr) minmax(0,25fr) minmax(0,25fr) minmax(102px,13fr);
+    gap:7px;
+  }
+}
+@media(max-width:760px){
+  body #companyGrid .client-column-headings{display:none!important}
+  body #companyGrid .holder-folder > summary{
+    grid-template-columns:minmax(0,1fr) auto;
+    gap:6px;
+  }
+  body #companyGrid .holder-title-wrap{grid-column:1}
+  body #companyGrid .holder-data-column{grid-column:1 / -1;padding-left:4px}
+  body #companyGrid .holder-work-column{display:none}
+  body #companyGrid .integrated-holder-actions{grid-column:2;grid-row:1}
+  body #companyGrid .holder-supply-row{grid-template-columns:minmax(0,1fr) auto;gap:6px}
+  body #companyGrid .holder-supply-row > div:first-child{grid-column:1}
+  body #companyGrid .supply-work-column{grid-column:1;grid-row:2}
+  body #companyGrid .supply-action-column{grid-column:2;grid-row:1 / span 2}
+  body #companyGrid .supply-data-column{display:none}
+}
