@@ -102,6 +102,7 @@
   }
   const technicalColumns = new Set([
     'ID cliente','ID titular','ID suministro','ID grupo','Origen potencias',
+    'Email cliente','Teléfono cliente','IBAN cliente',
     'Notas cliente','Notas titular','Notas suministro',
     'Creación cliente','Actualización cliente','Creación titular','Actualización titular',
     'Creación suministro','Actualización suministro'
