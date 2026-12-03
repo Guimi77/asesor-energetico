@@ -28,11 +28,11 @@ function reportData(input){
       kwh:nsum('consumption_kwh'),total:nsum('total_eur'),reactive,excess,
       alerts:[]};
     if(excess!==null&&excess>0)data.alerts.push({kind:'excess',title:'Excesos de potencia',amount:excess,
-      why:'Se han registrado cargos por excesos de potencia. Debe revisarse la demanda medida frente a la potencia contratada por periodo.',
-      action:'Solicitar curva cuarto-horaria, localizar puntas y simular potencias P1-P6 junto con el coste fijo antes de modificar el contrato.'});
+      why:'La factura incluye recargos por momentos en los que se usa mucha electricidad a la vez.',
+      action:'Revisaremos a qué horas se producen los recargos y calcularemos si conviene ajustar la potencia contratada o repartir mejor el uso de los equipos.'});
     if(reactive!==null&&reactive>0)data.alerts.push({kind:'reactive',title:'Energía reactiva',amount:reactive,
-      why:'Existen cargos por energía reactiva. La factura por sí sola no determina qué equipos los originan.',
-      action:'Comprobar el factor de potencia y la medición por periodos. Revisar la compensación existente y dimensionar correcciones solo tras medir.'});
+      why:'Hay un recargo adicional que podría estar relacionado con el funcionamiento de los equipos eléctricos.',
+      action:'Un técnico comprobará qué origina el recargo y si existe algún equipo para corregirlo. Solo después se valorará una solución.'});
     supplies.push(data);
   }
   if(!supplies.length)throw Error('No hay suministros con datos validados para generar el informe.');
@@ -234,11 +234,11 @@ function renderSummary(doc,data,logo){
     rect(doc,13,y,184,26,BRAND.cream,BRAND.line,2.5);
     rgb(doc,BRAND.orange,'fill');doc.rect(13,y,1.2,26,'F');
     txt(doc,'PRIORIDAD ALTA · '+(a.kind==='excess'?'EXCESOS':'REACTIVA'),17,y+6,7.5,BRAND.orange,true);
-    txt(doc,a.kind==='excess'?'Picos de potencia por encima de la contratada':'Cargos recurrentes por energía reactiva',17,y+13,9.5,BRAND.dark,true);
+    txt(doc,a.kind==='excess'?'Recargos por usar demasiada potencia a la vez':'Recargos adicionales relacionados con los equipos',17,y+13,9.5,BRAND.dark,true);
     const count=chargeCount(data.rows,a.kind==='excess'?'excess_cost_eur':'reactive_cost_eur');
     const summary=a.kind==='excess'
-      ?count+' de '+data.rows.length+' facturas contienen cargos. Revisar máximos medidos y potencia P1-P6.'
-      :count+' de '+data.rows.length+' facturas presentan el concepto; comprobar medición y compensación.';
+      ?count+' de '+data.rows.length+' facturas incluyen este coste. Revisaremos en qué momentos se produce.'
+      :count+' de '+data.rows.length+' facturas incluyen este coste. Hace falta medir para saber por qué.';
     wrapped(doc,summary,17,y+19,174,7.8,BRAND.dark);
     y+=30;
   }
@@ -273,28 +273,28 @@ function renderExcess(doc,data,logo){
   const key='excess_cost_eur',count=chargeCount(data.rows,key),peak=maxInvoice(data.rows,key);
   const measured=maxValue(data.rows,'power'),contract=maxValue(data.rows,'contract');
   pageShell(doc,data,logo,'Alerta 01 · Prioridad alta');
-  heading(doc,'Excesos de potencia','Pagos por superar la potencia contratada. Datos de '+data.rows.length+' facturas validadas.');
+  heading(doc,'Excesos de potencia','Recargos por usar demasiada potencia en ciertos momentos. '+data.rows.length+' facturas revisadas.');
   infoBand(doc,compactMoney(data.excess),count+' de '+data.rows.length+' facturas con cargos');
   chart(doc,{x:13,y:89,w:184,h:69,rows:data.rows,kind:'excess',title:'Excesos de potencia facturados (€ por periodo)',color:BRAND.orange,unit:'€',labelValues:true});
   chart(doc,{x:13,y:163,w:184,h:56,rows:data.rows,kind:'power',other:'contract',title:'Punta máxima registrada y potencia contratada (kW)',color:BRAND.teal,otherColor:BRAND.orange,unit:'kW'});
-  const evidence='Hay '+count+' facturas con cargos. '+(measured===null?'Los maxímetros no están suficientemente acreditados en el histórico.':'Máximo fiable registrado: '+fmtShort(measured,2)+' kW.')+(contract===null?' Falta potencia contratada fiable para comparar.':' Potencia contratada máxima informada: '+fmtShort(contract,2)+' kW.');
-  twoColumns(doc,'¿Por qué ocurre?',evidence+' El cargo puede depender de los excesos medidos por cada periodo tarifario; la factura no identifica el equipo responsable.','¿Qué proponemos?','Obtener la curva cuarto-horaria, localizar arranques y simultaneidades, estudiar P1-P6 y simular el coste total antes de solicitar cualquier cambio contractual.',228);
+  const evidence='El recargo aparece en '+count+' de '+data.rows.length+' facturas. '+(measured===null?'Faltan datos fiables sobre los momentos de mayor uso.':'El mayor uso registrado fue de '+fmtShort(measured,2)+' kW.')+(contract===null?' Falta comprobar la potencia del contrato.':' La potencia máxima indicada en el contrato es de '+fmtShort(contract,2)+' kW.');
+  twoColumns(doc,'¿Qué hemos visto?',evidence+' Para saber cuándo ocurre hay que revisar cada horario; la factura no identifica qué equipo lo provoca.','¿Qué vamos a hacer?','Revisar los horarios con recargos y calcular qué costaría ajustar el contrato o repartir mejor el uso de los equipos. No se cambiará nada sin comprobarlo.',228);
   txt(doc,'Dato relevante: '+(peak?'Mayor cargo: '+compactMoney(peak[key])+' ('+dateLabel(peak.billing_end)+'). ':'')+'Importe facturado, no ahorro previsto.',14,267,7.3,BRAND.muted,false,{maxWidth:181});
   footer(doc,data,'Excesos');
 }
 function renderReactive(doc,data,logo){
   const key='reactive_cost_eur',count=chargeCount(data.rows,key),peak=maxInvoice(data.rows,key);
   pageShell(doc,data,logo,'Alerta '+(data.alerts.some(a=>a.kind==='excess')?'02':'01')+' · Prioridad alta');
-  heading(doc,'Energía reactiva','Cargos registrados por este concepto, separados del resto de la factura.');
+  heading(doc,'Energía reactiva','Un recargo adicional de la factura que conviene investigar antes de comprar o cambiar equipos.');
   infoBand(doc,compactMoney(data.reactive),count+' de '+data.rows.length+' facturas con importe positivo');
   chart(doc,{x:13,y:90,w:184,h:78,rows:data.rows,kind:'reactive',title:'Energía reactiva facturada (€ por periodo)',color:BRAND.teal,unit:'€',labelValues:true});
   const evidence='Se registran cargos en '+count+' de '+data.rows.length+' facturas. '+(peak?'El mayor importe es '+compactMoney(peak[key])+' en el periodo terminado el '+dateLabel(peak.billing_end)+'. ':'')+'La factura no permite identificar por sí sola el origen exacto.';
-  twoColumns(doc,'¿Qué significa el cargo?',evidence+' La reactiva puede estar asociada a motores, climatización u otras cargas inductivas.','Comprobaciones y solución','Comprobar el factor de potencia y el detalle por periodos. Si existe batería de condensadores, inspeccionar escalones, protecciones y regulador. Corregir solo tras obtener medidas reales.',176);
+  twoColumns(doc,'¿Qué hemos visto?',evidence+' Puede estar relacionado con el funcionamiento de los equipos eléctricos, pero no sabemos cuál lo provoca.','¿Qué vamos a hacer?','Pedir a un técnico que mida la instalación y revise si ya hay algún aparato que evite este recargo. Después valoraremos si conviene ajustar o reparar algo.',176);
   txt(doc,'Evaluación económica',14,229,8.5,BRAND.teal,true);
-  wrapped(doc,'Comparar posibles reducciones de cargos con inversión, mantenimiento y vida útil. Sin medidas no puede estimarse un retorno fiable.',14,236,181,8.1);
+  wrapped(doc,'Antes de gastar dinero, compararemos el coste de la solución con los recargos actuales. Sin medir no podemos prometer ningún ahorro.',14,236,181,8.1);
   rect(doc,13,250,184,19,BRAND.light,BRAND.line,2.5);
   txt(doc,'CRITERIO DE ACTUACIÓN',17,256,7.8,BRAND.teal,true);
-  wrapped(doc,'Inspección y medición · Diagnóstico de compensación · Dimensionado si procede · Seguimiento de facturas.',17,262,175,7.6);
+  wrapped(doc,'Primero comprobar el origen · Después valorar opciones · Finalmente revisar las próximas facturas.',17,262,175,7.6);
   footer(doc,data,'Reactiva');
 }
 // One technical sheet per detected alert: retain the original graph and alert layout.
@@ -303,13 +303,13 @@ function renderTechnicalRequirements(doc,data,logo,kind){
   if(!rules)throw Error('Falta el núcleo de actuaciones técnicas; no se puede generar un informe incompleto.');
   const guidance=kind==='excess'?rules.supplyExcessGuidance(data):rules.supplyReactiveGuidance(data);
   pageShell(doc,data,logo,kind==='excess'?'Requisitos · Potencia':'Requisitos · Reactiva');
-  heading(doc,'Actuaciones técnicas a valorar',kind==='excess'
-    ?'Información previa a cualquier aumento de potencia'
-    :'Información previa a cualquier corrección de energía reactiva');
+  heading(doc,'Qué podemos hacer para reducir estos recargos',kind==='excess'
+    ?'Pasos para comprobar si conviene cambiar la potencia contratada'
+    :'Pasos para averiguar el origen del recargo por energía reactiva');
   rect(doc,13,72,184,30,BRAND.light,BRAND.line);
   txt(doc,guidance.title,18,80,10,BRAND.teal,true);
   wrapped(doc,guidance.explanation,18,87,173,8.5,BRAND.dark);
-  txt(doc,'COMPROBACIONES Y POSIBLES TRABAJOS DE CAMPO',14,113,9,BRAND.teal,true);
+  txt(doc,'QUÉ VAMOS A COMPROBAR Y EN QUÉ ORDEN',14,113,9,BRAND.teal,true);
   let y=123;
   guidance.requirements.forEach((item,index)=>{
     txt(doc,String(index+1).padStart(2,'0'),16,y,8.5,BRAND.orange,true);
@@ -317,12 +317,12 @@ function renderTechnicalRequirements(doc,data,logo,kind){
     y=Math.max(y+19,bottom+9);
   });
   y=Math.max(y+1,210);
-  txt(doc,'COSTES Y CONDICIONES',14,y,9,BRAND.teal,true);
+  txt(doc,'ANTES DE GASTAR DINERO',14,y,9,BRAND.teal,true);
   y=wrapped(doc,guidance.costs,14,y+8,181,8.5,BRAND.dark)+10;
   rect(doc,13,y,184,25,BRAND.cream,BRAND.line);
-  txt(doc,'PENDIENTE DE COMPROBACIÓN',17,y+7,8,BRAND.orange,true);
+  txt(doc,'QUÉ FALTA POR CONFIRMAR',17,y+7,8,BRAND.orange,true);
   wrapped(doc,guidance.status,17,y+14,175,8,BRAND.dark);
-  txt(doc,'La factura no acredita las condiciones físicas del suministro. Informe orientativo, sujeto a verificación.',14,276,7.2,BRAND.muted);
+  txt(doc,'Las facturas indican qué se ha cobrado, pero no permiten saber qué obras o reparaciones hacen falta.',14,276,7.2,BRAND.muted);
   footer(doc,data,kind==='excess'?'Requisitos potencia':'Requisitos reactiva');
 }
 function renderSupply(jsPDF,data,logo){

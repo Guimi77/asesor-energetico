@@ -120,8 +120,9 @@ console.log('PDF report model tests: OK');
   for(const name of ['Diagnóstico de facturación','Evolución del suministro','Excesos de potencia','Energía reactiva','PRÓXIMOS PASOS PROPUESTOS'])
     assert.ok(texts.some(x=>x.value.includes(name)),'Reference must include '+name);
   assert.ok(texts.some(x=>x.value.includes('Potencia contratada')),'Power chart legend is present');
-  assert.ok(texts.some(x=>x.value.includes('Excesos detectados: revisión de potencia')),'Requirements use measured supply context');
+  assert.ok(texts.some(x=>x.value.includes('Recargos por usar demasiada potencia a la vez')),'Client copy explains the detected problem');
   assert.ok(!texts.some(x=>x.value.includes('pasar de monofásico a trifásico')),'No unproven phase conversion is proposed');
-  assert.ok(texts.some(x=>x.value.includes('tipo')),'Reactive requirements request classification before intervention');
+  assert.ok(texts.some(x=>x.value.includes('Hay otro recargo en la factura')),'Reactive sheet starts with an accessible explanation');
+  assert.ok(texts.some(x=>x.value.includes('QUÉ VAMOS A COMPROBAR')),'Technical sheet uses understandable headings');
   console.log('Reference layout contract tests: OK');
 })();

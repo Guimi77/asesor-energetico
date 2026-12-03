@@ -59,46 +59,43 @@ function reactiveGuidance() {
 function supplyExcessGuidance(data = {}) {
   const rows=Array.isArray(data.rows)?data.rows:[];
   const charged=rows.filter(r=>(numeric(r.excess_cost_eur)??0)>0);
-  const tariffs=[...new Set(rows.map(r=>String(r.tariff||'').trim()).filter(Boolean))];
   const powers=rows.flatMap(r=>Array.isArray(r.invoice_power_periods)?r.invoice_power_periods:[])
     .map(p=>numeric(p.contracted_kw)).filter(p=>p!==null&&p>0);
   const measured=rows.flatMap(r=>Array.isArray(r.invoice_maximeters)?r.invoice_maximeters:[])
     .filter(p=>p.reliable===true).map(p=>numeric(p.maximeter_kw)).filter(p=>p!==null&&p>=0);
-  const requirements=[];
-  if(charged.length)
-    requirements.push('Se han facturado excesos en '+charged.length+' de '+rows.length+' facturas: identificar periodos tarifarios y fechas de los cargos antes de valorar cambios.');
-  if(powers.length&&measured.length)
-    requirements.push('Contrastar máximos medidos (hasta '+Math.max(...measured).toLocaleString('es-ES')+' kW) con potencias contratadas P1-P6 (máximo informado '+Math.max(...powers).toLocaleString('es-ES')+' kW). Los máximos globales no sustituyen la comparación por periodo.');
-  else requirements.push('Solicitar curva cuarto-horaria y detalle fiable de máximos y potencias P1-P6: el histórico no permite una comparación técnica completa.');
-  requirements.push('Simular primero ajustes de potencia por periodo frente a su nuevo término fijo y los excesos observados. No se propone todavía un aumento.');
-  // A 3.0TD/6.xTD tariff is not evidence that a conversion of phases is needed.
-  // CIE, phases, meter and electrical works require independent verified data.
-  if(tariffs.length)
-    requirements.push('Peaje observado: '+tariffs.join(', ')+'. Solo si la simulación justifica un cambio, contrastar CIE, tensión, fases reales y capacidad autorizada antes de tramitarlo.');
-  else requirements.push('Confirmar el peaje y las condiciones técnicas reales antes de iniciar cualquier solicitud de cambio.');
+  const fmt=v=>v.toLocaleString('es-ES',{maximumFractionDigits:2});
+  const requirements=[
+    'En '+charged.length+' de '+rows.length+' facturas se ha pagado un recargo por usar mucha potencia en determinados momentos. Revisaremos cuándo sucede.',
+    powers.length&&measured.length
+      ? 'El contador registró hasta '+fmt(Math.max(...measured))+' kW y el contrato indica hasta '+fmt(Math.max(...powers))+' kW. Compararemos cada horario por separado: estas dos cifras generales no bastan para decidir.'
+      : 'Pediremos el registro de los momentos de mayor uso y la potencia contratada en cada horario, porque faltan datos para hacer una comparación fiable.',
+    'Calcularemos qué cuesta más: mantener esos recargos, contratar algo más de potencia en ciertos horarios o intentar evitar que varios equipos funcionen a la vez.',
+    'Si alguna opción interesa, comprobaremos con la compañía eléctrica si puede hacerse tal como está la instalación. No se propone ninguna obra por adelantado.'
+  ];
   return {
-    title:'Excesos detectados: revisión de potencia',
-    explanation:'Los cargos acreditan un coste, no la necesidad de ampliar potencia ni de intervenir la instalación.',
-    requirements, costs:'No hay una actuación de obra acreditada. Si el estudio concluye que es necesaria, presupuestar por separado derechos, documentación y trabajos realmente identificados.',
-    status:'Pendiente: curva de carga, simulación económica y verificación técnica. No se presupone conversión de fases ni cambio de contador.'
+    title:'Recargos por usar demasiada potencia a la vez',
+    explanation:'Algunas facturas incluyen un coste extra. Primero queremos saber cuándo ocurre y cuál es la forma más económica de evitarlo.',
+    requirements,
+    costs:'Compararemos el dinero pagado por recargos con el coste de cada opción. Si hiciera falta algún trabajo, se explicará y presupuestará por separado.',
+    status:'Falta revisar el consumo por horarios y comparar opciones. Todavía no se ha decidido cambiar el contrato ni hacer obras.'
   };
 }
 function supplyReactiveGuidance(data = {}) {
   const rows=Array.isArray(data.rows)?data.rows:[];
   const charged=rows.filter(r=>(numeric(r.reactive_cost_eur)??0)>0);
   const costs=charged.reduce((sum,r)=>sum+Number(r.reactive_cost_eur),0);
-  const requirements=[
-    'Se registran cargos por reactiva en '+charged.length+' de '+rows.length+' facturas (total '+costs.toLocaleString('es-ES',{minimumFractionDigits:2,maximumFractionDigits:2})+' €). Identificar los periodos en que se producen.',
-    'Solicitar desglose medido y factor de potencia para determinar si el origen es inductivo o capacitivo. Los importes por sí solos no identifican el tipo.',
-    'Comprobar en el suministro si existe compensación instalada y medir su funcionamiento antes de decidir entre ajuste, reparación o dimensionado de equipos.',
-    'Solo con diagnóstico acreditado definir una actuación concreta y comparar el coste con los cargos registrados.'
-  ];
+  const amount=costs.toLocaleString('es-ES',{minimumFractionDigits:2,maximumFractionDigits:2});
   return {
-    title:'Reactiva facturada: diagnóstico de compensación',
-    explanation:'Hay cargos observados, pero no constan mediciones suficientes para afirmar qué equipos deben instalarse o sustituirse.',
-    requirements,
-    costs:'Presupuestar únicamente la medición o intervención que resulte justificada, incluyendo mantenimiento y seguimiento posterior. No calcular retorno sin datos técnicos.',
-    status:'Pendiente: clasificar el tipo de reactiva y verificar la instalación real. No se recomienda instalar condensadores sin medir.'
+    title:'Hay otro recargo en la factura que debemos revisar',
+    explanation:'Este cobro adicional puede estar relacionado con el funcionamiento de algunos equipos eléctricos. Las facturas no permiten saber qué lo causa.',
+    requirements:[
+      'El recargo aparece en '+charged.length+' de '+rows.length+' facturas: en total, '+amount+' € durante el periodo revisado.',
+      'Un técnico tendrá que medir la instalación y averiguar de dónde viene el problema. No se puede identificar el equipo responsable solo con las facturas.',
+      'También comprobará si ya hay algún aparato que corrija este tipo de recargo y si funciona correctamente.',
+      'Con el resultado podremos decidir si conviene ajustar, reparar o instalar algo. Antes compararemos cuánto cuesta con lo que se podría evitar pagar.'
+    ],
+    costs:'No recomendamos comprar ni instalar aparatos sin saber la causa. Cualquier propuesta deberá indicar el trabajo necesario y su precio.',
+    status:'Pendiente de mediciones y revisión técnica. Aún no se ha confirmado ninguna reparación ni se puede prometer un ahorro.'
   };
 }
 
