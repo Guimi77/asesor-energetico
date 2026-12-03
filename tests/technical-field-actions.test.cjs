@@ -131,3 +131,30 @@ test('Distinct invoices and periods cannot be crossed to invent a per-period ove
  ];
  assert.equal(actions.supplyPowerPeriodEvidence({rows,supply:{address:'MANISES (VALENCIA)'}}).findings.length,0);
 });
+
+test('A 70-to-95 kW scenario calls for checking existing indirect metering, not automatic medium voltage',()=>{
+ const guidance=actions.supplyExcessGuidance({
+   supply:{address:'Lugar de prueba (VALENCIA)'},
+   rows:[{
+     tariff:'3.0TD',billing_start:'2026-08-01',billing_end:'2026-08-31',
+     excess_cost_eur:82.28,
+     invoice_power_periods:[{period:3,contracted_kw:70}],
+     invoice_maximeters:[{period:3,maximeter_kw:94.67,reliable:true}],
+     invoice_excesses:[{period:3,amount_eur:82.28}]
+   }]
+ });
+ const explanation=guidance.requirements.join(' ');
+ assert.match(explanation,/94,67 kW/);
+ assert.match(explanation,/70 kW/);
+ assert.match(explanation,/contador, los transformadores de medida/);
+ assert.match(explanation,/No significa que haya que pasar a media tensión/);
+ assert.match(explanation,/Si el estudio recomienda/);
+});
+test('A lower measured peak does not invent a meter replacement requirement',()=>{
+ const guidance=actions.supplyExcessGuidance({rows:[{
+   tariff:'3.0TD',billing_start:'2026-08-01',billing_end:'2026-08-31',
+   invoice_power_periods:[{period:3,contracted_kw:70}],
+   invoice_maximeters:[{period:3,maximeter_kw:80,reliable:true}]
+ }]});
+ assert.doesNotMatch(guidance.requirements.join(' '),/transformadores de medida|media tensión/);
+});
