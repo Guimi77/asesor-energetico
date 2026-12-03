@@ -16,6 +16,18 @@
     }
     return counts;
   }
+  function activeDetailsBySupplyId(){
+    if(!internal()||!state.loaded||state.error)return null;
+    const result=new Map();
+    for(const item of state.items){
+      if(item.status!=='active')continue;
+      if(!result.has(item.supply_id))result.set(item.supply_id,[]);
+      result.get(item.supply_id).push({
+        id:item.id,subject:item.subject,responsible:item.responsible_name
+      });
+    }
+    return result;
+  }
   async function reload(){
     if(!internal()||!client()){
       state.items=[];state.loaded=false;state.error=null;notify();return false;
@@ -203,7 +215,7 @@
     resetForm();message('');renderItems();overlay.querySelector('.ibt-work-dialog').focus();
     if(!state.loaded&&!state.loading)void reload();
   }
-  root.IBTSupplyWork=Object.freeze({open,reload,activeCountsBySupplyId});
+  root.IBTSupplyWork=Object.freeze({open,reload,activeCountsBySupplyId,activeDetailsBySupplyId});
   root.addEventListener('ibt-role-changed',()=>{void reload();});
   if(internal())void reload();
 })(window);
