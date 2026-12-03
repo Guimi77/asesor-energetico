@@ -31,6 +31,7 @@ test('action dropdown delegates to existing verified buttons, without implementi
   assert.match(integration,/integrated-supply-purge/);
   assert.ok(integration.includes("document.querySelectorAll('#companyGrid .holder-supply-row[data-cups]').forEach"));
   assert.ok(integration.includes('const buttons = row.querySelectorAll(selector);'));
+  assert.ok(!integration.includes('$document'), 'avoid accidental replacement of the legacy selector alias');
   assert.ok(integration.includes("const options=list.querySelectorAll('button');"));
 
   assert.match(integration,/integrated-supply-archive/);
