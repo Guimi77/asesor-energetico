@@ -142,7 +142,7 @@
 
   function integrateHolderChangeControls() {
     const sources = supplySourceRows();
-    $$('#companyGrid .holder-supply-row[data-cups]').forEach((row) => {
+    $document.querySelectorAll('#companyGrid .holder-supply-row[data-cups]').forEach((row) => {
       const source = sources.get(norm(row.dataset.cups || ''));
       if (!source) return;
 
@@ -421,7 +421,7 @@
         ['.integrated-holder-change','Actualizar titular'],
       ];
       for (const [selector,label] of actions) {
-        const buttons = $(selector,row);
+        const buttons = row.querySelectorAll(selector);
         for (const button of buttons) {
           if (button.closest('.client-actions-menu') === menu) continue;
           if (!list.contains(button)) list.appendChild(button);
@@ -430,7 +430,7 @@
         }
       }
       // Never show a misleading destructive action to staff without permission.
-      const options=$('button',list);
+      const options=list.querySelectorAll('button');
       if (!options.length)menu.hidden=true;
     });
   }
