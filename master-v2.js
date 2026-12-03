@@ -1623,7 +1623,16 @@
     };
 
     const masterInput = $('#masterInput');
+    const importStatus = (message) => {
+      status('', message);
+      const feedback = $('#masterImportSettingsStatus');
+      if (feedback) feedback.innerHTML = message;
+    };
     $('#importMaster').onclick = () => {
+      if (window.ibtCurrentProfile?.role !== 'admin') {
+        importStatus('Solo un administrador puede importar datos del maestro.');
+        return;
+      }
       masterInput.value = '';
       masterInput.click();
     };
@@ -1631,11 +1640,16 @@
     masterInput.onchange = async (event) => {
       const file = event.target.files[0];
       if (!file) return;
+      if (window.ibtCurrentProfile?.role !== 'admin') {
+        importStatus('Importación bloqueada: se requiere una sesión de administrador.');
+        return;
+      }
+      importStatus('Importando datos de ' + esc(file.name) + '…');
       try {
         const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array' });
         const parsed = parseWorkbook(workbook);
         if (!parsed.length) {
-          status('', `No se han encontrado filas con CUPS válidos en ${esc(file.name)}.`);
+          importStatus(`No se han encontrado filas con CUPS válidos en ${esc(file.name)}.`);
           return;
         }
 
@@ -1671,11 +1685,12 @@
         refresh({
           message: `<strong>Maestro importado en Supabase:</strong> ${added} CUPS nuevos · ${enriched} suministros completados · ${unchanged} sin cambios · ${blocked} conflictos bloqueados.`,
         });
+        importStatus('<strong>Importación finalizada:</strong> ' + added + ' CUPS nuevos · ' + enriched + ' completados · ' + unchanged + ' sin cambios · ' + blocked + ' conflictos bloqueados.');
         window.dispatchEvent(new CustomEvent('ibt-central-data-changed', {
           detail: { action: 'master_import', added, enriched, unchanged, blocked },
         }));
       } catch (error) {
-        status('', `No se ha podido leer el maestro: ${esc(error.message)}`);
+        importStatus(`No se ha podido leer el maestro: ${esc(error.message)}`);
       }
     };
 
