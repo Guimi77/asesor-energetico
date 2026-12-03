@@ -15,7 +15,7 @@ if(!document.querySelector('script[data-admin-data-management]')){
 }
 if(!document.querySelector('script[data-client-archive-integrated]')){
   const script=document.createElement('script');
-  script.src='client-archive-integrated.js?v=b9d1fe49183c';
+  script.src='client-archive-integrated.js?v=a33f9e298c69';
   script.dataset.clientArchiveIntegrated='1';
   document.head.appendChild(script);
 }
