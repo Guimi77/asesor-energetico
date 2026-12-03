@@ -73,7 +73,7 @@ test('The client-facing explanations use ordinary language and keep the evidence
   for(const guidance of [power,reactive]){
     assert.equal(guidance.requirements.length,4);
     assert.doesNotMatch([guidance.title,guidance.explanation,...guidance.requirements,guidance.costs,guidance.status].join(' '),
-      /\\bCIE\\b|\\bP1-P6\\b|\\bpeaje\\b|\\bcapacitiva\\b|\\binductiva\\b|\\bcompensación\\b|\\bcuarto-horaria\\b/i);
+      /\bCIE\b|\bP1-P6\b|\bpeaje\b|\bcapacitiva\b|\binductiva\b|\bcompensación\b|\bcuarto-horaria\b/i);
   }
   assert.match(power.requirements.join(' '),/51 kW/);
   assert.match(power.requirements.join(' '),/17 kW/);
