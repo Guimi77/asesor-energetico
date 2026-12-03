@@ -4,6 +4,10 @@ on:
   push:
     paths:
       - 'master-v2.js'
+      - 'supply-work-ui.js'
+      - 'supply-work-ui.css'
+      - 'supabase/migrations/*supply_work_items.sql'
+      - 'tests/supply-work-ui.test.cjs'
       - 'supabase-xtra-pilot.js'
       - 'auth-bootstrap.js'
       - 'index.html'
@@ -25,6 +29,10 @@ on:
   pull_request:
     paths:
       - 'master-v2.js'
+      - 'supply-work-ui.js'
+      - 'supply-work-ui.css'
+      - 'supabase/migrations/*supply_work_items.sql'
+      - 'tests/supply-work-ui.test.cjs'
       - 'supabase-xtra-pilot.js'
       - 'auth-bootstrap.js'
       - 'index.html'
@@ -55,7 +63,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test tests/central-master-write.test.cjs tests/client-contact-details.test.cjs tests/supply-power-profile.test.cjs tests/master-supply-edit.test.cjs
+      - run: node --test tests/central-master-write.test.cjs tests/client-contact-details.test.cjs tests/supply-power-profile.test.cjs tests/master-supply-edit.test.cjs tests/supply-work-ui.test.cjs
   postgres:
     runs-on: ubuntu-24.04
     timeout-minutes: 7
