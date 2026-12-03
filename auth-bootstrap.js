@@ -98,7 +98,7 @@ window.addEventListener('DOMContentLoaded',()=>{
 
   if(!document.querySelector('script[data-xtra-pilot]')){
     const script=document.createElement('script');
-    script.src='supabase-xtra-pilot.js?v=2318d89304b5';
+    script.src='supabase-xtra-pilot.js?v=4681d321064e';
     script.dataset.xtraPilot='1';
     document.body.appendChild(script);
   }
