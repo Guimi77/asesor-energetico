@@ -243,10 +243,15 @@ test('Clientes keeps its title actions and search sticky while the list scrolls'
   assert.match(view,/class="client-toolbar-sticky"/);
   assert.match(view,/class="master-actions card"/);
   assert.match(view,/id="newClient"/);
-  assert.match(view,/id="importMaster"/);
+  assert.doesNotMatch(view,/id="importMaster"/);
   assert.match(view,/id="clientSearch"/);
+  const settings=html.slice(html.indexOf('<div id="settingsView"'),html.indexOf('<div id="usersView"'));
+  assert.match(settings,/id="masterImportSettings"/);
+  assert.match(settings,/id="importMaster"/);
+  assert.match(settings,/id="masterInput"/);
+  assert.match(settings,/id="masterImportSettingsStatus"/);
   assert.ok(view.indexOf('class="client-toolbar-sticky"')<view.indexOf('class="master-actions card"'));
-  assert.ok(view.indexOf('id="clientSearch"')>view.indexOf('id="importMaster"'));
+  assert.ok(view.indexOf('id="clientSearch"')>view.indexOf('id="newClient"'));
   assert.match(css,/#clientesView \.client-toolbar-sticky\{[\s\S]*?position:sticky;[\s\S]*?top:0;[\s\S]*?z-index:6/);
   assert.match(css,/@media\(max-width:650px\)\{[\s\S]*?#clientesView \.client-toolbar-sticky\{[\s\S]*?position:static/);
   assert.match(css,/#clientesView \.client-toolbar-sticky>\.card:last-child\{[\s\S]*?position:sticky/);
