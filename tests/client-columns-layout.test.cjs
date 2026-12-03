@@ -29,6 +29,10 @@ test('action dropdown delegates to existing verified buttons, without implementi
   for(const name of ['Editar titular','Editar suministro','Nueva gestión','Archivar suministro','Eliminar suministro'])
     assert.ok(integration.includes(name),name);
   assert.match(integration,/integrated-supply-purge/);
+  assert.ok(integration.includes("document.querySelectorAll('#companyGrid .holder-supply-row[data-cups]').forEach"));
+  assert.ok(integration.includes('const buttons = row.querySelectorAll(selector);'));
+  assert.ok(integration.includes("const options=list.querySelectorAll('button');"));
+
   assert.match(integration,/integrated-supply-archive/);
   assert.match(integration,/holderEdit\.click\(\)/);
   assert.ok(integration.includes('edit.parentElement.insertBefore(actions, edit);'),'nested action buttons must not throw NotFoundError');
