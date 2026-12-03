@@ -58,7 +58,7 @@
       .from('supplies')
       .select('id,holder_id,cups,supply_name,address,city,province,postal_code,current_tariff,current_contract_number,current_retailer,manual_retailer,current_distributor,contracted_power_kw,max_contractable_power_kw,power_profile_source,status')
       .in('holder_id', holderIds)
-      .eq('status', 'active')
+      .in('status', ['active', 'inactive'])
       .order('cups');
     if (error) throw error;
     return data || [];
