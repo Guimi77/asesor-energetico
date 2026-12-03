@@ -441,6 +441,7 @@
     // Only tracked alerts in open/reviewing status are reflected in Clients.
     const activeAlerts = internal ? window.IBTAlertsUI?.activeCountsByCups?.() : null;
     const activeWork = internal ? window.IBTSupplyWork?.activeCountsBySupplyId?.() : null;
+    const workDetails = internal ? window.IBTSupplyWork?.activeDetailsBySupplyId?.() : null;
     const groups = new Map();
 
     for (const supply of supplies) {
@@ -510,7 +511,11 @@
             const retailer = supply.retailer || 'Comercializadora pendiente';
             const manualTag = supply.manualRetailer ? '<span class="supply-retailer-manual-tag">MANUAL</span>' : '';
             const tasks = activeWork ? (activeWork.get(supply.supplyId) || 0) : 0;
-            const workMark = internal && tasks ? `<span class="supply-work-label">${tasks} en proceso</span>` : '';
+            const workItems = workDetails?.get(supply.supplyId) || [];
+            const firstWork = workItems[0];
+            const workMark = internal && tasks
+              ? `<span class="supply-work-label">${tasks} en proceso</span><span class="supply-work-owner" title="${esc(firstWork?.subject || 'Gestión abierta')}">${esc(firstWork?.subject || 'Gestión')} · ${esc(firstWork?.responsible || 'Responsable pendiente')}${tasks > 1 ? ` y ${tasks-1} más` : ''}</span>`
+              : '';
             const workButton = internal && supply.supplyId ? `<button type="button" class="secondary manage-supply-work" data-work-supply-id="${esc(supply.supplyId)}" data-work-cups="${esc(supply.cups)}">Gestiones</button>` : '';
             return `<div class="holder-supply-row ${supply.clientId && supply.supplyId ? 'holder-supply-history-link' : ''}" data-cups="${esc(supply.cups)}" ${supply.clientId && supply.supplyId ? `data-history-client-id="${esc(supply.clientId)}" data-history-supply-id="${esc(supply.supplyId)}" role="link" tabindex="0" aria-label="Ver histórico de ${esc(title)}"` : ''}><div><b>${esc(title)}</b><small>${esc(supply.cups)} · ${esc(city)} · ${esc(tariff)} · ${esc(contract)}</small><div class="supply-current-retailer"><span class="supply-current-retailer-label">Comercializadora:</span><strong class="supply-retailer-name ${retailerColorClass(retailer)}">${esc(retailer)}</strong>${manualTag}${workMark}</div></div>${workButton}<button class="secondary edit-supply-tree" data-cups="${esc(supply.cups)}">Editar</button></div>`;
           }).join('');
