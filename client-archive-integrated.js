@@ -142,7 +142,7 @@
 
   function integrateHolderChangeControls() {
     const sources = supplySourceRows();
-    $document.querySelectorAll('#companyGrid .holder-supply-row[data-cups]').forEach((row) => {
+    document.querySelectorAll('#companyGrid .holder-supply-row[data-cups]').forEach((row) => {
       const source = sources.get(norm(row.dataset.cups || ''));
       if (!source) return;
 
