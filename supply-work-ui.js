@@ -205,7 +205,7 @@
     }catch(error){message(error.message||'No se pudo cambiar el estado.',true);}
     finally{state.busy=false;}
   }
-  function open(supplyId,title){
+  function open(supplyId,title,workId){
     if(!internal()||!client()||!supplyId)return;
     ensureModal();
     state.selectedId=String(supplyId);
@@ -213,7 +213,13 @@
     overlay.hidden=false;
     field('ibtWorkSupply').textContent=state.selectedTitle;
     resetForm();message('');renderItems();overlay.querySelector('.ibt-work-dialog').focus();
-    if(!state.loaded&&!state.loading)void reload();
+    if(workId && state.loaded && rowById(workId)?.supply_id===state.selectedId)editItem(workId);
+    if(!state.loaded&&!state.loading){
+      const requestedSupply=state.selectedId;
+      void reload().then(ok=>{
+        if(ok && workId && state.selectedId===requestedSupply && rowById(workId)?.supply_id===requestedSupply) editItem(workId);
+      });
+    }
   }
   root.IBTSupplyWork=Object.freeze({open,reload,activeCountsBySupplyId,activeDetailsBySupplyId});
   root.addEventListener('ibt-role-changed',()=>{void reload();});

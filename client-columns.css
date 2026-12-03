@@ -285,3 +285,195 @@ body #clientesView .client-toolbar-sticky > .card{
   position:static!important;
   top:auto!important;
 }
+
+/* Unified four-track proportions for column labels, holder details and supplies.
+   Natural names stay left; contact and active work are centered in their cells. */
+body #clientesView .client-fixed-controls .client-column-headings,
+body #companyGrid .holder-folder > summary,
+body #companyGrid .holder-supply-row{
+  grid-template-columns:minmax(0,42fr) minmax(0,23fr) minmax(0,26fr) minmax(112px,9fr)!important;
+  column-gap:0!important;
+  box-sizing:border-box!important;
+  padding-left:12px!important;
+  padding-right:12px!important;
+}
+body #clientesView .client-fixed-controls .client-column-headings{
+  padding-top:9px!important;
+  padding-bottom:9px!important;
+}
+body #clientesView .client-fixed-controls .client-column-headings > span{
+  align-self:center;
+  text-align:center!important;
+  padding:0 10px;
+}
+body #clientesView .client-fixed-controls .client-column-headings > span:first-child{
+  text-align:left!important;
+  padding-left:14px;
+}
+body #clientesView .client-fixed-controls .client-column-headings > span:not(:first-child),
+body #companyGrid .holder-folder > summary > .holder-data-column,
+body #companyGrid .holder-folder > summary > .holder-work-column,
+body #companyGrid .holder-supply-row > .supply-data-column,
+body #companyGrid .holder-supply-row > .supply-work-column,
+body #companyGrid .holder-supply-row > .supply-action-column{
+  border-left:1px solid #cadeda;
+}
+body #companyGrid .holder-folder > summary > .holder-title-wrap{
+  padding:3px 8px 3px 15px;
+}
+body #companyGrid .holder-folder > summary > .holder-folder-icon{
+  left:10px;
+}
+body #companyGrid .holder-folder > summary > .holder-data-column,
+body #companyGrid .holder-folder > summary > .holder-work-column,
+body #companyGrid .holder-supply-row > .supply-data-column,
+body #companyGrid .holder-supply-row > .supply-work-column,
+body #companyGrid .holder-supply-row > .supply-action-column{
+  align-self:stretch;
+  min-height:40px;
+  padding:7px 10px;
+  box-sizing:border-box;
+}
+body #companyGrid .holder-folder > summary > .holder-data-column,
+body #companyGrid .holder-folder > summary > .holder-work-column{
+  display:flex;
+  align-items:center;
+  justify-content:center;
+}
+body #companyGrid .holder-folder > summary .holder-contact-line{
+  width:max-content;
+  max-width:100%;
+  text-align:left;
+}
+body #companyGrid .holder-folder > summary .holder-contact-value{
+  overflow-wrap:anywhere;
+  word-break:break-word;
+}
+body #companyGrid .holder-supply-row > div:first-child{
+  padding:6px 10px 6px 2px;
+}
+body #companyGrid .holder-supply-row > .supply-work-column{
+  justify-content:center;
+  align-items:center!important;
+  text-align:center;
+}
+body #companyGrid .holder-supply-row > .supply-action-column{
+  justify-content:center!important;
+  align-items:center;
+}
+body #companyGrid .supply-process-link,
+body #companyGrid .holder-profile-link,
+body #companyGrid .holder-data-link,
+body #companyGrid .supply-name-link,
+body #companyGrid .client-group-profile-link{
+  appearance:none;
+  background:transparent!important;
+  border:0!important;
+  box-shadow:none!important;
+  padding:0!important;
+  margin:0;
+  color:inherit;
+  font:inherit;
+  font-weight:inherit;
+  text-align:inherit;
+  cursor:pointer;
+  line-height:inherit;
+}
+body #companyGrid .holder-profile-link,
+body #companyGrid .supply-name-link,
+body #companyGrid .client-group-profile-link{
+  color:#075d58;
+  font-weight:800;
+}
+body #companyGrid .holder-data-link{
+  display:block;
+  max-width:100%;
+  text-align:left;
+  color:inherit;
+}
+body #companyGrid .supply-process-link{
+  display:block;
+  max-width:100%;
+  text-align:center;
+  overflow-wrap:anywhere;
+  color:#45645b;
+  font-weight:650;
+}
+body #companyGrid .holder-profile-link:hover,
+body #companyGrid .holder-data-link:hover,
+body #companyGrid .supply-name-link:hover,
+body #companyGrid .supply-process-link:hover,
+body #companyGrid .client-group-profile-link:hover{
+  text-decoration:underline;
+  text-underline-offset:3px;
+}
+body #companyGrid .holder-profile-link:focus-visible,
+body #companyGrid .holder-data-link:focus-visible,
+body #companyGrid .supply-name-link:focus-visible,
+body #companyGrid .supply-process-link:focus-visible,
+body #companyGrid .client-group-profile-link:focus-visible{
+  outline:2px solid #008b81!important;
+  outline-offset:3px;
+  border-radius:3px;
+}
+.ibt-client-record-chooser{
+  position:fixed;inset:0;z-index:15000;background:rgba(15,35,38,.50);
+  display:flex;align-items:center;justify-content:center;padding:15px;
+}
+.ibt-client-record-dialog{
+  box-sizing:border-box;width:min(560px,100%);max-height:calc(100vh - 30px);
+  overflow:auto;display:flex;flex-direction:column;gap:8px;
+  background:#fff;border-radius:12px;padding:22px;color:#253d3b;
+  box-shadow:0 12px 40px rgba(0,0,0,.2);
+}
+.ibt-client-record-dialog h2{font-size:18px;margin:0 0 10px;}
+.ibt-client-record-dialog .ibt-client-record-option{
+  text-align:left!important;padding:10px!important;
+  white-space:normal;overflow-wrap:anywhere;
+}
+@media(max-width:1050px) and (min-width:761px){
+  body #clientesView .client-fixed-controls .client-column-headings,
+  body #companyGrid .holder-folder > summary,
+  body #companyGrid .holder-supply-row{
+    grid-template-columns:minmax(0,39fr) minmax(0,24fr) minmax(0,25fr) minmax(102px,12fr)!important;
+  }
+}
+@media(max-width:760px){
+  body #companyGrid .holder-folder > summary,
+  body #companyGrid .holder-supply-row{
+    grid-template-columns:minmax(0,1fr) auto!important;
+    padding-left:12px!important;
+    padding-right:12px!important;
+  }
+  body #companyGrid .holder-folder > summary > .holder-data-column,
+  body #companyGrid .holder-supply-row > .supply-work-column,
+  body #companyGrid .holder-supply-row > .supply-action-column{
+    border-left:0!important;
+  }
+  body #companyGrid .holder-folder > summary > .holder-data-column{
+    justify-content:flex-start;
+    padding-left:15px;
+  }
+  body #companyGrid .holder-supply-row > .supply-work-column{
+    justify-content:flex-start;
+    align-items:flex-start!important;
+    text-align:left;
+  }
+}
+
+/* Remove legacy supply indentation; otherwise its 12px padding shifts every
+   divider away from the sticky header and holder contact cell. */
+body #companyGrid .holder-supplies{
+  padding-left:0!important;
+  padding-right:0!important;
+}
+body #companyGrid .holder-supply-row{
+  width:100%;
+  margin-left:0!important;
+  margin-right:0!important;
+}
+
+/* The row itself is no longer a history link; only its supply title is. */
+body #companyGrid .holder-supply-history-link{cursor:default!important}
+body #companyGrid .holder-supply-history-link:focus{outline:none!important}
+body #companyGrid .supply-name-link{cursor:pointer!important}
