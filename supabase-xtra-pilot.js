@@ -502,7 +502,7 @@
   const api = {
     reload: () => { lastSyncKey = ''; return syncCentralMaster(); },
     mode: 'central-master-global-reconciliation-with-audit',
-    scope: 'all-active-clients-and-nonarchived-supplies',
+    scope: 'all-active-clients',
   };
 
   window.CentralSupabaseMaster = api;
