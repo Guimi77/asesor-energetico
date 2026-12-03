@@ -174,3 +174,17 @@ body .company-card .supply-current-retailer strong{
     box-shadow:0 5px 12px rgba(23,33,38,.08);
   }
 }
+
+/* Retailer name only: restrained, readable colors on pale client cards. */
+body #clientesView .company-card .supply-current-retailer .supply-retailer-name.retailer-bt {
+  color:#087b78!important;
+}
+body #clientesView .company-card .supply-current-retailer .supply-retailer-name.retailer-fenie {
+  color:#367b4b!important;
+}
+body #clientesView .company-card .supply-current-retailer .supply-retailer-name.retailer-other {
+  color:#a54c50!important;
+}
+body #clientesView .company-card .supply-current-retailer .supply-retailer-name.retailer-unknown {
+  color:#63747a!important;
+}
