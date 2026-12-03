@@ -1,0 +1,58 @@
+/* Seguimiento interno de gestiones por suministro */
+body #clientesView .client-work-group-badge{
+  display:inline-flex;align-items:center;margin-left:7px;padding:3px 8px;
+  color:#70501e;background:#f7ecd5;border:1px solid #e8d5af;
+  border-radius:999px;font-size:11px;font-weight:700;white-space:nowrap;
+}
+body #clientesView .supply-work-label{
+  margin-left:9px;padding:2px 6px;border-radius:4px;
+  color:#70501e;background:#f8eedb;font-size:10px;font-weight:700;
+}
+body #clientesView .manage-supply-work{
+  min-width:76px;font-size:11px;padding:6px 9px;
+  border:1px solid #aebfc2;background:#f4f9f8;color:#245b59;
+}
+body #clientesView .manage-supply-work:hover{background:#e5f2f0}
+.ibt-work-overlay[hidden]{display:none!important}
+.ibt-work-overlay{
+  position:fixed;inset:0;z-index:14000;padding:24px;
+  display:flex;align-items:center;justify-content:center;
+  background:rgba(15,35,38,.50);
+}
+.ibt-work-dialog{
+  box-sizing:border-box;width:min(680px,100%);max-height:calc(100vh - 48px);
+  overflow:auto;background:#fff;border-radius:12px;padding:22px;
+  box-shadow:0 12px 40px rgba(0,0,0,.2);color:#253d3b;
+}
+.ibt-work-head{display:flex;justify-content:space-between;align-items:start;gap:12px}
+.ibt-work-head h2{font-size:20px;margin:0 0 5px}
+.ibt-work-head p{font-size:12px;margin:0;color:#526967;overflow-wrap:anywhere}
+.ibt-work-help{font-size:13px;margin:14px 0;color:#526967}
+#ibtWorkMessage{margin:8px 0;font-size:12px;color:#216b56;min-height:1em}
+#ibtWorkMessage.error{color:#a34849}
+.ibt-work-items{display:grid;gap:8px;max-height:38vh;overflow:auto}
+.ibt-work-item{padding:10px 12px;border:1px solid #d6e3e1;border-radius:8px;background:#fafcfc}
+.ibt-work-item.is-active{border-left:3px solid #b78a3b}
+.ibt-work-item-top{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.ibt-work-item-top strong{font-size:13px;overflow-wrap:anywhere}
+.ibt-work-status{font-size:11px;padding:3px 8px;border-radius:100px;background:#e6eceb;color:#4b6060}
+.ibt-work-status.active{background:#f7ecd5;color:#70501e}
+.ibt-work-status.completed{background:#dfeee6;color:#296447}
+.ibt-work-item p{margin:5px 0;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.ibt-work-owner{font-weight:600}
+.ibt-work-date{color:#617572;font-size:11px}
+.ibt-work-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.ibt-work-actions button{font-size:12px;padding:7px 12px}
+.ibt-work-form{margin-top:16px;padding-top:12px;border-top:1px solid #d9e3e1;display:grid;gap:10px}
+.ibt-work-form h3{margin:0;font-size:16px}
+.ibt-work-form label{font-size:12px;font-weight:600;display:grid;gap:4px}
+.ibt-work-form input,.ibt-work-form textarea{
+  box-sizing:border-box;width:100%;padding:9px;font:inherit;font-size:13px;
+  border-radius:6px;border:1px solid #adbfbd;background:#fff;color:#233b3a;
+}
+.ibt-work-empty{font-size:13px;color:#607371;padding:9px 0}
+@media (max-width:620px){
+  .ibt-work-overlay{padding:8px}
+  .ibt-work-dialog{max-height:calc(100vh - 16px);padding:14px}
+  .ibt-work-head h2{font-size:18px}
+}
