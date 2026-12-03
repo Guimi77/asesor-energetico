@@ -169,7 +169,7 @@
         actions.className = 'holder-supply-actions';
         const edit = $('.edit-supply-tree', row);
         if (edit) {
-          row.insertBefore(actions, edit);
+          edit.parentElement.insertBefore(actions, edit);
           actions.appendChild(edit);
         } else {
           row.appendChild(actions);
@@ -297,7 +297,7 @@
         actions.className = 'holder-supply-actions';
         const edit = $('.edit-supply-tree', row);
         if (edit) {
-          row.insertBefore(actions, edit);
+          edit.parentElement.insertBefore(actions, edit);
           actions.appendChild(edit);
         } else {
           row.appendChild(actions);
