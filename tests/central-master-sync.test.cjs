@@ -266,8 +266,8 @@ test('retailer manual override is represented in central sync script',()=>{
 test('inactive pending ATR supplies remain visible without being marked active or migrated twice', async () => {
   const pending = {
     id: 's-pending-atr', holder_id: 'holder-albert', cups: 'ES0000000000000009AA',
-    supply_name: 'PENDIENTE ATR', address: 'CALLE MANILA 6', city: 'PALMA', province: 'BALEARS',
-    current_tariff: '3.0TD', current_contract_number: '7064', status: 'inactive',
+    supply_name: 'PENDIENTE ATR', address: 'DIRECCION SINTETICA DE PRUEBA', city: 'PALMA', province: 'BALEARS',
+    current_tariff: '3.0TD', current_contract_number: 'CONTRATO-SINTETICO-1', status: 'inactive',
   };
   const { window, calls, replacements, status, datasets } = buildHarness('admin', {
     extraCentralSupplies: [pending],
@@ -286,7 +286,7 @@ test('inactive pending ATR supplies remain visible without being marked active o
   const matched = rows.filter((row) => row.cups === pending.cups);
   assert.equal(matched.length, 1, 'a pending CUPS must not be duplicated');
   assert.equal(matched[0].status, 'INACTIVO', 'pending activation must not be represented as active');
-  assert.equal(matched[0].contract, '7064');
+  assert.equal(matched[0].contract, 'CONTRATO-SINTETICO-1');
   assert.ok(rows.some((row) => row.status === 'ACTIVO'), 'existing active supplies remain active');
   assert.match(status.innerHTML, /1 CUPS inactivo visible/);
   assert.equal(datasets.supplies.filter((row) => row.cups === pending.cups).length, 1);
