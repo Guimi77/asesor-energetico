@@ -124,5 +124,24 @@ console.log('PDF report model tests: OK');
   assert.ok(!texts.some(x=>x.value.includes('pasar de monofásico a trifásico')),'No unproven phase conversion is proposed');
   assert.ok(texts.some(x=>x.value.includes('Hay otro recargo en la factura')),'Reactive sheet starts with an accessible explanation');
   assert.ok(texts.some(x=>x.value.includes('QUÉ VAMOS A COMPROBAR')),'Technical sheet uses understandable headings');
+  // A long per-period explanation must continue onto another PDF page.
+  // Never draw the status box or a numbered action over the corporate footer.
+  const detailedRows=input.rows.map(r=>({
+    ...r,
+    billing_start:'2026-07-01',billing_end:'2026-07-31',
+    invoice_power_periods:[1,2,3,4,5,6].map(period=>({period,contracted_kw:70})),
+    invoice_maximeters:[1,2,3,4,5,6].map(period=>({period,maximeter_kw:95,reliable:true})),
+    invoice_excesses:[1,2,3,4,5,6].map(period=>({period,amount_eur:10}))
+  }));
+  const detailInput={...input,supply:{...input.supply,address:'Lugar de prueba (VALENCIA)'},rows:detailedRows};
+  const pageCountBefore=pdf.internal.getNumberOfPages();
+  const detailed=reports.renderSupply(MockPDF,detailInput,{data:'logo',ratio:2.9});
+  assert.ok(detailed.internal.getNumberOfPages()>pageCountBefore,'Overflow must create continuation page');
+  const numbered=texts.filter(x=>/^0[1-9]$/.test(x.value));
+  assert.ok(numbered.every(x=>x.y<260),'No action may enter footer area');
+  const pending=texts.filter(x=>x.value.includes('QUÉ FALTA POR CONFIRMAR'));
+  assert.ok(pending.length>=2&&pending.every(x=>x.y<260),'Status labels remain in printable area');
+  const boxes=shapes.filter(x=>x[0]==='roundedRect');
+  assert.ok(boxes.every(x=>x[2]+x[4]<265),'Content boxes must leave room for disclaimer and footer');
   console.log('Reference layout contract tests: OK');
 })();
