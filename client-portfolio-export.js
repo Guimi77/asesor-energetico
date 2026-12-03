@@ -43,37 +43,81 @@
   };
   const title = key => titleMap[key] || key.replace(/_/g,' ').replace(/^\w/,l=>l.toUpperCase());
 
-  async function allRows(db, table) {
+  const REQUEST_TIMEOUT_MS = 30000;
+  let activeExport = null;
+  const failIfAborted = signal => {
+    if (signal.aborted) throw new Error('Exportación cancelada por el usuario.');
+  };
+  async function limitedRequest(promise, signal, label) {
+    failIfAborted(signal);
+    let timer;
+    let onAbort;
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Tiempo de espera agotado consultando ' + label)), REQUEST_TIMEOUT_MS);
+    });
+    const abort = new Promise((_, reject) => {
+      onAbort = () => reject(new Error('Exportación cancelada por el usuario.'));
+      signal.addEventListener('abort', onAbort, { once: true });
+    });
+    try {
+      return await Promise.race([Promise.resolve(promise), timeout, abort]);
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', onAbort);
+    }
+  }
+  async function allRows(db, table, signal) {
     const rows = [];
     const size = 500;
+    const key = table === 'invoice_pricing_assessments' ? 'invoice_id' : 'id';
     for (let offset=0; ;offset+=size) {
-      const key = table === 'invoice_pricing_assessments' ? 'invoice_id' : 'id';
-      const {data,error} = await db.from(table).select('*').order(key).range(offset,offset+size-1);
+      failIfAborted(signal);
+      const query=db.from(table).select('*').order(key).range(offset,offset+size-1);
+      const {data,error} = await limitedRequest(
+        typeof query.abortSignal === 'function' ? query.abortSignal(signal) : query,
+        signal, table + ' (filas ' + (offset+1) + ' a ' + (offset+size) + ')'
+      );
       if (error) throw new Error('No se puede leer ' + table + ': ' + error.message);
       if (!Array.isArray(data)) throw new Error('Respuesta inválida en ' + table);
       rows.push(...data);
       if (data.length < size) break;
       if (offset >= 100000) throw new Error('Exportación excesivamente grande: ' + table);
     }
-    const idKey = table === 'invoice_pricing_assessments' ? 'invoice_id' : 'id';
-    const ids = rows.map(x=>x[idKey]);
+    const ids = rows.map(x=>x[key]);
     if (new Set(ids).size !== ids.length) throw new Error('Se han encontrado IDs repetidos en ' + table);
+    const countQuery=db.from(table).select(key,{head:true,count:'exact'});
+    const {count,error}=await limitedRequest(
+      typeof countQuery.abortSignal === 'function' ? countQuery.abortSignal(signal) : countQuery,
+      signal, 'recuento ' + table
+    );
+    if (error || count == null || count !== rows.length) {
+      throw new Error('El total de ' + table + ' no coincide: ' + rows.length + '/' + (count ?? '?') + '. No se genera un Excel parcial.');
+    }
     return rows;
   }
-  async function verifiedTables(db) {
+  async function verifiedTables(db, signal, progress) {
     const tables = {};
-    // Lectura secuencial para evitar saturar las solicitudes a Supabase.
-    for (const [table] of TABLES) tables[table] = await allRows(db,table);
-    for (const [table] of TABLES) {
-      const key = table === 'invoice_pricing_assessments' ? 'invoice_id' : 'id';
-      const {count,error} = await db.from(table).select(key,{head:true,count:'exact'});
-      if (error || count == null || count !== tables[table].length) {
-        throw new Error('El total de ' + table + ' no coincide. No se genera un Excel parcial.');
+    let next = 0;
+    let completed = 0;
+    async function worker() {
+      while (next < TABLES.length) {
+        failIfAborted(signal);
+        const [table,label] = TABLES[next++];
+        progress('Leyendo ' + label + ' (' + completed + '/' + TABLES.length + ')');
+        tables[table] = await allRows(db,table,signal);
+        completed++;
+        progress('Leídas ' + completed + '/' + TABLES.length + ' tablas');
       }
     }
+    try {
+      await Promise.all(Array.from({length:3}, () => worker()));
+    } catch (error) {
+      throw error;
+    }
+    failIfAborted(signal);
     return tables;
   }
-  async function privateData(db) {
+  async function privateData(db, signal, progress) {
     const requests = [
       ['get_internal_billing_profiles','Datos de contacto privados'],
       ['get_internal_aliases','Alias privados'],
@@ -81,7 +125,8 @@
     ];
     const result = {};
     for (const [rpc,label] of requests) {
-      const {data,error} = await db.rpc(rpc);
+      progress('Leyendo ' + label + '…');
+      const {data,error} = await limitedRequest(db.rpc(rpc),signal,label);
       if (error || !data || data.ok === false) {
         throw new Error('No se puede recuperar ' + label + ': ' + (error?.message || data?.reason || 'sin autorización'));
       }
@@ -249,6 +294,11 @@
     return wb;
   }
   async function exportNow(button) {
+    if (activeExport) {
+      activeExport.abort();
+      button.textContent = 'Cancelando…';
+      return;
+    }
     if(window.ibtCurrentProfile?.role!=='admin' || window.ibtCurrentProfile.active===false) {
       window.alert('Solo un administrador activo puede descargar la copia completa.');
       return;
@@ -258,23 +308,40 @@
       window.alert('No está disponible la sesión o la librería XLSX.');
       return;
     }
-    button.disabled=true;
-    const previous=button.textContent;
-    button.textContent='Exportando datos privados…';
+    const controller=new AbortController();
+    activeExport=controller;
+    const status=document.getElementById('portfolioExportProgress') || document.createElement('span');
+    status.id='portfolioExportProgress';
+    status.setAttribute('role','status');
+    status.setAttribute('aria-live','polite');
+    status.style.cssText='display:inline-block;max-width:290px;font-size:12px;margin-left:8px;vertical-align:middle;white-space:normal';
+    if (!status.parentElement) button.insertAdjacentElement('afterend',status);
+    const progress=(message)=>{status.textContent=message;};
+    button.textContent='Cancelar exportación';
+    button.disabled=false;
     try {
-      // RPC protegidas en el servidor por autenticación y usuario interno.
-      const secret=await privateData(db);
-      const tables=await verifiedTables(db);
+      const secret=await privateData(db,controller.signal,progress);
+      const tables=await verifiedTables(db,controller.signal,progress);
+      failIfAborted(controller.signal);
+      progress('Comprobando relaciones…');
       ensureLinks(tables,secret);
+      progress('Preparando archivo XLSX…');
+      // Dejar que el navegador pinte el mensaje antes de la generación síncrona.
+      await new Promise(resolve=>setTimeout(resolve,0));
+      failIfAborted(controller.signal);
       const wb=buildWorkbook(tables,secret);
       const filename='ELECTRICA_BT_Copia_Datos_Completa_'+new Date().toISOString().slice(0,10)+'.xlsx';
+      progress('Guardando Excel…');
       window.XLSX.writeFile(wb,filename);
+      progress('Archivo generado: comprueba las descargas del navegador.');
     } catch (error) {
       console.error('Error en exportación integral',error);
-      window.alert('Exportación cancelada; no se ha generado un Excel incompleto: '+(error?.message||'error desconocido'));
+      progress(error?.message || 'Error al exportar');
+      if(!controller.signal.aborted) window.alert('Exportación cancelada; no se ha generado un Excel incompleto: '+(error?.message||'error desconocido'));
     } finally {
+      activeExport=null;
       button.disabled=false;
-      button.textContent=previous;
+      button.textContent='Exportar todos los datos a Excel';
     }
   }
   function initialize() {
