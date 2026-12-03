@@ -11,8 +11,9 @@ const css=fs.readFileSync(path.join(root,'client-columns.css'),'utf8');
 const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
 
 test('client list columns exist and remain attached to their own supply',()=>{
-  assert.match(master,/class="client-column-headings"/);
-  assert.match(master,/Nombres y suministro.*Datos.*Gestiones en proceso.*Acciones/);
+  assert.match(html,/class="client-column-headings"/);
+  assert.doesNotMatch(master,/class="client-column-headings"/);
+  assert.match(html,/Nombres y suministro.*Datos.*Gestiones en proceso.*Acciones/);
   assert.match(master,/class="holder-data-column"/);
   assert.match(master,/class="holder-work-column"/);
   assert.match(master,/class="supply-work-column"/);
@@ -62,12 +63,20 @@ test('fixed topbar and client columns have mobile layout and cache-busted assets
   assert.match(html,/master-v2\.js\?v=/);
 });
 
-test('only app topbar sticks and the table headings scroll with client rows',()=>{
-  const header=css.match(/body #companyGrid \.client-column-headings\{[\s\S]*?\}/)?.[0] || '';
-  assert.match(header,/position:relative/);
-  assert.doesNotMatch(header,/position:sticky/);
-  assert.match(css,/body \.app-shell > \.topbar\{[\s\S]*?position:sticky!important/);
-  assert.match(css,/font-size:clamp\(12px,\.78vw,14px\)/);
+test('search and centered column labels share one sticky container below the application header',()=>{
+  const sticky=fs.readFileSync(path.join(root,'client-sticky-layout.js'),'utf8');
+  assert.match(html,/class="client-fixed-controls"/);
+  assert.ok(html.indexOf('class="client-filter-card"') < html.indexOf('class="client-column-headings"')
+    || html.indexOf('class="card client-filter-card"') < html.indexOf('class="client-column-headings"'));
+  assert.match(css,/\.client-fixed-controls\{[\s\S]*?position:sticky!important/);
+  assert.match(css,/top:var\(--ibt-client-controls-top, 120px\)!important/);
+  assert.match(css,/\.client-fixed-controls \.client-column-headings > span\{[\s\S]*?text-align:center!important/);
+  assert.match(css,/grid-template-columns:minmax\(0,35fr\) minmax\(0,23fr\) minmax\(0,27fr\) minmax\(130px,15fr\)/);
+  assert.match(sticky,/getBoundingClientRect\(\)\.height/);
+  assert.match(sticky,/ResizeObserver/);
+  assert.match(sticky,/fixedTop\+height\+2/);
+  assert.match(html,/client-sticky-layout\.js\?v=/);
+  assert.match(css,/body #clientesView \.client-toolbar-sticky\{[\s\S]*?position:static!important/);
 });
 test('action menus can open above and scroll inside viewport without clipping',()=>{
   assert.match(integration,/function placeClientActionMenu\(menu\)/);
