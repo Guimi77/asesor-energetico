@@ -293,20 +293,33 @@
     sheet(wb,'Información', ['Concepto','Detalle'],desc.map(row=>row.map(safe)));
     return wb;
   }
-  async function exportNow(button) {
-    if (activeExport) {
-      activeExport.abort();
-      button.textContent = 'Cancelando…';
-      return;
+  function checkCarteraRelations(t,secret) {
+    const clients=new Set(t.clients.map(r=>r.id));
+    const holders=new Set(t.holders.map(r=>r.id));
+    const supplies=new Set(t.supplies.map(r=>r.id));
+    if(t.holders.some(r=>!clients.has(r.client_id)) || t.supplies.some(r=>!holders.has(r.holder_id))) {
+      throw new Error('Relaciones incompletas entre cliente, titular y suministro.');
     }
+    const checks=[
+      [secret.contacts.legacy_clients,clients],
+      [secret.contacts.holders,holders],
+      [secret.contacts.supplies,supplies],
+      [secret.aliases.clients,clients],
+      [secret.aliases.supplies,supplies],
+      [secret.groups.members,supplies]
+    ];
+    for(const [items,ids] of checks) if(Object.keys(items).some(id=>!ids.has(id))) {
+      throw new Error('Existen contactos o grupos sin entidad vinculada. No se descargará información incompleta.');
+    }
+  }
+  async function exportNow(button) {
+    if(activeExport) {activeExport.abort();button.textContent='Cancelando…';return;}
     if(window.ibtCurrentProfile?.role!=='admin' || window.ibtCurrentProfile.active===false) {
-      window.alert('Solo un administrador activo puede descargar la copia completa.');
-      return;
+      window.alert('Solo un administrador activo puede exportar contactos e IBAN.');return;
     }
     const db=window.ibtSupabase;
     if(!db || typeof window.XLSX?.writeFile!=='function') {
-      window.alert('No está disponible la sesión o la librería XLSX.');
-      return;
+      window.alert('No está disponible la sesión o la librería XLSX.');return;
     }
     const controller=new AbortController();
     activeExport=controller;
@@ -315,35 +328,39 @@
     status.setAttribute('role','status');
     status.setAttribute('aria-live','polite');
     status.style.cssText='display:inline-block;max-width:290px;font-size:12px;margin-left:8px;vertical-align:middle;white-space:normal';
-    if (!status.parentElement) button.insertAdjacentElement('afterend',status);
-    const progress=(message)=>{status.textContent=message;};
+    if(!status.parentElement)button.insertAdjacentElement('afterend',status);
+    const progress=message=>{status.textContent=message;};
     button.textContent='Cancelar exportación';
     button.disabled=false;
     try {
       const secret=await privateData(db,controller.signal,progress);
-      const tables=await verifiedTables(db,controller.signal,progress);
+      const tables={};
+      // Solo 3 tablas maestras. Nunca leer facturas ni historico.
+      for(const table of ['clients','holders','supplies']) {
+        progress('Leyendo '+table+'…');
+        tables[table]=await allRows(db,table,controller.signal);
+      }
       failIfAborted(controller.signal);
-      progress('Comprobando relaciones…');
-      ensureLinks(tables,secret);
-      progress('Preparando archivo XLSX…');
-      // Dejar que el navegador pinte el mensaje antes de la generación síncrona.
+      progress('Verificando cartera…');
+      checkCarteraRelations(tables,secret);
+      progress('Generando Excel de clientes y suministros…');
       await new Promise(resolve=>setTimeout(resolve,0));
       failIfAborted(controller.signal);
-      const wb=buildWorkbook(tables,secret);
-      const filename='ELECTRICA_BT_Copia_Datos_Completa_'+new Date().toISOString().slice(0,10)+'.xlsx';
-      progress('Guardando Excel…');
+      const wb=window.XLSX.utils.book_new();
+      sheet(wb,'Cartera para análisis',mainHeaders,mainRows(tables,secret));
+      const filename='ELECTRICA_BT_Cartera_Clientes_'+new Date().toISOString().slice(0,10)+'.xlsx';
       window.XLSX.writeFile(wb,filename);
-      progress('Archivo generado: comprueba las descargas del navegador.');
-    } catch (error) {
+      progress('Excel generado. Revisa las descargas del navegador.');
+    } catch(error) {
       const wasCancelled=controller.signal.aborted;
-      if (!wasCancelled) controller.abort(); // Detener las otras consultas paralelas pendientes.
-      console.error('Error en exportación integral',error);
-      progress(error?.message || 'Error al exportar');
-      if(!wasCancelled) window.alert('Exportación cancelada; no se ha generado un Excel incompleto: '+(error?.message||'error desconocido'));
+      if(!wasCancelled)controller.abort();
+      progress(error?.message||'Error al exportar');
+      console.error('Error en exportación de cartera',error);
+      if(!wasCancelled)window.alert('Exportación cancelada; no se ha generado un Excel incompleto: '+(error?.message||'error desconocido'));
     } finally {
       activeExport=null;
       button.disabled=false;
-      button.textContent='Exportar todos los datos a Excel';
+      button.textContent='Exportar cartera a Excel';
     }
   }
   function initialize() {
@@ -353,7 +370,7 @@
     button.id='exportClientPortfolio';
     button.type='button';
     button.className='secondary';
-    button.textContent='Exportar todos los datos a Excel';
+    button.textContent='Exportar cartera a Excel';
     const refresh=()=>{button.hidden=window.ibtCurrentProfile?.role!=='admin';};
     if(!button.parentElement)container.appendChild(button);
     if(!button.dataset.fullExportBound) {
