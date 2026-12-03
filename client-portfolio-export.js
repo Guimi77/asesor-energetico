@@ -1,150 +1,292 @@
-/* Exportación manual de cartera. Lectura desde Supabase, sin almacenar datos sensibles en el servidor público. */
+/* Exportación integral de datos energéticos. Se ejecuta en el navegador autenticado.
+   Los contactos e IBAN se leen exclusivamente mediante RPC internas con control de sesión.
+   No contiene claves privilegiadas ni genera documentos en el servidor público. */
 (() => {
   'use strict';
-  const SELECTS = Object.freeze({
-    clients: 'id,name,reference,tax_id,status,notes,client_type,created_at,updated_at',
-    holders: 'id,client_id,legal_name,tax_id,status,notes,created_at,updated_at',
-    supplies: 'id,holder_id,cups,supply_name,address,city,province,postal_code,current_tariff,current_contract_number,current_retailer,current_distributor,manual_retailer,status,notes,contracted_power_kw,max_contractable_power_kw,power_profile_source,created_at,updated_at'
-  });
-  const str = (v) => v == null ? '' : String(v);
-  // Excel fórmula inyectada desde datos de texto: nunca ejecutar contenido de un campo.
-  const safe = (v) => {
-    if (v == null) return '';
-    if (typeof v === 'number' || typeof v === 'boolean') return v;
-    const value = typeof v === 'object' ? JSON.stringify(v) : String(v);
-    return /^[\s]*[=+@\-\t\r]/.test(value) ? "'" + value : value;
+
+  const TABLES = [
+    ['clients','Clientes'],
+    ['holders','Titulares'],
+    ['supplies','Suministros'],
+    ['invoices','Facturas'],
+    ['invoice_energy_periods','Energía periodos'],
+    ['invoice_power_periods','Potencia periodos'],
+    ['invoice_maximeters','Maxímetros'],
+    ['invoice_excesses','Excesos'],
+    ['invoice_reactive','Reactiva'],
+    ['invoice_adjustments','Ajustes'],
+    ['invoice_tax_lines','Impuestos'],
+    ['invoice_distributor_rights','Derechos'],
+    ['invoice_compensation_periods','Compensaciones'],
+    ['invoice_pricing_assessments','Precios analizados'],
+    ['invoice_documents','Documentos metadatos'],
+    ['incidents','Incidencias'],
+    ['recommendations','Recomendaciones'],
+    ['supply_events','Eventos suministros'],
+    ['supply_work_items','Gestiones'],
+    ['audit_log','Auditoría']
+  ];
+  const EMPTY = Object.freeze({});
+  const normalize = value => String(value ?? '').trim();
+  const safe = value => {
+    if (value == null) return '';
+    if (typeof value === 'number' || typeof value === 'boolean') return value;
+    const valueStr = typeof value === 'object' ? JSON.stringify(value) : String(value);
+    // Impedir que un valor procedente de la BD se ejecute como fórmula de Excel.
+    return /^\s*[=+@\-]/.test(valueStr) || /^[\t\r\n]/.test(valueStr) ? "'" + valueStr : valueStr;
   };
-  async function readAll(db, table, columns) {
-    const pageSize = 500;
+  const fullName = item => normalize(item?.alias || item?.name);
+  const titleMap = {
+    id:'ID',client_id:'ID cliente',holder_id:'ID titular',supply_id:'ID suministro',
+    invoice_id:'ID factura',portfolio_id:'ID grupo',cups:'CUPS',
+    bank_account:'IBAN / Cuenta bancaria',email:'Correo electrónico',phone:'Teléfono'
+  };
+  const title = key => titleMap[key] || key.replace(/_/g,' ').replace(/^\w/,l=>l.toUpperCase());
+
+  async function allRows(db, table) {
     const rows = [];
-    for (let offset = 0; ; offset += pageSize) {
-      const { data, error } = await db.from(table).select(columns).order('id').range(offset, offset + pageSize - 1);
-      if (error) throw new Error(table + ': ' + error.message);
-      if (!Array.isArray(data)) throw new Error(table + ': respuesta inválida');
+    const size = 500;
+    for (let offset=0; ;offset+=size) {
+      const key = table === 'invoice_pricing_assessments' ? 'invoice_id' : 'id';
+      const {data,error} = await db.from(table).select('*').order(key).range(offset,offset+size-1);
+      if (error) throw new Error('No se puede leer ' + table + ': ' + error.message);
+      if (!Array.isArray(data)) throw new Error('Respuesta inválida en ' + table);
       rows.push(...data);
-      if (data.length < pageSize) break;
-      if (offset > 100000) throw new Error('Límite de seguridad alcanzado en ' + table);
+      if (data.length < size) break;
+      if (offset >= 100000) throw new Error('Exportación excesivamente grande: ' + table);
     }
-    const ids = new Set(rows.map(r => r.id));
-    if (ids.size !== rows.length) throw new Error('IDs duplicados en ' + table);
+    const idKey = table === 'invoice_pricing_assessments' ? 'invoice_id' : 'id';
+    const ids = rows.map(x=>x[idKey]);
+    if (new Set(ids).size !== ids.length) throw new Error('Se han encontrado IDs repetidos en ' + table);
     return rows;
   }
-  async function assertCounts(db, tables) {
-    for (const [table, records] of Object.entries(tables)) {
-      const { count, error } = await db.from(table).select('id', { count: 'exact', head: true });
-      if (error || count == null) throw new Error('No se pudo verificar el total de ' + table);
-      if (count !== records.length) throw new Error('La lectura de ' + table + ' no coincide con la base (' + records.length + '/' + count + '). Reintenta.');
-    }
-  }
-  const headers = [
-    'ID cliente','Cliente / grupo','Tipo cliente','NIF cliente','Referencia cliente','Estado cliente',
-    'ID titular','Titular','NIF titular','Estado titular',
-    'ID suministro','Nombre suministro','CUPS','Dirección','Localidad','Provincia','Código postal',
-    'Comercializadora actual','Comercializadora manual','Distribuidora','Tarifa','Nº contrato','Estado suministro',
-    'Potencia P1 (kW)','Potencia P2 (kW)','Potencia P3 (kW)','Potencia P4 (kW)','Potencia P5 (kW)','Potencia P6 (kW)',
-    'Máxima potencia contratable (kW)','Origen potencias',
-    'Notas cliente','Notas titular','Notas suministro',
-    'Alta cliente','Actualización cliente','Alta titular','Actualización titular','Alta suministro','Actualización suministro'
-  ];
-  function power(supply, index) {
-    const p = supply?.contracted_power_kw || {};
-    const val = p['P' + index] ?? p['p' + index] ?? null;
-    return val == null || val === '' ? '' : Number.isFinite(Number(val)) ? Number(val) : safe(val);
-  }
-  function record(client, holder, supply) {
-    return [
-      client?.id,client?.name,client?.client_type,client?.tax_id,client?.reference,client?.status,
-      holder?.id,holder?.legal_name,holder?.tax_id,holder?.status,
-      supply?.id,supply?.supply_name,supply?.cups,supply?.address,supply?.city,supply?.province,supply?.postal_code,
-      supply?.current_retailer,supply?.manual_retailer,supply?.current_distributor,supply?.current_tariff,supply?.current_contract_number,supply?.status,
-      ...[1,2,3,4,5,6].map(i => power(supply,i)),supply?.max_contractable_power_kw,supply?.power_profile_source,
-      client?.notes,holder?.notes,supply?.notes,
-      client?.created_at,client?.updated_at,holder?.created_at,holder?.updated_at,supply?.created_at,supply?.updated_at
-    ].map(safe);
-  }
-  function flatten(tables) {
-    const holdersByClient = new Map(), suppliesByHolder = new Map();
-    for (const holder of tables.holders) {
-      if (!holdersByClient.has(holder.client_id)) holdersByClient.set(holder.client_id, []);
-      holdersByClient.get(holder.client_id).push(holder);
-    }
-    for (const supply of tables.supplies) {
-      if (!suppliesByHolder.has(supply.holder_id)) suppliesByHolder.set(supply.holder_id, []);
-      suppliesByHolder.get(supply.holder_id).push(supply);
-    }
-    const rows = [], seenClients = new Set(), seenHolders = new Set(), seenSupplies = new Set();
-    for (const client of tables.clients) {
-      seenClients.add(client.id);
-      const holders = holdersByClient.get(client.id) || [];
-      if (!holders.length) rows.push(record(client,null,null));
-      for (const holder of holders) {
-        seenHolders.add(holder.id);
-        const supplies = suppliesByHolder.get(holder.id) || [];
-        if (!supplies.length) rows.push(record(client,holder,null));
-        for (const supply of supplies) {
-          seenSupplies.add(supply.id);
-          rows.push(record(client,holder,supply));
-        }
+  async function verifiedTables(db) {
+    const tables = {};
+    // Lectura secuencial para evitar saturar las solicitudes a Supabase.
+    for (const [table] of TABLES) tables[table] = await allRows(db,table);
+    for (const [table] of TABLES) {
+      const key = table === 'invoice_pricing_assessments' ? 'invoice_id' : 'id';
+      const {count,error} = await db.from(table).select(key,{head:true,count:'exact'});
+      if (error || count == null || count !== tables[table].length) {
+        throw new Error('El total de ' + table + ' no coincide. No se genera un Excel parcial.');
       }
     }
-    if (seenClients.size !== tables.clients.length || seenHolders.size !== tables.holders.length || seenSupplies.size !== tables.supplies.length) {
-      throw new Error('Relaciones incompletas: existen titulares o suministros sin vínculo válido. No se exporta un fichero parcial.');
-    }
-    return rows.sort((a,b) => [a[1],a[7],a[12]].join('|').localeCompare([b[1],b[7],b[12]].join('|'),'es'));
+    return tables;
   }
-  async function run(button) {
-    if (window.ibtCurrentProfile?.role !== 'admin') {
-      window.alert('Solo un administrador puede exportar la cartera completa.');
+  async function privateData(db) {
+    const requests = [
+      ['get_internal_billing_profiles','Datos de contacto privados'],
+      ['get_internal_aliases','Alias privados'],
+      ['get_internal_supply_portfolios','Agrupaciones comerciales']
+    ];
+    const result = {};
+    for (const [rpc,label] of requests) {
+      const {data,error} = await db.rpc(rpc);
+      if (error || !data || data.ok === false) {
+        throw new Error('No se puede recuperar ' + label + ': ' + (error?.message || data?.reason || 'sin autorización'));
+      }
+      result[rpc] = data;
+    }
+    const contacts=result.get_internal_billing_profiles;
+    if (!contacts.holders || !contacts.supplies || !contacts.legacy_clients) {
+      throw new Error('Faltan apartados de contacto en la respuesta privada');
+    }
+    const aliases=result.get_internal_aliases;
+    if (!aliases.clients || !aliases.supplies) throw new Error('No se han recuperado los alias completos');
+    const groups=result.get_internal_supply_portfolios;
+    if (!Array.isArray(groups.groups) || typeof groups.members !== 'object') {
+      throw new Error('No se han recuperado las agrupaciones completas');
+    }
+    return {contacts,aliases,groups};
+  }
+  function ensureLinks(t,secret) {
+    const clients=new Set(t.clients.map(x=>x.id));
+    const holders=new Set(t.holders.map(x=>x.id));
+    const supplies=new Set(t.supplies.map(x=>x.id));
+    if (t.holders.some(h=>!clients.has(h.client_id)) || t.supplies.some(s=>!holders.has(s.holder_id))) {
+      throw new Error('El maestro contiene relaciones incompletas entre clientes, titulares o suministros');
+    }
+    for (const [key,set] of [
+      [Object.keys(secret.contacts.holders),holders],
+      [Object.keys(secret.contacts.supplies),supplies],
+      [Object.keys(secret.contacts.legacy_clients),clients],
+      [Object.keys(secret.aliases.clients),clients],
+      [Object.keys(secret.aliases.supplies),supplies],
+      [Object.keys(secret.groups.members),supplies]
+    ]) if (key.some(id=>!set.has(id))) {
+      throw new Error('Hay datos privados sin maestro relacionado. No se omitirán silenciosamente.');
+    }
+    for (const [table,key,ids] of [
+      ['invoices','supply_id',supplies],
+      ['supply_events','supply_id',supplies],
+      ['supply_work_items','supply_id',supplies]
+    ]) if (t[table].some(x=>x[key] && !ids.has(x[key]))) {
+      throw new Error('Relaciones incompletas en ' + table);
+    }
+    const invoiceIds=new Set(t.invoices.map(x=>x.id));
+    const detailTables=TABLES.map(x=>x[0]).filter(x=>x.startsWith('invoice_'));
+    for (const table of detailTables) {
+      if (t[table].some(x=>x.invoice_id && !invoiceIds.has(x.invoice_id))) {
+        throw new Error('Detalle de factura sin cabecera en ' + table);
+      }
+    }
+  }
+  const mainHeaders = [
+    'ID cliente','Cliente / grupo','Alias cliente','Tipo cliente','NIF cliente','Referencia cliente','Estado cliente',
+    'Email cliente','Teléfono cliente','IBAN cliente',
+    'ID titular','Titular','NIF titular','Estado titular','Email titular','Teléfono titular','IBAN titular',
+    'ID suministro','Nombre suministro','Alias suministro','CUPS','Dirección','Localidad','Provincia','Código postal',
+    'Comercializadora actual','Comercializadora manual','Distribuidora','Tarifa','Contrato','Estado suministro',
+    'Email propio suministro','Teléfono propio suministro','IBAN propio suministro',
+    'Email efectivo','Origen email','Teléfono efectivo','Origen teléfono','IBAN efectivo','Origen IBAN',
+    'Grupo comercial','Alias grupo','ID grupo',
+    'P1 (kW)','P2 (kW)','P3 (kW)','P4 (kW)','P5 (kW)','P6 (kW)',
+    'Máxima potencia contratable (kW)','Origen potencias',
+    'Notas cliente','Notas titular','Notas suministro',
+    'Creación cliente','Actualización cliente','Creación titular','Actualización titular','Creación suministro','Actualización suministro'
+  ];
+  function strength(raw,index) {
+    const value=raw?.['P'+index] ?? raw?.['p'+index] ?? null;
+    return value==null || value==='' ? '' : Number.isFinite(Number(value)) ? Number(value) : safe(value);
+  }
+  function mainRows(t,secret) {
+    const hByC=new Map(),sByH=new Map();
+    t.holders.forEach(h=>{if(!hByC.has(h.client_id))hByC.set(h.client_id,[]);hByC.get(h.client_id).push(h);});
+    t.supplies.forEach(s=>{if(!sByH.has(s.holder_id))sByH.set(s.holder_id,[]);sByH.get(s.holder_id).push(s);});
+    const rows=[];
+    const groupsById=new Map(secret.groups.groups.map(g=>[g.id,g]));
+    const one=(c,h,s)=>{
+      const cc=secret.contacts.legacy_clients[c?.id] || EMPTY;
+      const hc=secret.contacts.holders[h?.id] || EMPTY;
+      const sc=secret.contacts.supplies[s?.id] || EMPTY;
+      const source=field=>sc[field] ? 'Suministro' : hc[field] ? 'Titular' : cc[field] ? 'Cliente' : 'Sin datos';
+      const effective=field=>sc[field] || hc[field] || cc[field] || '';
+      const group=groupsById.get(secret.groups.members[s?.id]) || EMPTY;
+      const data=[
+        c?.id,c?.name,secret.aliases.clients[c?.id],c?.client_type,c?.tax_id,c?.reference,c?.status,
+        cc.email,cc.phone,cc.bank_account,
+        h?.id,h?.legal_name,h?.tax_id,h?.status,hc.email,hc.phone,hc.bank_account,
+        s?.id,s?.supply_name,secret.aliases.supplies[s?.id],s?.cups,s?.address,s?.city,s?.province,s?.postal_code,
+        s?.current_retailer,s?.manual_retailer,s?.current_distributor,s?.current_tariff,s?.current_contract_number,s?.status,
+        sc.email,sc.phone,sc.bank_account,
+        effective('email'),source('email'),effective('phone'),source('phone'),effective('bank_account'),source('bank_account'),
+        group.name,group.alias,group.id,
+        ...[1,2,3,4,5,6].map(i=>strength(s?.contracted_power_kw,i)),
+        s?.max_contractable_power_kw,s?.power_profile_source,
+        c?.notes,h?.notes,s?.notes,
+        c?.created_at,c?.updated_at,h?.created_at,h?.updated_at,s?.created_at,s?.updated_at
+      ];
+      if(data.length!==mainHeaders.length)throw new Error('Columnas de cartera incoherentes');
+      rows.push(data.map(safe));
+    };
+    for(const c of t.clients) {
+      const holders=hByC.get(c.id) || [];
+      if(!holders.length)one(c,null,null);
+      for(const h of holders) {
+        const supplies=sByH.get(h.id) || [];
+        if(!supplies.length)one(c,h,null);
+        for(const s of supplies)one(c,h,s);
+      }
+    }
+    return rows.sort((a,b)=>[a[1],a[11],a[20]].join('|').localeCompare([b[1],b[11],b[20]].join('|'),'es'));
+  }
+  function sheet(wb,name,headers,rows) {
+    const ws=window.XLSX.utils.aoa_to_sheet([headers,...rows]);
+    ws['!autofilter']={ref:ws['!ref']};
+    ws['!cols']=headers.map(h=>({wch:Math.min(45,Math.max(14,h.length+3))}));
+    ws['!freeze']={xSplit:0,ySplit:1};
+    headers.forEach((_,i)=>{
+      const cell=ws[window.XLSX.utils.encode_cell({r:0,c:i})];
+      if(cell)cell.s={font:{bold:true,color:{rgb:'FFFFFF'}},fill:{fgColor:{rgb:'17365D'}},alignment:{wrapText:true}};
+    });
+    window.XLSX.utils.book_append_sheet(wb,ws,name);
+  }
+  function records(wb,name,rows,preferred=[]) {
+    const keys=[...new Set([...preferred,...rows.flatMap(row=>Object.keys(row))])];
+    if(!keys.length)keys.push('id');
+    sheet(wb,name,keys.map(title),rows.map(row=>keys.map(key=>safe(row[key]))));
+  }
+  function contactRows(secret) {
+    const rows=[];
+    for (const [kind,map] of [
+      ['Cliente',secret.contacts.legacy_clients],
+      ['Titular',secret.contacts.holders],
+      ['Suministro',secret.contacts.supplies]
+    ]) for(const [id,d] of Object.entries(map)) {
+      rows.push({tipo:kind,id,correo:d.email,telefono:d.phone,iban:d.bank_account});
+    }
+    return rows;
+  }
+  function buildWorkbook(t,secret) {
+    const wb=window.XLSX.utils.book_new();
+    sheet(wb,'Cartera completa',mainHeaders,mainRows(t,secret));
+    for(const [table,label] of TABLES) records(wb,label,t[table]);
+    records(wb,'Contactos privados',contactRows(secret),['tipo','id','correo','telefono','iban']);
+    records(wb,'Alias clientes',Object.entries(secret.aliases.clients).map(([client_id,alias])=>({client_id,alias})));
+    records(wb,'Alias suministros',Object.entries(secret.aliases.supplies).map(([supply_id,alias])=>({supply_id,alias})));
+    records(wb,'Grupos comerciales',secret.groups.groups);
+    records(wb,'Miembros grupos',Object.entries(secret.groups.members).map(([supply_id,portfolio_id])=>({supply_id,portfolio_id})));
+    const desc=[
+      ['Exportación','Cartera energética completa: datos maestros, contactos privados, histórico y detalle almacenado.'],
+      ['Fecha UTC',new Date().toISOString()],
+      ['Fuente','Supabase · asesor-energetico · datos accesibles a la sesión administradora'],
+      ['Documentos','Solo metadatos de PDFs guardados. Los binarios de documentos no se incluyen en este Excel.'],
+      ['Sin datos','Celda vacía significa no disponible; nunca se interpreta como cero real.'],
+      ['Cliente / titular / CUPS','Cada relación conserva sus IDs. Una fila por suministro y filas adicionales para entidades sin suministro.'],
+      ['Confidencialidad','Archivo con IBAN y datos personales: guardar en ubicación privada y no compartir sin autorización.'],
+      ...TABLES.map(([key,label])=>['Registros: '+label,t[key].length]),
+      ['Registros: Contactos privados',contactRows(secret).length],
+      ['Registros: Grupos comerciales',secret.groups.groups.length]
+    ];
+    sheet(wb,'Información', ['Concepto','Detalle'],desc.map(row=>row.map(safe)));
+    return wb;
+  }
+  async function exportNow(button) {
+    if(window.ibtCurrentProfile?.role!=='admin' || window.ibtCurrentProfile.active===false) {
+      window.alert('Solo un administrador activo puede descargar la copia completa.');
       return;
     }
-    const db = window.ibtSupabase;
-    if (!db || typeof window.XLSX?.writeFile !== 'function') {
-      window.alert('La sesión o el generador Excel todavía no están disponibles.');
+    const db=window.ibtSupabase;
+    if(!db || typeof window.XLSX?.writeFile!=='function') {
+      window.alert('No está disponible la sesión o la librería XLSX.');
       return;
     }
-    button.disabled = true;
-    const old = button.textContent;
-    button.textContent = 'Preparando Excel…';
+    button.disabled=true;
+    const previous=button.textContent;
+    button.textContent='Exportando datos privados…';
     try {
-      const clients = await readAll(db,'clients',SELECTS.clients);
-      const holders = await readAll(db,'holders',SELECTS.holders);
-      const supplies = await readAll(db,'supplies',SELECTS.supplies);
-      const tables = {clients,holders,supplies};
-      await assertCounts(db,tables);
-      const rows = flatten(tables);
-      const wb = XLSX.utils.book_new();
-      const ws = XLSX.utils.aoa_to_sheet([headers,...rows]);
-      ws['!cols'] = headers.map((h) => ({ wch: /ID |Notas|Dirección/.test(h) ? 31 : /Cliente|Titular|Comercializadora/.test(h) ? 26 : 20 }));
-      ws['!autofilter'] = { ref: ws['!ref'] };
-      ws['!freeze'] = { xSplit: 0, ySplit: 1 };
-      headers.forEach((_,i) => {
-        const cell = ws[XLSX.utils.encode_cell({r:0,c:i})];
-        if (cell) cell.s = { font: { bold: true, color: { rgb: 'FFFFFF' } }, fill: { fgColor: {rgb:'17365D'} }, alignment: {wrapText:true} };
-      });
-      XLSX.utils.book_append_sheet(wb,ws,'Cartera completa');
-      const date = new Date().toISOString().slice(0,10);
-      XLSX.writeFile(wb,'ELECTRICA_BT_Cartera_' + date + '.xlsx');
+      // RPC protegidas en el servidor por autenticación y usuario interno.
+      const secret=await privateData(db);
+      const tables=await verifiedTables(db);
+      ensureLinks(tables,secret);
+      const wb=buildWorkbook(tables,secret);
+      const filename='ELECTRICA_BT_Copia_Datos_Completa_'+new Date().toISOString().slice(0,10)+'.xlsx';
+      window.XLSX.writeFile(wb,filename);
     } catch (error) {
-      console.error('Error al exportar cartera',error);
-      window.alert('No se ha descargado ningún Excel: ' + (error?.message || 'error desconocido'));
+      console.error('Error en exportación integral',error);
+      window.alert('Exportación cancelada; no se ha generado un Excel incompleto: '+(error?.message||'error desconocido'));
     } finally {
-      button.disabled = false;
-      button.textContent = old;
+      button.disabled=false;
+      button.textContent=previous;
     }
   }
-  function init() {
-    const container = document.querySelector('#clientesView .master-buttons');
-    if (!container || document.getElementById('exportClientPortfolio')) return;
-    const button = document.createElement('button');
-    button.id = 'exportClientPortfolio';
-    button.type = 'button';
-    button.className = 'secondary';
-    button.textContent = 'Exportar cartera a Excel';
-    button.hidden = window.ibtCurrentProfile?.role !== 'admin';
-    button.addEventListener('click', () => run(button));
-    container.appendChild(button);
-    window.addEventListener('ibt-role-changed', () => { button.hidden = window.ibtCurrentProfile?.role !== 'admin'; });
+  function initialize() {
+    const container=document.querySelector('#clientesView .master-buttons');
+    if(!container)return;
+    const button=document.getElementById('exportClientPortfolio') || document.createElement('button');
+    button.id='exportClientPortfolio';
+    button.type='button';
+    button.className='secondary';
+    button.textContent='Exportar todos los datos a Excel';
+    const refresh=()=>{button.hidden=window.ibtCurrentProfile?.role!=='admin';};
+    if(!button.parentElement)container.appendChild(button);
+    if(!button.dataset.fullExportBound) {
+      button.addEventListener('click',()=>exportNow(button));
+      button.dataset.fullExportBound='true';
+      window.addEventListener('ibt-role-changed',refresh);
+    }
+    refresh();
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded',init,{once:true});
-  else init();
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',initialize,{once:true});
+  else initialize();
 })();
