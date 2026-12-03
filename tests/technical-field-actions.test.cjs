@@ -35,3 +35,34 @@ test('Reactive guidance distinguishes inductive, capacitive and harmonics',()=>{
   assert(info.requirements.some(x=>/armónicos/.test(x)));
   assert.match(info.status,/pendiente de medición/);
 });
+
+
+test('3.0TD and 6.1TD excess guidance never invents monophase conversion or meter works',()=>{
+  for(const tariff of ['3.0TD','6.1TD']){
+    const report={rows:[
+      {tariff,excess_cost_eur:11,invoice_power_periods:[{contracted_kw:17}],
+       invoice_maximeters:[{reliable:true,maximeter_kw:23}]},
+      {tariff,excess_cost_eur:2,invoice_power_periods:[{contracted_kw:17}]}
+    ]};
+    const guidance=actions.supplyExcessGuidance(report);
+    assert.match(guidance.requirements.join(' '),/2 de 2 facturas/);
+    assert.match(guidance.requirements.join(' '),/23/);
+    assert.match(guidance.requirements.join(' '),new RegExp(tariff.replace('.','\\.')));
+    assert.doesNotMatch(guidance.requirements.join(' '),/pasar de monofásico|medida indirecta|sustitución del equipo/);
+    assert.match(guidance.status,/No se presupone conversión/);
+  }
+});
+test('reactive sheet only proposes measured diagnosis, not incompatible equipment solutions',()=>{
+  const guidance=actions.supplyReactiveGuidance({rows:[
+    {reactive_cost_eur:64.60},{reactive_cost_eur:61.44},{reactive_cost_eur:61.53}
+  ]});
+  assert.match(guidance.requirements.join(' '),/3 de 3 facturas/);
+  assert.match(guidance.requirements.join(' '),/187,57/);
+  assert.doesNotMatch(guidance.requirements.join(' '),/instalar una batería|desconectar etapas|filtros/);
+  assert.match(guidance.status,/sin medir/);
+});
+test('missing technical measurements stay missing instead of becoming physical assumptions',()=>{
+  const guidance=actions.supplyExcessGuidance({rows:[{tariff:'6.1TD',excess_cost_eur:7}]});
+  assert.match(guidance.requirements.join(' '),/no permite una comparación técnica completa/);
+  assert.doesNotMatch(guidance.requirements.join(' '),/43,65|63 A|monofásico/);
+});

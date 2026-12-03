@@ -301,7 +301,7 @@ function renderReactive(doc,data,logo){
 function renderTechnicalRequirements(doc,data,logo,kind){
   const rules=root.IBTTechnicalFieldActions || (typeof require==='function'?require('./technical-field-actions.js'):null);
   if(!rules)throw Error('Falta el núcleo de actuaciones técnicas; no se puede generar un informe incompleto.');
-  const guidance=kind==='excess'?rules.excessGuidance():rules.reactiveGuidance();
+  const guidance=kind==='excess'?rules.supplyExcessGuidance(data):rules.supplyReactiveGuidance(data);
   pageShell(doc,data,logo,kind==='excess'?'Requisitos · Potencia':'Requisitos · Reactiva');
   heading(doc,'Actuaciones técnicas a valorar',kind==='excess'
     ?'Información previa a cualquier aumento de potencia'

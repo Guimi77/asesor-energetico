@@ -52,7 +52,57 @@ function reactiveGuidance() {
     status:'La necesidad de instalación o sustitución de equipos está pendiente de medición.'
   };
 }
-const api=Object.freeze({powerChange,excessGuidance,reactiveGuidance});
+
+/* Customer-specific report guidance. All facts come from validated historical
+ * rows; tariff is not proof of actual phases, metering or CIE capacity.
+ * Never propose a physical modification without a documented trigger. */
+function supplyExcessGuidance(data = {}) {
+  const rows=Array.isArray(data.rows)?data.rows:[];
+  const charged=rows.filter(r=>(numeric(r.excess_cost_eur)??0)>0);
+  const tariffs=[...new Set(rows.map(r=>String(r.tariff||'').trim()).filter(Boolean))];
+  const powers=rows.flatMap(r=>Array.isArray(r.invoice_power_periods)?r.invoice_power_periods:[])
+    .map(p=>numeric(p.contracted_kw)).filter(p=>p!==null&&p>0);
+  const measured=rows.flatMap(r=>Array.isArray(r.invoice_maximeters)?r.invoice_maximeters:[])
+    .filter(p=>p.reliable===true).map(p=>numeric(p.maximeter_kw)).filter(p=>p!==null&&p>=0);
+  const requirements=[];
+  if(charged.length)
+    requirements.push('Se han facturado excesos en '+charged.length+' de '+rows.length+' facturas: identificar periodos tarifarios y fechas de los cargos antes de valorar cambios.');
+  if(powers.length&&measured.length)
+    requirements.push('Contrastar máximos medidos (hasta '+Math.max(...measured).toLocaleString('es-ES')+' kW) con potencias contratadas P1-P6 (máximo informado '+Math.max(...powers).toLocaleString('es-ES')+' kW). Los máximos globales no sustituyen la comparación por periodo.');
+  else requirements.push('Solicitar curva cuarto-horaria y detalle fiable de máximos y potencias P1-P6: el histórico no permite una comparación técnica completa.');
+  requirements.push('Simular primero ajustes de potencia por periodo frente a su nuevo término fijo y los excesos observados. No se propone todavía un aumento.');
+  // A 3.0TD/6.xTD tariff is not evidence that a conversion of phases is needed.
+  // CIE, phases, meter and electrical works require independent verified data.
+  if(tariffs.length)
+    requirements.push('Peaje observado: '+tariffs.join(', ')+'. Solo si la simulación justifica un cambio, contrastar CIE, tensión, fases reales y capacidad autorizada antes de tramitarlo.');
+  else requirements.push('Confirmar el peaje y las condiciones técnicas reales antes de iniciar cualquier solicitud de cambio.');
+  return {
+    title:'Excesos detectados: revisión de potencia',
+    explanation:'Los cargos acreditan un coste, no la necesidad de ampliar potencia ni de intervenir la instalación.',
+    requirements, costs:'No hay una actuación de obra acreditada. Si el estudio concluye que es necesaria, presupuestar por separado derechos, documentación y trabajos realmente identificados.',
+    status:'Pendiente: curva de carga, simulación económica y verificación técnica. No se presupone conversión de fases ni cambio de contador.'
+  };
+}
+function supplyReactiveGuidance(data = {}) {
+  const rows=Array.isArray(data.rows)?data.rows:[];
+  const charged=rows.filter(r=>(numeric(r.reactive_cost_eur)??0)>0);
+  const costs=charged.reduce((sum,r)=>sum+Number(r.reactive_cost_eur),0);
+  const requirements=[
+    'Se registran cargos por reactiva en '+charged.length+' de '+rows.length+' facturas (total '+costs.toLocaleString('es-ES',{minimumFractionDigits:2,maximumFractionDigits:2})+' €). Identificar los periodos en que se producen.',
+    'Solicitar desglose medido y factor de potencia para determinar si el origen es inductivo o capacitivo. Los importes por sí solos no identifican el tipo.',
+    'Comprobar en el suministro si existe compensación instalada y medir su funcionamiento antes de decidir entre ajuste, reparación o dimensionado de equipos.',
+    'Solo con diagnóstico acreditado definir una actuación concreta y comparar el coste con los cargos registrados.'
+  ];
+  return {
+    title:'Reactiva facturada: diagnóstico de compensación',
+    explanation:'Hay cargos observados, pero no constan mediciones suficientes para afirmar qué equipos deben instalarse o sustituirse.',
+    requirements,
+    costs:'Presupuestar únicamente la medición o intervención que resulte justificada, incluyendo mantenimiento y seguimiento posterior. No calcular retorno sin datos técnicos.',
+    status:'Pendiente: clasificar el tipo de reactiva y verificar la instalación real. No se recomienda instalar condensadores sin medir.'
+  };
+}
+
+const api=Object.freeze({powerChange,excessGuidance,reactiveGuidance,supplyExcessGuidance,supplyReactiveGuidance});
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 else root.IBTTechnicalFieldActions=api;
 })(typeof globalThis!=='undefined'?globalThis:this);
