@@ -61,3 +61,27 @@ test('fixed topbar and client columns have mobile layout and cache-busted assets
   assert.match(html,/client-columns\.css\?v=/);
   assert.match(html,/master-v2\.js\?v=/);
 });
+
+test('only app topbar sticks and the table headings scroll with client rows',()=>{
+  const header=css.match(/body #companyGrid \.client-column-headings\{[\s\S]*?\}/)?.[0] || '';
+  assert.match(header,/position:relative/);
+  assert.doesNotMatch(header,/position:sticky/);
+  assert.match(css,/body \.app-shell > \.topbar\{[\s\S]*?position:sticky!important/);
+  assert.match(css,/font-size:clamp\(12px,\.78vw,14px\)/);
+});
+test('action menus can open above and scroll inside viewport without clipping',()=>{
+  assert.match(integration,/function placeClientActionMenu\(menu\)/);
+  assert.match(integration,/const placeAbove = below < Math\.min\(290, naturalHeight\) && above > below/);
+  assert.match(integration,/list\.style\.setProperty\('top'/);
+  assert.match(integration,/list\.style\.setProperty\('max-height'/);
+  assert.match(css,/\.client-actions-options\{[\s\S]*?position:fixed/);
+  assert.match(css,/overflow-y:auto/);
+  assert.match(integration,/window\.addEventListener\('scroll', closeClientActionMenu/);
+});
+test('sync counters are hidden without suppressing actual loading errors; filter uses app font',()=>{
+  assert.match(css,/#masterStatus:not\(\[data-remote-status="error"\]\)/);
+  assert.match(css,/#masterStatus\[data-remote-status="error"\]/);
+  assert.match(html,/class="card client-filter-card"/);
+  assert.match(css,/\.client-filter-card #clientSearch\{[\s\S]*?font-family:inherit!important/);
+  assert.match(css,/\.client-filter-card \.section-head h2\{[\s\S]*?font-family:inherit!important/);
+});

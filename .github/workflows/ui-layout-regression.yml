@@ -11,6 +11,8 @@ on:
       - 'ui-compact.css'
       - 'ui-compact.js'
       - 'client-archive-integrated.js'
+      - 'client-columns.css'
+      - 'tests/client-columns-layout.test.cjs'
       - 'master-v2.js'
       - 'supply-enricher-v2.js'
       - 'internal-db-usage.js'
@@ -30,6 +32,8 @@ on:
       - 'ui-compact.css'
       - 'ui-compact.js'
       - 'client-archive-integrated.js'
+      - 'client-columns.css'
+      - 'tests/client-columns-layout.test.cjs'
       - 'master-v2.js'
       - 'supply-enricher-v2.js'
       - 'internal-db-usage.js'
@@ -58,4 +62,5 @@ jobs:
           node --check internal-db-usage.js
           node --check client-archive-integrated.js
           node --test tests/ui-layout-contract.test.cjs
+          node --test tests/client-columns-layout.test.cjs
           node --test tests/brand-theme.test.cjs

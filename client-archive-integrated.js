@@ -376,6 +376,31 @@
     });
   }
 
+  let openActionMenu = null;
+  function placeClientActionMenu(menu) {
+    const trigger = menu.querySelector(':scope > summary');
+    const list = menu.querySelector('.client-actions-options');
+    if (!trigger || !list || !menu.open) return;
+    const rect = trigger.getBoundingClientRect();
+    const width = Math.min(242, Math.max(180, window.innerWidth - 20));
+    const naturalHeight = list.scrollHeight + 12;
+    const below = window.innerHeight - rect.bottom - 12;
+    const above = rect.top - 12;
+    const placeAbove = below < Math.min(290, naturalHeight) && above > below;
+    const available = Math.max(70, (placeAbove ? above : below) - 7);
+    const height = Math.min(460, Math.floor(available), naturalHeight);
+    const top = placeAbove ? Math.max(8, rect.top - height - 6) : Math.max(8, Math.min(rect.bottom + 5, window.innerHeight - height - 8));
+    const left = Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8));
+    list.style.setProperty('top', top + 'px', 'important');
+    list.style.setProperty('left', left + 'px', 'important');
+    list.style.setProperty('max-height', height + 'px', 'important');
+  }
+  function closeClientActionMenu() {
+    if (!openActionMenu) return;
+    openActionMenu.open = false;
+    openActionMenu = null;
+  }
+
   function integrateClientActionMenus() {
     // All existing actions are reused, never reimplemented. Especially archive
     // and permanent deletion retain their existing verification flows.
@@ -394,6 +419,15 @@
         menu.append(summary,list);
         menu.addEventListener('click', event => event.stopPropagation());
         menu.addEventListener('keydown', event => event.stopPropagation());
+        menu.addEventListener('toggle', () => {
+          if (!menu.open) {
+            if (openActionMenu === menu) openActionMenu = null;
+            return;
+          }
+          if (openActionMenu && openActionMenu !== menu) openActionMenu.open = false;
+          openActionMenu = menu;
+          placeClientActionMenu(menu);
+        });
         area.appendChild(menu);
       }
       const list = $('.client-actions-options',menu);
@@ -727,6 +761,11 @@
   }
 
   function init() {
+    window.addEventListener('scroll', closeClientActionMenu, { passive:true });
+    window.addEventListener('resize', closeClientActionMenu, { passive:true });
+    document.addEventListener('click', event => {
+      if (openActionMenu && !openActionMenu.contains(event.target)) closeClientActionMenu();
+    });
     installStyles();
     hideCupsMenu();
     hideDuplicatePanels();
