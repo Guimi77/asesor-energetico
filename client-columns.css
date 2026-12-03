@@ -460,3 +460,15 @@ body #companyGrid .client-group-profile-link:focus-visible{
     text-align:left;
   }
 }
+
+/* Remove legacy supply indentation; otherwise its 12px padding shifts every
+   divider away from the sticky header and holder contact cell. */
+body #companyGrid .holder-supplies{
+  padding-left:0!important;
+  padding-right:0!important;
+}
+body #companyGrid .holder-supply-row{
+  width:100%;
+  margin-left:0!important;
+  margin-right:0!important;
+}
