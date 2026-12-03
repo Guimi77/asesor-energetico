@@ -472,3 +472,8 @@ body #companyGrid .holder-supply-row{
   margin-left:0!important;
   margin-right:0!important;
 }
+
+/* The row itself is no longer a history link; only its supply title is. */
+body #companyGrid .holder-supply-history-link{cursor:default!important}
+body #companyGrid .holder-supply-history-link:focus{outline:none!important}
+body #companyGrid .supply-name-link{cursor:pointer!important}
