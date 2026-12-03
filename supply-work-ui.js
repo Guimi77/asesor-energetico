@@ -205,7 +205,7 @@
     }catch(error){message(error.message||'No se pudo cambiar el estado.',true);}
     finally{state.busy=false;}
   }
-  function open(supplyId,title){
+  function open(supplyId,title,workId){
     if(!internal()||!client()||!supplyId)return;
     ensureModal();
     state.selectedId=String(supplyId);
@@ -213,6 +213,7 @@
     overlay.hidden=false;
     field('ibtWorkSupply').textContent=state.selectedTitle;
     resetForm();message('');renderItems();overlay.querySelector('.ibt-work-dialog').focus();
+    if(workId && state.loaded && rowById(workId)?.supply_id===state.selectedId)editItem(workId);
     if(!state.loaded&&!state.loading)void reload();
   }
   root.IBTSupplyWork=Object.freeze({open,reload,activeCountsBySupplyId,activeDetailsBySupplyId});
