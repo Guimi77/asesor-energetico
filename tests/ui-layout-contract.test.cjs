@@ -214,7 +214,7 @@ test('client supply row opens exact supply history without hijacking editing',()
   assert.match(masterUi,/nav\.click\(\)/);
   assert.match(masterUi,/grid\.querySelectorAll\('\.supply-name-link'\)/);
   assert.match(masterUi,/button\.closest\('\.holder-supply-row'\)/);
-  assert.match(masterUi,/\.supply-name-link:focus-visible/);
+  assert.match(fs.readFileSync(path.join(root,'client-columns.css'),'utf8'),/\.supply-name-link:focus-visible/);
   assert.match(masterUi,/grid\.querySelectorAll\('\.edit-supply-tree'\)/);
   assert.match(css,/\.holder-supply-history-link:focus-visible/);
 });
