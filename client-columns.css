@@ -131,3 +131,7 @@ body #companyGrid .holder-folder{overflow:visible!important}
   body #companyGrid .supply-action-column{grid-column:2;grid-row:1 / span 2}
   body #companyGrid .supply-data-column{display:none}
 }
+
+body #companyGrid .holder-supply-actions:empty{display:none!important}
+body #companyGrid .supply-action-column:empty{display:none!important}
+body #companyGrid .client-actions-options .integrated-supply-purge:hover{background:#ffebe8!important}
