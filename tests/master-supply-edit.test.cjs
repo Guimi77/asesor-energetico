@@ -115,7 +115,7 @@ function harness({ rows = [seed()], storage = null, rejectSave = false, rejectAl
     reloadCount: () => reloadCount,
     control: selector => document.querySelector(selector),
     title() {
-      const titles = [...document.querySelector('#companyGrid').innerHTML.matchAll(/class="holder-supply-row[^\"]*" data-cups="([^\"]+)"[^>]*><div><b>([^<]*)<\/b>/g)];
+      const titles = [...document.querySelector('#companyGrid').innerHTML.matchAll(/class="holder-supply-row[^\"]*" data-cups="([^\"]+)"[^>]*><div><button[^>]*class="supply-name-link"[^>]*><b>([^<]*)<\/b><\/button>/g)];
       const row = titles.find(match => match[1] === cups);
       assert.ok(row, 'the real client renderer must output the supply title');
       return row[2];
