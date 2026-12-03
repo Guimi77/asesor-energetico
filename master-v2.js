@@ -1641,6 +1641,9 @@
     status();
   }
 
+  // Never leave unmasked internal contact/bank data in the DOM after sign-out.
+  window.addEventListener('ibt-role-changed', () => renderClients());
+
   // Alerts load independently after authentication. Refresh indicators without altering the master.
   window.addEventListener('ibt-work-items-loaded', () => {
     if (['admin','staff'].includes(window.ibtCurrentProfile?.role)) renderClients();
