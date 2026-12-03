@@ -5,7 +5,7 @@
 })(typeof globalThis!=='undefined'?globalThis:this,function(){
   'use strict';
 
-  const REVISION='repsol-2026.09.21.1';
+  const REVISION='repsol-2026.12.03.1';
   const RETAILER='Repsol Comercializadora de Electricidad y Gas, S.L.U.';
   const clean=v=>String(v??'').replace(/\s+/g,' ').trim();
   const round2=n=>Math.round((Number(n)||0)*100)/100;
@@ -193,6 +193,17 @@
   function findLineAmount(lines,re){
     for(const line of lines||[]){if(!re.test(line))continue;const v=lastMoney(line);if(v!=null)return v;}return null;
   }
+  // PDF.js may split the total label and value into consecutive lines.
+  // Never borrow an amount from another labelled concept.
+  function findIsolatedNextLineAmount(lines,re){
+    for(let i=0;i<(lines||[]).length-1;i++){
+      const label=clean(lines[i]);
+      if(!re.test(label))continue;
+      const next=clean(lines[i+1]);
+      if(/^-?[\d.]+,\d{2}\s*€$/.test(next))return num(next);
+    }
+    return null;
+  }
   function lastDecimalAmount(value){
     const values=[...String(value||'').matchAll(/(-?[\d.]+,\d{2})(?!\d)/g)].map(m=>num(m[1])).filter(v=>v!=null);return values.length?values.at(-1):null;
   }
@@ -205,7 +216,7 @@
   function parseModernFinancials(pages){
     const p1=pages[0]||[],p2=pages[1]||[],text=textOf(flat(pages));
     const p1text=textOf(p1),p2text=textOf(p2);
-    const total=findLineAmount(p1,/Total\s+factura/i)??findLineAmount(p1,/TOTAL\s+FACTURA/i);
+    const total=findLineAmount(p2,/^Total\s+factura\b/i)??findLineAmount(p1,/^Total\s+factura\b/i)??findIsolatedNextLineAmount(p1,/^Total\s+factura$/i)??findIsolatedNextLineAmount(p2,/^Total\s+factura$/i);
     const paymentTotal=findLineAmount(p1,/Total\s+a\s+pagar/i)??findLineAmount(p2,/Total\s+a\s+pagar/i);
     const benefitCredit=findLineAmount(p1,/Cup[oó]n\s+saldo\s+Waylet/i)??findLineAmount(p2,/Cup[oó]n\s+saldo\s+Waylet/i)??0;
     const power=findLineAmount(p2,/T[eé]rmino\s+fijo/i)??findLineAmount(p1,/T[eé]rmino\s+fijo/i);
