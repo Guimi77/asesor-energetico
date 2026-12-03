@@ -208,6 +208,17 @@ function supplyExcessGuidance(data = {}) {
   }else{
     requirements.push('El histórico no identifica con suficiente seguridad en qué periodo ocurrió el exceso. Pediremos el desglose por horario; el máximo global no sirve para adjudicar un recargo a P1, P2 o P3.');
   }
+  // Peaks are observed demand, not a confirmed new contracted-power proposal.
+  // Existing low-voltage indirect metering must be checked, not automatically replaced
+  // or reclassified as medium voltage at an arbitrary 90 kW threshold.
+  const possibleLargeChange=evidence.findings
+    .filter(x=>x.maxMeasured!==null&&x.contracted!==null&&x.maxMeasured>=90&&x.maxMeasured>x.contracted)
+    .sort((a,b)=>b.maxMeasured-a.maxMeasured)[0];
+  if(possibleLargeChange){
+    requirements.push('Si el estudio recomienda contratar una potencia cercana a '+
+      fmt(possibleLargeChange.maxMeasured)+' kW (ahora constan '+
+      fmt(possibleLargeChange.contracted)+' kW en ese horario), habrá que comprobar con la distribuidora si se puede ampliar el suministro en baja tensión y si el contador, los transformadores de medida y la instalación actual admiten ese cambio. No significa que haya que pasar a media tensión ni sustituir el contador automáticamente.');
+  }
   requirements.push('Compararemos los recargos de cada horario con lo que costaría ajustar la potencia contratada o repartir mejor el funcionamiento de los equipos.');
   requirements.push('Antes de cambiar el contrato o hacer trabajos, comprobaremos cuál es la opción más económica y si la instalación la permite.');
   return {
