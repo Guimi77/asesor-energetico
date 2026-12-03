@@ -85,6 +85,9 @@ function harness({ rows = [seed()], storage = null, rejectSave = false, rejectAl
         for (const [input, field] of Object.entries(fields)) {
           if (Object.hasOwn(p, input)) row[field] = p[input] ?? '';
         }
+        // Model the database trigger: manual retailer remains authoritative
+        // until the dedicated clear RPC explicitly releases it.
+        if (row.manualRetailer) row.retailer = row.manualRetailer;
         central.set(p.cups, row);
       }
       if (name === 'clear_supply_retailer_manual') {
