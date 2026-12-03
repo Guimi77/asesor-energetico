@@ -278,3 +278,10 @@ body #companyGrid .holder-supply-row{
   body #clientesView .client-fixed-controls .client-column-headings{display:none!important}
   body #clientesView .client-fixed-controls{padding-bottom:4px}
 }
+
+/* Legacy mobile rule used to stick the last card of the old combined toolbar.
+   That card is now the nonsticky master actions card. */
+body #clientesView .client-toolbar-sticky > .card{
+  position:static!important;
+  top:auto!important;
+}
