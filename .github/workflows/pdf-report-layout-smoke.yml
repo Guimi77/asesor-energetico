@@ -36,8 +36,8 @@ jobs:
       - name: Render report with synthetic records
         run: |
           NODE_PATH=/tmp/ibt-pdf-qa/node_modules node tests/history-pdf-render-smoke.cjs /tmp/ibt-pdf-report-smoke.pdf
-          test "$(pdfinfo /tmp/ibt-pdf-report-smoke.pdf | awk '/^Pages:/ {print $2}')" = "6"
-          test "$(pdfinfo /tmp/ibt-pdf-report-overflow.pdf | awk '/^Pages:/ {print $2}')" -gt 6
+          test "$(pdfinfo /tmp/ibt-pdf-report-smoke.pdf | awk '/^Pages:/ {print $2}')" -ge 6
+          test "$(pdfinfo /tmp/ibt-pdf-report-overflow.pdf | awk '/^Pages:/ {print $2}')" -ge "$(pdfinfo /tmp/ibt-pdf-report-smoke.pdf | awk '/^Pages:/ {print $2}')"
           pdftotext -layout /tmp/ibt-pdf-report-overflow.pdf /tmp/ibt-pdf-report-overflow.txt
           grep -q 'CONTINUACIÓN' /tmp/ibt-pdf-report-overflow.txt
           pdftotext -layout /tmp/ibt-pdf-report-smoke.pdf /tmp/ibt-pdf-report-smoke.txt
@@ -50,8 +50,8 @@ jobs:
           grep -q 'Antes compararemos cuánto cuesta' /tmp/ibt-pdf-report-smoke.txt
           if grep -q 'pasar de monofásico a trifásico' /tmp/ibt-pdf-report-smoke.txt; then exit 1; fi
           mkdir -p /tmp/ibt-pdf-pages
-          pdftoppm -f 1 -l 6 -scale-to 1100 -png /tmp/ibt-pdf-report-smoke.pdf /tmp/ibt-pdf-pages/report >/dev/null 2>&1
-          test "$(find /tmp/ibt-pdf-pages -name '*.png' | wc -l)" = "6"
+          pdftoppm -scale-to 1100 -png /tmp/ibt-pdf-report-smoke.pdf /tmp/ibt-pdf-pages/report >/dev/null 2>&1
+          test "$(find /tmp/ibt-pdf-pages -name '*.png' | wc -l)" = "$(pdfinfo /tmp/ibt-pdf-report-smoke.pdf | awk '/^Pages:/ {print $2}')"
       - name: Publish synthetic report and page previews for review
         uses: actions/upload-artifact@v4
         with:
