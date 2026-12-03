@@ -29,7 +29,9 @@ test('action dropdown delegates to existing verified buttons, without implementi
   for(const name of ['Editar titular','Editar suministro','Nueva gestión','Archivar suministro','Eliminar suministro'])
     assert.ok(integration.includes(name),name);
   assert.match(integration,/integrated-supply-purge/);
-  assert.ok(integration.includes("document.querySelectorAll('#companyGrid .holder-supply-row[data-cups]').forEach"));
+  const menuSource=integration.slice(integration.indexOf('function integrateClientActionMenus()'),integration.indexOf('function integrateArchiveButtons()'));
+  assert.ok(menuSource.includes("document.querySelectorAll('#companyGrid .holder-supply-row[data-cups]').forEach"));
+  assert.ok(!menuSource.includes("$('#companyGrid .holder-supply-row[data-cups]').forEach"));
   assert.ok(integration.includes('const buttons = row.querySelectorAll(selector);'));
   assert.ok(!integration.includes('$document'), 'avoid accidental replacement of the legacy selector alias');
   assert.ok(integration.includes("const options=list.querySelectorAll('button');"));
