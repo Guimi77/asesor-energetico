@@ -47,14 +47,16 @@
     const rows = [];
     const size = 500;
     for (let offset=0; ;offset+=size) {
-      const {data,error} = await db.from(table).select('*').order('id').range(offset,offset+size-1);
+      const key = table === 'invoice_pricing_assessments' ? 'invoice_id' : 'id';
+      const {data,error} = await db.from(table).select('*').order(key).range(offset,offset+size-1);
       if (error) throw new Error('No se puede leer ' + table + ': ' + error.message);
       if (!Array.isArray(data)) throw new Error('Respuesta inválida en ' + table);
       rows.push(...data);
       if (data.length < size) break;
       if (offset >= 100000) throw new Error('Exportación excesivamente grande: ' + table);
     }
-    const ids = rows.map(x=>x.id);
+    const idKey = table === 'invoice_pricing_assessments' ? 'invoice_id' : 'id';
+    const ids = rows.map(x=>x[idKey]);
     if (new Set(ids).size !== ids.length) throw new Error('Se han encontrado IDs repetidos en ' + table);
     return rows;
   }
@@ -63,7 +65,8 @@
     // Lectura secuencial para evitar saturar las solicitudes a Supabase.
     for (const [table] of TABLES) tables[table] = await allRows(db,table);
     for (const [table] of TABLES) {
-      const {count,error} = await db.from(table).select('id',{head:true,count:'exact'});
+      const key = table === 'invoice_pricing_assessments' ? 'invoice_id' : 'id';
+      const {count,error} = await db.from(table).select(key,{head:true,count:'exact'});
       if (error || count == null || count !== tables[table].length) {
         throw new Error('El total de ' + table + ' no coincide. No se genera un Excel parcial.');
       }
