@@ -56,6 +56,123 @@ function reactiveGuidance() {
 /* Customer-specific report guidance. All facts come from validated historical
  * rows; tariff is not proof of actual phases, metering or CIE capacity.
  * Never propose a physical modification without a documented trigger. */
+// Tariff calendar: CNMC Circular 3/2020, art. 7, consolidated 06/02/2025.
+// Power-period windows depend on territory, season and day type. A monthly
+// maximum proves its tariff period, never the exact hour of the event.
+const PENINSULAR_PROVINCES=[
+  'ALAVA','ARABA','ALBACETE','ALICANTE','ALACANT','ALMERIA','ASTURIAS',
+  'AVILA','BADAJOZ','BARCELONA','BURGOS','CACERES','CADIZ','CANTABRIA',
+  'CASTELLON','CASTELLO','CIUDAD REAL','CORDOBA','CUENCA','GIRONA',
+  'GRANADA','GUADALAJARA','GIPUZKOA','GUIPUZCOA','HUELVA','HUESCA',
+  'JAEN','LA CORUNA','A CORUNA','LEON','LLEIDA','LUGO','MADRID','MALAGA',
+  'MURCIA','NAVARRA','OURENSE','ORENSE','PALENCIA','PONTEVEDRA','LA RIOJA',
+  'SALAMANCA','SEGOVIA','SEVILLA','SORIA','TARRAGONA','TERUEL','TOLEDO',
+  'VALENCIA','VALENCIA','VALLADOLID','VIZCAYA','BIZKAIA','ZAMORA','ZARAGOZA'
+];
+const normText=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
+function territoryFromSupply(supply={}){
+  const explicit=normText(supply.tariff_zone||supply.electricity_zone||supply.territory);
+  if(['PENINSULA','PENINSULAR'].includes(explicit))return 'peninsula';
+  if(['BALEARES','ILLES BALEARS'].includes(explicit))return 'baleares';
+  if(['CANARIAS','CANARY ISLANDS'].includes(explicit))return 'canarias';
+  const address=normText(supply.address);
+  // Province in parenthesis is the strongest available address cue.
+  const province=(address.match(/\(([^()]*)\)\s*$/)||[])[1];
+  if(province){
+    if(['ILLES BALEARS','BALEARES'].includes(province))return 'baleares';
+    if(['LAS PALMAS','SANTA CRUZ DE TENERIFE'].includes(province))return 'canarias';
+    if(PENINSULAR_PROVINCES.includes(province))return 'peninsula';
+  }
+  if(/\b(ILLES BALEARS|BALEARES|MALLORCA|MENORCA|IBIZA|EIVISSA|FORMENTERA)\b/.test(address))return 'baleares';
+  if(/\b(CANARIAS|TENERIFE|GRAN CANARIA|LANZAROTE|FUERTEVENTURA|LA GOMERA|EL HIERRO)\b/.test(address))return 'canarias';
+  // If the province is not accredited, never guess from a CUPS prefix.
+  return null;
+}
+const HIGH={peninsula:[1,2,7,12],baleares:[6,7,8,9],canarias:[7,8,9,10]};
+const MIDHIGH={peninsula:[3,11],baleares:[5,10],canarias:[11,12]};
+const MID={peninsula:[6,8,9],baleares:[1,2,12],canarias:[1,2,3]};
+function season(zone,month){
+  if(HIGH[zone]?.includes(month))return 'A';
+  if(MIDHIGH[zone]?.includes(month))return 'B';
+  if(MID[zone]?.includes(month))return 'B1';
+  return 'C';
+}
+const TIMEBLOCKS={
+  peninsula:{early:'09:00-14:00 y 18:00-22:00',shoulder:'08:00-09:00, 14:00-18:00 y 22:00-24:00'},
+  baleares:{early:'10:00-15:00 y 18:00-22:00',shoulder:'08:00-10:00, 15:00-18:00 y 22:00-24:00'},
+  canarias:{early:'10:00-15:00 y 18:00-22:00',shoulder:'08:00-10:00, 15:00-18:00 y 22:00-24:00'}
+};
+// Values are the P-number for each daytime band in working days per season.
+const DAY_PERIODS={
+  peninsula:{A:[1,2],B:[2,3],B1:[3,4],C:[4,5]},
+  baleares:{A:[1,2],B:[2,3],B1:[3,4],C:[4,5]},
+  canarias:{A:[1,3],B:[2,3],B1:[2,4],C:[4,5]}
+};
+const MONTHS_ES=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+function invoiceMonths(row){
+  const a=String(row.billing_start||''),b=String(row.billing_end||'');
+  if(!/^\d{4}-\d\d-\d\d$/.test(a)||!/^\d{4}-\d\d-\d\d$/.test(b)||a>b)return [];
+  let y=Number(a.slice(0,4)),m=Number(a.slice(5,7));const ey=Number(b.slice(0,4)),em=Number(b.slice(5,7)),out=[];
+  // Bound suspicious spans; never expand unverified history indefinitely.
+  for(let n=0;n<36&&(y<ey||(y===ey&&m<=em));n++){
+    out.push({year:y,month:m});m++;if(m>12){m=1;y++;}
+  }
+  return out;
+}
+function periodHours(period,zone,months){
+  if(!zone||!DAY_PERIODS[zone]||!Number.isInteger(period)||period<1||period>6)return null;
+  const byWindow=new Map();
+  for(const {month} of months){
+    const type=season(zone,month),bands=DAY_PERIODS[zone][type];
+    const windows=[];
+    if(period===6)windows.push('00:00-08:00');
+    if(period===bands[0])windows.push(TIMEBLOCKS[zone].early);
+    if(period===bands[1])windows.push(TIMEBLOCKS[zone].shoulder);
+    if(!windows.length)continue;
+    const label=windows.join(' y ');
+    if(!byWindow.has(label))byWindow.set(label,new Set());
+    byWindow.get(label).add(month);
+  }
+  if(!byWindow.size)return null;
+  const descriptions=[...byWindow].map(([hours,monthSet])=>
+    [...monthSet].sort((a,b)=>a-b).map(m=>MONTHS_ES[m-1]).join(', ')+': '+hours);
+  if(period===6)descriptions.push('sábados, domingos y festivos nacionales aplicables: todo el día');
+  return descriptions.join('; ');
+}
+function supplyPowerPeriodEvidence(data={}){
+  const rows=Array.isArray(data.rows)?data.rows:[];
+  const zone=territoryFromSupply(data.supply),periods=new Map();
+  for(const row of rows){
+    if(!/^([36]\.\d+TD)$/i.test(String(row.tariff||'').replace(/\s+/g,'')))continue;
+    const contract=new Map(),meter=new Map(),charges=new Map();
+    for(const entry of row.invoice_power_periods||[]){
+      const p=Number(entry.period),value=numeric(entry.contracted_kw);
+      if(Number.isInteger(p)&&p>=1&&p<=6&&value!==null&&value>0)contract.set(p,value);
+    }
+    for(const entry of row.invoice_maximeters||[]){
+      const p=Number(entry.period),value=numeric(entry.maximeter_kw);
+      if(entry.reliable===true&&Number.isInteger(p)&&p>=1&&p<=6&&value!==null&&value>=0)meter.set(p,Math.max(value,meter.get(p)??0));
+    }
+    for(const entry of row.invoice_excesses||[]){
+      const p=Number(entry.period),value=numeric(entry.amount_eur);
+      if(Number.isInteger(p)&&p>=1&&p<=6&&value!==null&&value>0)charges.set(p,(charges.get(p)||0)+value);
+    }
+    for(const p of new Set([...contract.keys(),...meter.keys(),...charges.keys()])){
+      if(!periods.has(p))periods.set(p,{period:p,charges:0,chargedInvoices:0,maxMeasured:null,contracted:null,exceedingInvoices:0,months:[]});
+      const stat=periods.get(p),charged=charges.get(p)||0,measured=meter.get(p),agreed=contract.get(p);
+      if(charged>0){stat.charges+=charged;stat.chargedInvoices++;}
+      if(measured!==undefined&&agreed!==undefined&&measured>agreed){
+        stat.exceedingInvoices++;
+        if(stat.maxMeasured===null||measured>stat.maxMeasured){stat.maxMeasured=measured;stat.contracted=agreed;}
+      }
+      if(charged>0||(measured!==undefined&&agreed!==undefined&&measured>agreed))stat.months.push(...invoiceMonths(row));
+    }
+  }
+  const findings=[...periods.values()].filter(x=>x.charges>0||x.exceedingInvoices>0)
+    .sort((a,b)=>b.charges-a.charges||b.exceedingInvoices-a.exceedingInvoices||a.period-b.period);
+  return {zone,findings:findings.map(x=>({...x,hours:periodHours(x.period,zone,x.months)}))};
+}
+
 function supplyExcessGuidance(data = {}) {
   const rows=Array.isArray(data.rows)?data.rows:[];
   const charged=rows.filter(r=>(numeric(r.excess_cost_eur)??0)>0);
