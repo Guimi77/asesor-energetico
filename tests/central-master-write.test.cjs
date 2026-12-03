@@ -397,7 +397,8 @@ test('client alias follows legal holder name, preserving alphabetical reading', 
   const match = master.match(/const holderLabel =[\s\S]*?return `<details class="holder-folder"/);
   assert.ok(match, 'holder display label must exist');
   const label = match[0];
-  assert.match(label, /holder\.name \+ ' \\(' \+ alias \+ '\\)'/);
-  assert.doesNotMatch(label, /'\\(' \+ alias \+ '\\) ' \+ holder\.name/);
-  assert.match(master, /a\.client\.localeCompare\(b\.client, 'es'\) \|\| a\.name\.localeCompare\(b\.name, 'es'\)/);
+  assert.ok(label.includes("? holder.name + ' (' + alias + ')'"), 'alias must follow the holder name');
+  assert.ok(!label.includes("? '(' + alias + ') ' + holder.name"), 'alias must not precede the holder');
+  assert.ok(master.includes("a.client.localeCompare(b.client, 'es') || a.name.localeCompare(b.name, 'es')"),
+    'sorting must still use original client and holder names');
 });
