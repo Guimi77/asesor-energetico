@@ -402,3 +402,29 @@ test('client alias follows legal holder name, preserving alphabetical reading', 
   assert.ok(master.includes("a.client.localeCompare(b.client, 'es') || a.name.localeCompare(b.name, 'es')"),
     'sorting must still use original client and holder names');
 });
+
+test('retailer name uses distinct muted colors without changing stored names or badges', () => {
+  const css = fs.readFileSync(path.join(root, 'styles.css'), 'utf8');
+  const vm = require('node:vm');
+  const begin = master.indexOf('  function retailerColorClass(value) {');
+  const end = master.indexOf('\n  const STORAGE =', begin);
+  assert.ok(begin > 0 && end > begin, 'retailer classification must be a pure view helper');
+  const classifier = vm.runInNewContext(master.slice(begin, end) + '\nretailerColorClass');
+  for (const [name, expected] of [
+    ['ENERGIA BT', 'retailer-bt'],
+    ['Energía BT', 'retailer-bt'],
+    ['ELECTRICA BT MALLORCA SL', 'retailer-bt'],
+    ['FENIE ENERGIA', 'retailer-fenie'],
+    ['Feníe Energía S.A.', 'retailer-fenie'],
+    ['IBERDROLA CLIENTES, S.A.U.', 'retailer-other'],
+    ['SOM ENERGIA, SCCL', 'retailer-other'],
+    ['REPSOL', 'retailer-other'],
+    ['', 'retailer-unknown']
+  ]) assert.equal(classifier(name), expected, name);
+  assert.ok(master.includes('class="supply-retailer-name ' + '$' + '{retailerColorClass(retailer)}"'));
+  assert.ok(master.includes('$' + '{esc(retailer)}</strong>' + '$' + '{manualTag}'), 'keep name escaped and manual badge independent');
+  for (const cls of ['retailer-bt','retailer-fenie','retailer-other','retailer-unknown']) {
+    assert.ok(css.includes('.supply-retailer-name.' + cls), 'missing CSS for ' + cls);
+  }
+  assert.ok(css.includes('#087b78') && css.includes('#367b4b') && css.includes('#a54c50'));
+});
