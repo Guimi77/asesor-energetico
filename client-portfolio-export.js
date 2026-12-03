@@ -235,7 +235,7 @@
       sheet(wb,'Cartera para análisis',mainHeaders,mainRows(tables,secret));
       const filename='ELECTRICA_BT_Cartera_Clientes_'+new Date().toISOString().slice(0,10)+'.xlsx';
       window.XLSX.writeFile(wb,filename);
-      progress('Excel generado. Revisa las descargas del navegador.');
+      progress('');
     } catch(error) {
       const wasCancelled=controller.signal.aborted;
       if(!wasCancelled)controller.abort();
