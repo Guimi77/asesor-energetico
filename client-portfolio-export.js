@@ -131,7 +131,13 @@
       }
     }
   }
-  const mainHeaders = [
+  const technicalColumns = new Set([
+    'ID cliente','ID titular','ID suministro','ID grupo','Origen potencias',
+    'Notas cliente','Notas titular','Notas suministro',
+    'Creación cliente','Actualización cliente','Creación titular','Actualización titular',
+    'Creación suministro','Actualización suministro'
+  ]);
+  const allMainHeaders = [
     'ID cliente','Cliente / grupo','Alias cliente','Tipo cliente','NIF cliente','Referencia cliente','Estado cliente',
     'Email cliente','Teléfono cliente','IBAN cliente',
     'ID titular','Titular','NIF titular','Estado titular','Email titular','Teléfono titular','IBAN titular',
@@ -145,6 +151,7 @@
     'Notas cliente','Notas titular','Notas suministro',
     'Creación cliente','Actualización cliente','Creación titular','Actualización titular','Creación suministro','Actualización suministro'
   ];
+  const mainHeaders = allMainHeaders.filter(label => !technicalColumns.has(label));
   function strength(raw,index) {
     const value=raw?.['P'+index] ?? raw?.['p'+index] ?? null;
     return value==null || value==='' ? '' : Number.isFinite(Number(value)) ? Number(value) : safe(value);
@@ -176,8 +183,8 @@
         c?.notes,h?.notes,s?.notes,
         c?.created_at,c?.updated_at,h?.created_at,h?.updated_at,s?.created_at,s?.updated_at
       ];
-      if(data.length!==mainHeaders.length)throw new Error('Columnas de cartera incoherentes');
-      rows.push(data.map(safe));
+      if(data.length!==allMainHeaders.length)throw new Error('Columnas de cartera incoherentes');
+      rows.push(data.filter((_,index)=>!technicalColumns.has(allMainHeaders[index])).map(safe));
     };
     for(const c of t.clients) {
       const holders=hByC.get(c.id) || [];
@@ -219,7 +226,7 @@
   }
   function buildWorkbook(t,secret) {
     const wb=window.XLSX.utils.book_new();
-    sheet(wb,'Cartera completa',mainHeaders,mainRows(t,secret));
+    sheet(wb,'Cartera para análisis',mainHeaders,mainRows(t,secret));
     for(const [table,label] of TABLES) records(wb,label,t[table]);
     records(wb,'Contactos privados',contactRows(secret),['tipo','id','correo','telefono','iban']);
     records(wb,'Alias clientes',Object.entries(secret.aliases.clients).map(([client_id,alias])=>({client_id,alias})));
@@ -232,7 +239,7 @@
       ['Fuente','Supabase · asesor-energetico · datos accesibles a la sesión administradora'],
       ['Documentos','Solo metadatos de PDFs guardados. Los binarios de documentos no se incluyen en este Excel.'],
       ['Sin datos','Celda vacía significa no disponible; nunca se interpreta como cero real.'],
-      ['Cliente / titular / CUPS','Cada relación conserva sus IDs. Una fila por suministro y filas adicionales para entidades sin suministro.'],
+      ['Cliente / titular / CUPS','La primera hoja es para análisis y oculta IDs, notas internas y marcas de tiempo. Las hojas de detalle conservan las relaciones originales para trazabilidad.'],
       ['Confidencialidad','Archivo con IBAN y datos personales: guardar en ubicación privada y no compartir sin autorización.'],
       ...TABLES.map(([key,label])=>['Registros: '+label,t[key].length]),
       ['Registros: Contactos privados',contactRows(secret).length],
