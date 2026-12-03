@@ -42,9 +42,11 @@ test('archived clients are excluded from new user assignments', () => {
   assert.match(auth, /from\('clients'\).*?eq\('status','active'\)/s);
 });
 
-test('pilot cache reads active central records and refreshes after lifecycle changes', () => {
+test('pilot reads active client and holder records plus non-archived supplies', () => {
   const activeFilters = pilot.match(/\.eq\('status', 'active'\)/g) || [];
-  assert.ok(activeFilters.length >= 3);
+  assert.equal(activeFilters.length, 2, 'clients and holders must remain active');
+  assert.match(pilot, /\.in\('status', \['active', 'inactive'\]\)/, 'inactive supplies must be visible to admins');
+  assert.match(pilot, /status: supply\.status === 'active' \? 'ACTIVO' : 'INACTIVO'/, 'the real supply state must be preserved');
   assert.match(pilot, /ibt-central-data-changed/);
 });
 

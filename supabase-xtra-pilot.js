@@ -52,13 +52,13 @@
     return 'EMPRESA';
   }
 
-  async function loadActiveSupplies(supabase, holderIds) {
+  async function loadVisibleSupplies(supabase, holderIds) {
     if (!holderIds.length) return [];
     const { data, error } = await supabase
       .from('supplies')
       .select('id,holder_id,cups,supply_name,address,city,province,postal_code,current_tariff,current_contract_number,current_retailer,manual_retailer,current_distributor,contracted_power_kw,max_contractable_power_kw,power_profile_source,status')
       .in('holder_id', holderIds)
-      .eq('status', 'active')
+      .in('status', ['active', 'inactive'])
       .order('cups');
     if (error) throw error;
     return data || [];
@@ -308,7 +308,7 @@
         }
 
         const holderIds = holders.map((holder) => holder.id);
-        const supplies = await loadActiveSupplies(supabase, holderIds);
+        const supplies = await loadVisibleSupplies(supabase, holderIds);
         return { activeClients, holders, supplies };
       }
 
@@ -406,7 +406,7 @@
           p6: supply.contracted_power_kw?.P6 ?? '',
           maxContractablePower: supply.max_contractable_power_kw ?? '',
           powerProfileSource: supply.power_profile_source || '',
-          status: 'ACTIVO',
+          status: supply.status === 'active' ? 'ACTIVO' : 'INACTIVO',
           source: 'Supabase · Base central',
         });
       }
@@ -452,12 +452,16 @@
       const cacheText = !legacyPending
         ? ` · caché alineada con Supabase${cachePruned ? ` · ${cachePruned} registro${cachePruned === 1 ? '' : 's'} local${cachePruned === 1 ? '' : 'es'} archivado${cachePruned === 1 ? '' : 's'} y retirado${cachePruned === 1 ? '' : 's'} de la caché activa por no estar en central` : ''}`
         : '';
-      setStatus(`${activeClients.length} clientes · ${holders.length} titulares · ${supplies.length} CUPS activos leídos. ${added} nuevos en caché local · ${enriched} completados · ${unchanged} sin cambios${blocked ? ` · ${blocked} bloqueados` : ''}${legacyText}${pendingText}${pendingDetailText}${cacheText}. Fuente central: Supabase; sin almacenar PDFs.`, legacyPending ? 'error' : 'ok');
+      const activeSupplyCount = supplies.filter((supply) => supply.status === 'active').length;
+      const inactiveSupplyCount = supplies.length - activeSupplyCount;
+      setStatus(`${activeClients.length} clientes · ${holders.length} titulares · ${activeSupplyCount} CUPS activos leídos${inactiveSupplyCount ? ` · ${inactiveSupplyCount} CUPS inactivo${inactiveSupplyCount === 1 ? '' : 's'} visible${inactiveSupplyCount === 1 ? '' : 's'}` : ''}. ${added} nuevos en caché local · ${enriched} completados · ${unchanged} sin cambios${blocked ? ` · ${blocked} bloqueados` : ''}${legacyText}${pendingText}${pendingDetailText}${cacheText}. Fuente central: Supabase; sin almacenar PDFs.`, legacyPending ? 'error' : 'ok');
 
       const detail = {
         clients: activeClients.length,
         holders: holders.length,
         supplies: supplies.length,
+        activeSupplies: activeSupplyCount,
+        inactiveSupplies: inactiveSupplyCount,
         legacyMigrated: legacy.migrated,
         legacyMigrationFailed: legacy.failed,
         legacyIdentityUnresolved: legacy.unresolved,

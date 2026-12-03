@@ -41,6 +41,7 @@ function buildHarness(role = 'admin', options = {}) {
       { id: 's-xtra-2', holder_id: 'holder-xtra-2', cups: 'ES0000000000000002AA', supply_name: 'XTRA 2', address: 'B', city: 'Palma', province: 'Illes Balears', postal_code: '07000', current_tariff: '3.0TD', current_contract_number: 'X2', current_retailer: 'FENIE', current_distributor: 'D1', status: 'active' },
       { id: 's-guillem', holder_id: 'holder-guillem', cups: 'ES0000000000000003AA0F', supply_name: 'Guillem', address: 'C', city: 'Palma', province: 'Illes Balears', postal_code: '07000', current_tariff: '2.0TD', current_contract_number: 'G1', current_retailer: 'ENDESA', current_distributor: 'D2', status: 'active' },
       { id: 's-maria', holder_id: 'holder-maria', cups: 'ES0000000000000004AA', supply_name: 'Maria', address: 'D', city: 'Esporles', province: 'Illes Balears', postal_code: '07190', current_tariff: '2.0TD', current_contract_number: 'M1', current_retailer: 'ENDESA', current_distributor: 'D2', status: 'active' },
+      ...(options.extraCentralSupplies || []),
     ],
   };
 
@@ -260,6 +261,35 @@ function buildHarness(role = 'admin', options = {}) {
 test('retailer manual override is represented in central sync script',()=>{
   assert.match(source,/manual_retailer/);
   assert.match(source,/manualRetailer: supply\.manual_retailer \|\| ''/);
+});
+
+test('inactive pending ATR supplies remain visible without being marked active or migrated twice', async () => {
+  const pending = {
+    id: 's-pending-atr', holder_id: 'holder-albert', cups: 'ES0000000000000009AA',
+    supply_name: 'PENDIENTE ATR', address: 'DIRECCION SINTETICA DE PRUEBA', city: 'PALMA', province: 'BALEARS',
+    current_tariff: '3.0TD', current_contract_number: 'CONTRATO-SINTETICO-1', status: 'inactive',
+  };
+  const { window, calls, replacements, status, datasets } = buildHarness('admin', {
+    extraCentralSupplies: [pending],
+    extraLocalRows: [{
+      client: 'CLIENTE PRUEBA TRES', clientTaxId: '00000002W',
+      company: 'CLIENTE PRUEBA TRES', holderTaxId: '00000002W',
+      cups: pending.cups, status: 'INACTIVO', source: 'Supabase · Base central',
+    }],
+  });
+  await window.CentralSupabaseMaster.reload();
+  const statusQuery = calls.find((call) => call.table === 'supplies' && call.op === 'in' && call.column === 'status');
+  assert.ok(statusQuery, 'sync must request active and inactive records explicitly');
+  assert.deepEqual(Array.from(statusQuery.value), ['active', 'inactive']);
+  const rows = replacements.at(-1);
+  assert.ok(rows, 'central master should replace stale local cache');
+  const matched = rows.filter((row) => row.cups === pending.cups);
+  assert.equal(matched.length, 1, 'a pending CUPS must not be duplicated');
+  assert.equal(matched[0].status, 'INACTIVO', 'pending activation must not be represented as active');
+  assert.equal(matched[0].contract, 'CONTRATO-SINTETICO-1');
+  assert.ok(rows.some((row) => row.status === 'ACTIVO'), 'existing active supplies remain active');
+  assert.match(status.innerHTML, /1 CUPS inactivo visible/);
+  assert.equal(datasets.supplies.filter((row) => row.cups === pending.cups).length, 1);
 });
 
 test('admin reconciles every eligible legacy CUPS across every active client without duplicating holders', async () => {
