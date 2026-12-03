@@ -606,7 +606,7 @@
 
     grid.querySelectorAll('.holder-supply-history-link').forEach((row) => {
       row.addEventListener('click', (event) => {
-        if (event.target.closest('button, a, input, select, textarea')) return;
+        if (event.target.closest('button, a, input, select, textarea, .client-actions-menu')) return;
         void openSupplyHistory(row);
       });
       row.addEventListener('keydown', (event) => {
