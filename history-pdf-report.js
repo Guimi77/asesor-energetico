@@ -302,6 +302,17 @@ function renderTechnicalRequirements(doc,data,logo,kind){
   const rules=root.IBTTechnicalFieldActions || (typeof require==='function'?require('./technical-field-actions.js'):null);
   if(!rules)throw Error('Falta el núcleo de actuaciones técnicas; no se puede generar un informe incompleto.');
   const guidance=kind==='excess'?rules.supplyExcessGuidance(data):rules.supplyReactiveGuidance(data);
+  const section=kind==='excess'?'Requisitos potencia':'Requisitos reactiva';
+  const textHeight=(value,width,size,leading=1.28)=>{
+    doc.setFont('helvetica','normal');
+    doc.setFontSize(size);
+    return doc.splitTextToSize(String(value??''),width).length*size*.352778*leading;
+  };
+  const pageEnd=258; // 267: disclaimer; 278: fixed corporate footer
+  const finishPage=()=>{
+    txt(doc,'Las facturas indican qué se ha cobrado, pero no permiten saber qué obras o reparaciones hacen falta.',14,268,7.2,BRAND.muted,false,{maxWidth:180});
+    footer(doc,data,section);
+  };
   pageShell(doc,data,logo,kind==='excess'?'Requisitos · Potencia':'Requisitos · Reactiva');
   heading(doc,'Qué podemos hacer para reducir estos recargos',kind==='excess'
     ?'Pasos para comprobar si conviene cambiar la potencia contratada'
@@ -311,19 +322,34 @@ function renderTechnicalRequirements(doc,data,logo,kind){
   wrapped(doc,guidance.explanation,18,87,173,8.5,BRAND.dark);
   txt(doc,'QUÉ VAMOS A COMPROBAR Y EN QUÉ ORDEN',14,113,9,BRAND.teal,true);
   let y=123;
+  function nextPage(){
+    finishPage();
+    pageShell(doc,data,logo,kind==='excess'?'Requisitos · Potencia (continuación)':'Requisitos · Reactiva (continuación)');
+    txt(doc,'Qué podemos hacer para reducir estos recargos',14,58,14,BRAND.dark,true);
+    txt(doc,'CONTINUACIÓN · QUÉ VAMOS A COMPROBAR',14,72,9,BRAND.teal,true);
+    y=84;
+  }
+  function ensureSpace(height){
+    if(y+height>pageEnd)nextPage();
+  }
   guidance.requirements.forEach((item,index)=>{
+    const height=Math.max(19,textHeight(item,160,8.5)+9);
+    ensureSpace(height);
     txt(doc,String(index+1).padStart(2,'0'),16,y,8.5,BRAND.orange,true);
-    const bottom=wrapped(doc,item,30,y,160,8.5,BRAND.dark);
-    y=Math.max(y+19,bottom+9);
+    wrapped(doc,item,30,y,160,8.5,BRAND.dark);
+    y+=height;
   });
-  y=Math.max(y+1,210);
+  const costHeight=9+8+textHeight(guidance.costs,181,8.5)+11;
+  const statusHeight=Math.max(25,14+textHeight(guidance.status,175,8)+5);
+  // Keep the spending decision and pending checks together on one page.
+  y+=4;
+  ensureSpace(costHeight+statusHeight+7);
   txt(doc,'ANTES DE GASTAR DINERO',14,y,9,BRAND.teal,true);
   y=wrapped(doc,guidance.costs,14,y+8,181,8.5,BRAND.dark)+10;
-  rect(doc,13,y,184,25,BRAND.cream,BRAND.line);
+  rect(doc,13,y,184,statusHeight,BRAND.cream,BRAND.line);
   txt(doc,'QUÉ FALTA POR CONFIRMAR',17,y+7,8,BRAND.orange,true);
   wrapped(doc,guidance.status,17,y+14,175,8,BRAND.dark);
-  txt(doc,'Las facturas indican qué se ha cobrado, pero no permiten saber qué obras o reparaciones hacen falta.',14,276,7.2,BRAND.muted);
-  footer(doc,data,kind==='excess'?'Requisitos potencia':'Requisitos reactiva');
+  finishPage();
 }
 function renderSupply(jsPDF,data,logo){
   const doc=new jsPDF({orientation:'portrait',unit:'mm',format:'a4'});
