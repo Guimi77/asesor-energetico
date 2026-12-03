@@ -47,9 +47,9 @@ test('3.0TD and 6.1TD excess guidance never invents monophase conversion or mete
     const guidance=actions.supplyExcessGuidance(report);
     assert.match(guidance.requirements.join(' '),/2 de 2 facturas/);
     assert.match(guidance.requirements.join(' '),/23/);
-    assert.match(guidance.requirements.join(' '),new RegExp(tariff.replace('.','\\.')));
+    assert.match(guidance.requirements.join(' '),/en determinados momentos/);
     assert.doesNotMatch(guidance.requirements.join(' '),/pasar de monofásico|medida indirecta|sustitución del equipo/);
-    assert.match(guidance.status,/No se presupone conversión/);
+    assert.match(guidance.status,/Todavía no se ha decidido/);
   }
 });
 test('reactive sheet only proposes measured diagnosis, not incompatible equipment solutions',()=>{
@@ -59,10 +59,24 @@ test('reactive sheet only proposes measured diagnosis, not incompatible equipmen
   assert.match(guidance.requirements.join(' '),/3 de 3 facturas/);
   assert.match(guidance.requirements.join(' '),/187,57/);
   assert.doesNotMatch(guidance.requirements.join(' '),/instalar una batería|desconectar etapas|filtros/);
-  assert.match(guidance.status,/sin medir/);
+  assert.match(guidance.status,/Aún no se ha confirmado/);
 });
 test('missing technical measurements stay missing instead of becoming physical assumptions',()=>{
   const guidance=actions.supplyExcessGuidance({rows:[{tariff:'6.1TD',excess_cost_eur:7}]});
-  assert.match(guidance.requirements.join(' '),/no permite una comparación técnica completa/);
+  assert.match(guidance.requirements.join(' '),/faltan datos para hacer una comparación fiable/);
   assert.doesNotMatch(guidance.requirements.join(' '),/43,65|63 A|monofásico/);
+});
+
+test('The client-facing explanations use ordinary language and keep the evidence',()=>{
+  const power=actions.supplyExcessGuidance({rows:[{excess_cost_eur:120,tariff:'3.0TD',invoice_power_periods:[{contracted_kw:17}],invoice_maximeters:[{reliable:true,maximeter_kw:51}]}]});
+  const reactive=actions.supplyReactiveGuidance({rows:[{reactive_cost_eur:85}]});
+  for(const guidance of [power,reactive]){
+    assert.equal(guidance.requirements.length,4);
+    assert.doesNotMatch([guidance.title,guidance.explanation,...guidance.requirements,guidance.costs,guidance.status].join(' '),
+      /\\bCIE\\b|\\bP1-P6\\b|\\bpeaje\\b|\\bcapacitiva\\b|\\binductiva\\b|\\bcompensación\\b|\\bcuarto-horaria\\b/i);
+  }
+  assert.match(power.requirements.join(' '),/51 kW/);
+  assert.match(power.requirements.join(' '),/17 kW/);
+  assert.match(reactive.requirements.join(' '),/85,00 €/);
+  assert.match(reactive.requirements.join(' '),/Un técnico/);
 });
