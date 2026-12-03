@@ -176,25 +176,39 @@ function supplyPowerPeriodEvidence(data={}){
 function supplyExcessGuidance(data = {}) {
   const rows=Array.isArray(data.rows)?data.rows:[];
   const charged=rows.filter(r=>(numeric(r.excess_cost_eur)??0)>0);
-  const powers=rows.flatMap(r=>Array.isArray(r.invoice_power_periods)?r.invoice_power_periods:[])
-    .map(p=>numeric(p.contracted_kw)).filter(p=>p!==null&&p>0);
-  const measured=rows.flatMap(r=>Array.isArray(r.invoice_maximeters)?r.invoice_maximeters:[])
-    .filter(p=>p.reliable===true).map(p=>numeric(p.maximeter_kw)).filter(p=>p!==null&&p>=0);
+  const evidence=supplyPowerPeriodEvidence(data);
   const fmt=v=>v.toLocaleString('es-ES',{maximumFractionDigits:2});
   const requirements=[
-    'En '+charged.length+' de '+rows.length+' facturas se ha pagado un recargo por usar mucha potencia en determinados momentos. Revisaremos cuándo sucede.',
-    powers.length&&measured.length
-      ? 'El contador registró hasta '+fmt(Math.max(...measured))+' kW y el contrato indica hasta '+fmt(Math.max(...powers))+' kW. Compararemos cada horario por separado: estas dos cifras generales no bastan para decidir.'
-      : 'Pediremos el registro de los momentos de mayor uso y la potencia contratada en cada horario, porque faltan datos para hacer una comparación fiable.',
-    'Calcularemos qué cuesta más: mantener esos recargos, contratar algo más de potencia en ciertos horarios o intentar evitar que varios equipos funcionen a la vez.',
-    'Si alguna opción interesa, comprobaremos con la compañía eléctrica si puede hacerse tal como está la instalación. No se propone ninguna obra por adelantado.'
+    'En '+charged.length+' de '+rows.length+' facturas se ha pagado un recargo por usar mucha potencia en determinados momentos.'
   ];
+  if(evidence.findings.length){
+    const shown=evidence.findings.slice(0,2);
+    for(const finding of shown){
+      const p='P'+finding.period;
+      let description=finding.charges>0
+        ? 'En '+p+' constan '+fmt(finding.charges)+' € de recargos desglosados en '+finding.chargedInvoices+' facturas.'
+        : 'En '+p+' hay medidas fiables por encima de la potencia contratada, aunque no consta un importe de recargo asignado a ese periodo.';
+      if(finding.maxMeasured!==null&&finding.contracted!==null)
+        description+=' En una misma factura se midieron '+fmt(finding.maxMeasured)+' kW frente a '+fmt(finding.contracted)+' kW contratados.';
+      description+=finding.hours
+        ? ' En los meses revisados, el horario de '+p+' es '+finding.hours+'. Este horario no indica la hora exacta del pico.'
+        : ' El horario exacto de este periodo no puede asignarse sin confirmar la zona y las fechas.';
+      requirements.push(description);
+    }
+    if(evidence.findings.length>2)
+      requirements.push('También hay indicios en otros '+(evidence.findings.length-2)+' periodos. Se revisarán en el detalle del histórico.');
+  }else{
+    requirements.push('El histórico no identifica con suficiente seguridad en qué periodo ocurrió el exceso. Pediremos el desglose por horario; el máximo global no sirve para adjudicar un recargo a P1, P2 o P3.');
+  }
+  requirements.push('Compararemos los recargos de cada horario con lo que costaría ajustar la potencia contratada o repartir mejor el funcionamiento de los equipos.');
+  requirements.push('Antes de cambiar el contrato o hacer trabajos, comprobaremos cuál es la opción más económica y si la instalación la permite.');
   return {
     title:'Recargos por usar demasiada potencia a la vez',
-    explanation:'Algunas facturas incluyen un coste extra. Primero queremos saber cuándo ocurre y cuál es la forma más económica de evitarlo.',
-    requirements,
-    costs:'Compararemos el dinero pagado por recargos con el coste de cada opción. Si hiciera falta algún trabajo, se explicará y presupuestará por separado.',
-    status:'Falta revisar el consumo por horarios y comparar opciones. Todavía no se ha decidido cambiar el contrato ni hacer obras.'
+    explanation:'Usamos los periodos y las medidas guardados en las facturas, no los valores resumidos de una gráfica.',
+    requirements, costs:'Compararemos los recargos reales con el coste de cada opción. Cualquier trabajo necesario se presupuestará por separado.',
+    status:evidence.findings.length
+      ? 'Identificados los periodos que muestran recargos o medidas superiores a lo contratado. Falta confirmar el momento exacto del pico con el registro del contador.'
+      : 'No se puede identificar el periodo con seguridad a partir de los datos disponibles. Falta el desglose de las medidas por horario.'
   };
 }
 function supplyReactiveGuidance(data = {}) {
@@ -216,7 +230,7 @@ function supplyReactiveGuidance(data = {}) {
   };
 }
 
-const api=Object.freeze({powerChange,excessGuidance,reactiveGuidance,supplyExcessGuidance,supplyReactiveGuidance});
+const api=Object.freeze({powerChange,excessGuidance,reactiveGuidance,supplyExcessGuidance,supplyReactiveGuidance,supplyPowerPeriodEvidence,periodHours,territoryFromSupply});
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 else root.IBTTechnicalFieldActions=api;
 })(typeof globalThis!=='undefined'?globalThis:this);
