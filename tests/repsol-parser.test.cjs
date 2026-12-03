@@ -37,7 +37,6 @@ test('modern recupera Total factura de línea siguiente sin confundir total a pa
  const split=JSON.parse(JSON.stringify(modern));
  const rows=split.pages[0];
  rows.splice(rows.indexOf('Total factura 61,90 €'),1,'Total factura','61,90 €');
- split.pages[1].push('Total factura','61,90 €');
  split.text=split.pages.flat().join('\n');
  const r=repsol.parse(split,{name:'synthetic-split-total.pdf'});
  assert.equal(r.total,61.9);assert.equal(r.paymentTotal,41.9);
