@@ -376,12 +376,73 @@
     });
   }
 
+  function integrateClientActionMenus() {
+    // All existing actions are reused, never reimplemented. Especially archive
+    // and permanent deletion retain their existing verification flows.
+    $('#companyGrid .holder-supply-row[data-cups]').forEach((row) => {
+      const area = $('.supply-action-column', row);
+      if (!area) return;
+      let menu = $('.client-actions-menu', area);
+      if (!menu) {
+        menu = document.createElement('details');
+        menu.className = 'client-actions-menu';
+        const summary = document.createElement('summary');
+        summary.textContent = 'Acciones';
+        summary.setAttribute('aria-label','Acciones de este suministro');
+        const list = document.createElement('div');
+        list.className = 'client-actions-options';
+        menu.append(summary,list);
+        menu.addEventListener('click', event => event.stopPropagation());
+        menu.addEventListener('keydown', event => event.stopPropagation());
+        area.appendChild(menu);
+      }
+      const list = $('.client-actions-options',menu);
+      const folder = row.closest('.holder-folder');
+      const holderEdit = $('.integrated-holder-edit', folder?.querySelector('summary') || document);
+      if (holderEdit && !$('.client-menu-edit-holder', list)) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'secondary client-menu-edit-holder';
+        button.textContent = 'Editar titular';
+        button.addEventListener('click', event => {
+          event.stopPropagation();
+          holderEdit.click();
+          menu.open = false;
+        });
+        list.appendChild(button);
+        holderEdit.hidden = true;
+      }
+      const actions = [
+        ['.edit-supply-tree','Editar suministro'],
+        ['.manage-supply-work','Nueva gestión'],
+        ['.integrated-supply-archive','Archivar suministro'],
+        ['.integrated-supply-purge','Eliminar suministro'],
+        ['.integrated-holder-change','Actualizar titular'],
+      ];
+      for (const [selector,label] of actions) {
+        const buttons = $(selector,row);
+        for (const button of buttons) {
+          if (button.closest('.client-actions-menu') === menu) continue;
+          if (!list.contains(button)) list.appendChild(button);
+          if (!button.classList.contains('integrated-holder-change')) button.textContent=label;
+          button.addEventListener('click',()=>{menu.open=false;},{once:false});
+        }
+      }
+      // Never show a misleading destructive action to staff without permission.
+      const options=$('button',list);
+      if (!options.length)menu.hidden=true;
+    });
+  }
+
   function integrateArchiveButtons() {
     if (syncing) return;
     hideCupsMenu();
     hideDuplicatePanels();
     simplifyFooter();
-    if (!isAdmin()) return;
+    if (!isAdmin()) {
+      integrateClientActionMenus();
+      return;
+    }
 
     syncing = true;
     try {
@@ -391,6 +452,7 @@
       integrateHolderChangeControls();
       placeClientActionsInHierarchy();
       integratePurgeButtons();
+      integrateClientActionMenus();
     } finally {
       syncing = false;
     }
