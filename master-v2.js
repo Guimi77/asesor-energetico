@@ -1182,8 +1182,8 @@
     updatePowerPeriodVisibility();
     $('#supplyRetailer').value = supply.retailer || '';
     $('#supplyRetailerSource').textContent = supply.manualRetailer
-      ? 'Fijada manualmente. Las facturas no modificarán este valor.'
-      : 'Se actualizará desde facturas validadas hasta que la cambies manualmente.';
+      ? 'Fijada manualmente. Para liberar el bloqueo, borra el campo y guarda. La próxima factura válida podrá actualizarla.'
+      : 'Sin fijación manual. Puedes borrar el valor y guardarlo para detectar la comercializadora desde futuras facturas validadas.';
   }
 
   function openForm(client = '', holder = '', blankHolder = false) {
@@ -1471,10 +1471,8 @@
       const requestedRetailer = norm($('#supplyRetailer').value);
       const manualRetailerChanged = Boolean(requestedRetailer) &&
         (!existingBefore || requestedRetailer !== norm(existingBefore.retailer));
-      if (existingBefore?.manualRetailer && !requestedRetailer) {
-        $('#clientFormMsg').textContent = 'La comercializadora fijada manualmente no puede quedar vacía.';
-        return;
-      }
+      const releaseRetailer = Boolean(existingBefore && !requestedRetailer &&
+        (existingBefore.manualRetailer || existingBefore.retailer));
 
       const inheritedSupply = existingBefore || supplies.find((supply) =>
         key(supply.client) === key(client) &&
@@ -1509,7 +1507,7 @@
         p5: visiblePowerPeriods >= 5 ? kwValue($('#supplyPowerP5').value) : '',
         p6: visiblePowerPeriods >= 6 ? kwValue($('#supplyPowerP6').value) : '',
         maxContractablePower: kwValue($('#supplyMaxContractablePower').value),
-        // Empty clears an automatic value; nonempty changes use the manual RPC below.
+        // Blank releases the manual lock using the dedicated audited RPC below.
         retailer: requestedRetailer ? (existingBefore?.retailer || '') : '',
         manualRetailer: existingBefore?.manualRetailer || '',
         status: 'ACTIVO',
@@ -1546,6 +1544,27 @@
         $('#clientFormMsg').textContent = 'Los datos principales se han guardado, pero NO las excepciones de contacto/cobro del suministro.';
         await window.CentralSupabaseMaster?.reload?.();
         return;
+      }
+
+      if (releaseRetailer) {
+        const supabase = window.ibtSupabase;
+        let releaseResult;
+        let releaseError;
+        try {
+          ({ data: releaseResult, error: releaseError } = await supabase.rpc('clear_supply_retailer_manual', {
+            p_cups: cups,
+          }));
+        } catch (error) {
+          releaseError = error;
+        }
+        if (releaseError || !releaseResult?.ok) {
+          $('#clientFormMsg').textContent = 'Los otros datos se guardaron, pero NO se ha podido liberar la comercializadora. ' +
+            (releaseError?.message || releaseResult?.reason || 'Revisa la conexión y repite la operación.');
+          await window.CentralSupabaseMaster?.reload?.();
+          return;
+        }
+        data.retailer = '';
+        data.manualRetailer = '';
       }
 
       if (manualRetailerChanged) {

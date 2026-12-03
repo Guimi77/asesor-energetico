@@ -24,7 +24,7 @@ const seed = () => ({
 });
 
 function harness({ rows = [seed()], storage = null, rejectSave = false, rejectAlias = false,
-  legacyAliasResponse = false, role = 'admin' } = {}) {
+  legacyAliasResponse = false, rejectClear = false, role = 'admin' } = {}) {
   const saved = storage || new Map([[storageKey, JSON.stringify(rows)]]);
   const controls = new Map();
   const calls = [];
@@ -85,7 +85,17 @@ function harness({ rows = [seed()], storage = null, rejectSave = false, rejectAl
         for (const [input, field] of Object.entries(fields)) {
           if (Object.hasOwn(p, input)) row[field] = p[input] ?? '';
         }
+        // Model the database trigger: manual retailer remains authoritative
+        // until the dedicated clear RPC explicitly releases it.
+        if (row.manualRetailer) row.retailer = row.manualRetailer;
         central.set(p.cups, row);
+      }
+      if (name === 'clear_supply_retailer_manual') {
+        if (rejectClear) return { data: { ok: false, reason: 'release_denied' }, error: null };
+        const target = central.get(args.p_cups);
+        if (!target) return { data: { ok: false, reason: 'supply_not_found' }, error: null };
+        central.set(args.p_cups, { ...target, retailer: '', manualRetailer: '' });
+        return { data: { ok: true, mode: 'cleared' }, error: null };
       }
       if (name === 'set_internal_aliases') {
         if (rejectAlias) return { data: { ok: false, reason: 'alias_write_rejected' }, error: null };
@@ -215,20 +225,36 @@ test('manual editor sends explicit nulls for cleared optional fields and preserv
   assert.ok(app.events.some(event => event.type === 'ibt-central-data-changed'));
 });
 
-test('an automatic retailer can be cleared but a manually fixed retailer requires an explicit value', async () => {
-  const automatic = harness();
-  automatic.open();
-  automatic.control('#supplyRetailer').value = '';
-  await automatic.submit();
-  assert.equal(automatic.calls.find(call => call.name === 'save_master_supply_v2').args.p_payload.retailer, null);
-  assert.equal(automatic.window.EnergyMaster.find(cups).retailer, '');
-  const fixed = harness({ rows: [{ ...seed(), manualRetailer: seed().retailer }] });
-  fixed.open();
-  fixed.control('#supplyRetailer').value = '';
-  await fixed.submit();
-  assert.equal(fixed.calls.length, 0);
-  assert.equal(fixed.window.EnergyMaster.find(cups).retailer, seed().retailer);
-  assert.match(fixed.control('#clientFormMsg').textContent, /manual.*vac[ií]a/i);
+test('clearing either automatic or manually fixed retailer restores invoice-driven detection', async () => {
+  for (const previousManual of ['', seed().retailer]) {
+    const app = harness({ rows: [{ ...seed(), manualRetailer: previousManual }] });
+    app.open();
+    app.control('#supplyRetailer').value = '';
+    await app.submit();
+    const write = app.calls.find(call => call.name === 'save_master_supply_v2');
+    assert.equal(write.args.p_payload.retailer, null);
+    const release = app.calls.find(call => call.name === 'clear_supply_retailer_manual');
+    assert.ok(release, 'clearing a displayed retailer must invoke the audited release RPC');
+    assert.equal(release.args.p_cups, cups);
+    assert.ok(app.calls.indexOf(release) > app.calls.indexOf(write), 'central hierarchy is saved before release');
+    assert.equal(app.window.EnergyMaster.find(cups).retailer, '');
+    assert.equal(app.window.EnergyMaster.find(cups).manualRetailer, '');
+    assert.ok(app.events.some(event => event.type === 'ibt-central-data-changed'));
+    await app.reload();
+    assert.equal(app.window.EnergyMaster.find(cups).retailer, '');
+    assert.equal(app.window.EnergyMaster.find(cups).manualRetailer, '');
+  }
+});
+
+test('failed retailer release does not claim success or clear an existing manual lock locally', async () => {
+  const app = harness({ rows: [{ ...seed(), manualRetailer: seed().retailer }], rejectClear: true });
+  app.open();
+  app.control('#supplyRetailer').value = '';
+  await app.submit();
+  assert.ok(app.calls.some(call => call.name === 'clear_supply_retailer_manual'));
+  assert.match(app.control('#clientFormMsg').textContent, /NO se ha podido liberar/);
+  assert.equal(app.window.EnergyMaster.find(cups).manualRetailer, seed().retailer);
+  assert.ok(!app.events.some(event => event.type === 'ibt-central-data-changed'));
 });
 
 test('manual edits omit unavailable noneditable name, postal code and distributor instead of clearing them', async () => {
