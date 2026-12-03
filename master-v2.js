@@ -604,15 +604,83 @@
       }
     }
 
-    grid.querySelectorAll('.holder-supply-history-link').forEach((row) => {
-      row.addEventListener('click', (event) => {
-        if (event.target.closest('button, a, input, select, textarea, .client-actions-menu')) return;
-        void openSupplyHistory(row);
+    // Navigation belongs to the supply title only: other columns have independent destinations.
+    grid.querySelectorAll('.supply-name-link').forEach((button) => {
+      button.addEventListener('click', (event) => {
+        event.preventDefault();event.stopPropagation();
+        const row=button.closest('.holder-supply-row');
+        if (row?.dataset.historySupplyId)void openSupplyHistory(row);
+        else window.alert('El histórico de este suministro todavía no está disponible.');
       });
-      row.addEventListener('keydown', (event) => {
-        if (event.target !== row || !['Enter',' '].includes(event.key)) return;
-        event.preventDefault();
-        void openSupplyHistory(row);
+    });
+    grid.querySelectorAll('.supply-process-link').forEach((button) => {
+      button.addEventListener('click', (event) => {
+        event.preventDefault();event.stopPropagation();
+        window.IBTSupplyWork?.open?.(button.dataset.workSupplyId,button.dataset.workCups,button.dataset.workId);
+      });
+    });
+    function openHolderProfileFromRow(folder) {
+      const existing=folder?.querySelector('summary .integrated-holder-edit');
+      if(existing){existing.click();return;}
+      window.alert('La ficha del titular no está disponible en este momento. Comprueba los permisos y la carga del maestro.');
+    }
+    function chooseRecord(title,rows,onChoose) {
+      if(rows.length===1){onChoose(rows[0]);return;}
+      const overlay=document.createElement('div');
+      overlay.className='ibt-client-record-chooser';
+      overlay.setAttribute('role','presentation');
+      const dialog=document.createElement('section');
+      dialog.className='ibt-client-record-dialog';
+      dialog.setAttribute('role','dialog');
+      dialog.setAttribute('aria-modal','true');
+      dialog.setAttribute('aria-label',title);
+      dialog.tabIndex=-1;
+      const heading=document.createElement('h2');
+      heading.textContent=title;
+      dialog.appendChild(heading);
+      const close=()=>overlay.remove();
+      for(const row of rows){
+        const button=document.createElement('button');
+        button.type='button';
+        button.className='secondary ibt-client-record-option';
+        button.textContent=row.label;
+        button.addEventListener('click',()=>{close();onChoose(row.node);});
+        dialog.appendChild(button);
+      }
+      const dismiss=document.createElement('button');
+      dismiss.type='button';dismiss.className='secondary';
+      dismiss.textContent='Cerrar';dismiss.addEventListener('click',close);
+      dialog.appendChild(dismiss);
+      overlay.appendChild(dialog);document.body.appendChild(overlay);
+      overlay.addEventListener('click',event=>{if(event.target===overlay)close();});
+      overlay.addEventListener('keydown',event=>{if(event.key==='Escape')close();});
+      dialog.focus();
+    }
+    grid.querySelectorAll('.holder-profile-link').forEach(button=>{
+      button.addEventListener('click',event=>{
+        event.preventDefault();event.stopPropagation();
+        openHolderProfileFromRow(button.closest('.holder-folder'));
+      });
+    });
+    grid.querySelectorAll('.holder-data-link').forEach(button=>{
+      button.addEventListener('click',event=>{
+        event.preventDefault();event.stopPropagation();
+        const rows=[...button.closest('.holder-folder')?.querySelectorAll('.holder-supply-row[data-cups]')||[]];
+        if(!rows.length)return;
+        chooseRecord('Elegir suministro para abrir su ficha',rows.map(row=>({
+          node:row,label:(row.querySelector('.supply-name-link')?.textContent||'Suministro')+' · '+row.dataset.cups
+        })),row=>editSupply(row.dataset.cups));
+      });
+    });
+    grid.querySelectorAll('.client-group-profile-link').forEach(button=>{
+      button.addEventListener('click',event=>{
+        event.preventDefault();event.stopPropagation();
+        const card=button.closest('.company-card-tree');
+        const folders=[...card?.querySelectorAll('.holder-folder')||[]];
+        if(!folders.length)return;
+        chooseRecord('Ficha del grupo: '+button.textContent,folders.map(folder=>({
+          node:folder,label:folder.querySelector('.holder-profile-link')?.textContent||'Titular'
+        })),openHolderProfileFromRow);
       });
     });
     grid.querySelectorAll('.manage-supply-work').forEach((button) => {
