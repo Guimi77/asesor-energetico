@@ -474,7 +474,7 @@
       }
     }
 
-    grid.innerHTML = `<div class="client-column-headings" aria-hidden="true"><span>Nombres y suministro</span><span>Datos</span><span>Gestiones en proceso</span><span>Acciones</span></div>` + [...groups.values()]
+    grid.innerHTML = [...groups.values()]
       .sort((a, b) => {
         const aActive = activeWork && a.list.some(supply => (activeWork.get(supply.supplyId) || 0) > 0);
         const bActive = activeWork && b.list.some(supply => (activeWork.get(supply.supplyId) || 0) > 0);

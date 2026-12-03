@@ -27,7 +27,7 @@ body .app-shell .app-view{scroll-margin-top:115px}
   body .app-shell .app-view{scroll-margin-top:140px}
 }
 /* Compact aligned headings for the four functional client columns. */
-body #companyGrid .client-column-headings,
+body #clientesView .client-column-headings,
 body #companyGrid .holder-folder > summary,
 body #companyGrid .holder-supply-row{
   display:grid!important;
@@ -35,7 +35,7 @@ body #companyGrid .holder-supply-row{
   column-gap:12px;
   align-items:center;
 }
-body #companyGrid .client-column-headings{
+body #clientesView .client-column-headings{
   padding:9px 12px 9px 20px;
   position:relative;
   top:auto;
@@ -109,7 +109,7 @@ body #companyGrid .client-actions-options .integrated-supply-purge{
 }
 body #companyGrid .holder-folder{overflow:visible!important}
 @media(max-width:1050px){
-  body #companyGrid .client-column-headings,
+  body #clientesView .client-column-headings,
   body #companyGrid .holder-folder > summary,
   body #companyGrid .holder-supply-row{
     grid-template-columns:minmax(0,37fr) minmax(0,25fr) minmax(0,25fr) minmax(102px,13fr);
@@ -117,7 +117,7 @@ body #companyGrid .holder-folder{overflow:visible!important}
   }
 }
 @media(max-width:760px){
-  body #companyGrid .client-column-headings{display:none!important}
+  body #clientesView .client-column-headings{display:none!important}
   body #companyGrid .holder-folder > summary{
     grid-template-columns:minmax(0,1fr) auto;
     gap:6px;
@@ -140,7 +140,7 @@ body #companyGrid .client-actions-options .integrated-supply-purge:hover{backgro
 body #companyGrid .client-actions-menu:not([open]) > .client-actions-options{display:none!important}
 
 /* The client table headings scroll normally. Only the global app bar stays fixed. */
-body #companyGrid .client-column-headings{
+body #clientesView .client-column-headings{
   font-family:inherit!important;
   font-size:clamp(12px,.78vw,14px)!important;
   line-height:1.35;
@@ -211,4 +211,77 @@ body #clientesView #masterStatus[data-remote-status="warning"]{
   border-radius:7px;
   font-family:inherit;
   font-size:12px;
+}
+
+/* Search and column labels are a single sticky stack below the global bar.
+   Old client-toolbar rules are overridden to avoid two competing stacks. */
+body #clientesView .client-toolbar-sticky{
+  position:static!important;
+  display:block!important;
+  padding-bottom:0!important;
+  box-shadow:none!important;
+  background:transparent!important;
+}
+body #clientesView .client-fixed-controls{
+  position:sticky!important;
+  top:var(--ibt-client-controls-top, 120px)!important;
+  z-index:64!important;
+  display:grid!important;
+  gap:4px;
+  background:#f3f8f7;
+  padding:3px 0 7px;
+  box-shadow:0 6px 12px rgba(17,45,43,.08);
+  border-radius:0 0 8px 8px;
+}
+body #clientesView .client-fixed-controls .client-filter-card{
+  position:static!important;
+  margin:0!important;
+  border-radius:9px!important;
+  border:1px solid #d5e4e0!important;
+}
+body #clientesView .client-fixed-controls .client-column-headings{
+  position:static!important;
+  z-index:auto!important;
+  margin:0!important;
+  box-sizing:border-box;
+  width:100%;
+  background:#e9f4f2;
+  border:1px solid #cfe3de;
+  border-radius:7px;
+  font-family:inherit!important;
+  font-size:clamp(12px,.78vw,14px)!important;
+  font-weight:800;
+  padding:10px 12px!important;
+  text-align:center;
+}
+body #clientesView .client-fixed-controls .client-column-headings > span{
+  display:block;
+  min-width:0;
+  text-align:center!important;
+  line-height:1.35;
+}
+body #clientesView .client-fixed-controls .client-column-headings,
+body #companyGrid .holder-folder > summary,
+body #companyGrid .holder-supply-row{
+  grid-template-columns:minmax(0,35fr) minmax(0,23fr) minmax(0,27fr) minmax(130px,15fr);
+  column-gap:12px;
+}
+@media(min-width:761px) and (max-width:1050px){
+  body #clientesView .client-fixed-controls .client-column-headings,
+  body #companyGrid .holder-folder > summary,
+  body #companyGrid .holder-supply-row{
+    grid-template-columns:minmax(0,37fr) minmax(0,25fr) minmax(0,25fr) minmax(102px,13fr);
+    gap:7px;
+  }
+}
+@media(max-width:760px){
+  body #clientesView .client-fixed-controls .client-column-headings{display:none!important}
+  body #clientesView .client-fixed-controls{padding-bottom:4px}
+}
+
+/* Legacy mobile rule used to stick the last card of the old combined toolbar.
+   That card is now the nonsticky master actions card. */
+body #clientesView .client-toolbar-sticky > .card{
+  position:static!important;
+  top:auto!important;
 }
