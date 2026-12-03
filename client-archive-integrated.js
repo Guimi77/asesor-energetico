@@ -411,6 +411,7 @@
         });
         list.appendChild(button);
         holderEdit.hidden = true;
+        holderEdit.style.display = 'none';
       }
       const actions = [
         ['.edit-supply-tree','Editar suministro'],
