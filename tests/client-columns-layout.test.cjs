@@ -31,6 +31,8 @@ test('action dropdown delegates to existing verified buttons, without implementi
   assert.match(integration,/integrated-supply-purge/);
   assert.match(integration,/integrated-supply-archive/);
   assert.match(integration,/holderEdit\.click\(\)/);
+  assert.ok(integration.includes('edit.parentElement.insertBefore(actions, edit);'),'nested action buttons must not throw NotFoundError');
+  assert.ok(!integration.includes('row.insertBefore(actions, edit);'));
   assert.match(integration,/integratePurgeButtons\(\);\s*integrateClientActionMenus\(\)/);
   assert.match(master,/\.client-actions-menu/);
   assert.doesNotMatch(integration,/delete\(\)\.eq\('supply_id'/);
