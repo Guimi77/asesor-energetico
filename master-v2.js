@@ -625,7 +625,7 @@
       window.alert('La ficha del titular no está disponible en este momento. Comprueba los permisos y la carga del maestro.');
     }
     function chooseRecord(title,rows,onChoose) {
-      if(rows.length===1){onChoose(rows[0]);return;}
+      if(rows.length===1){onChoose(rows[0].node);return;}
       const overlay=document.createElement('div');
       overlay.className='ibt-client-record-chooser';
       overlay.setAttribute('role','presentation');
