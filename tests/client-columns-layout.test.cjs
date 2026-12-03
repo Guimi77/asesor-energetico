@@ -71,7 +71,7 @@ test('search and centered column labels share one sticky container below the app
   assert.match(css,/\.client-fixed-controls\{[\s\S]*?position:sticky!important/);
   assert.match(css,/top:var\(--ibt-client-controls-top, 120px\)!important/);
   assert.match(css,/\.client-fixed-controls \.client-column-headings > span\{[\s\S]*?text-align:center!important/);
-  assert.match(css,/grid-template-columns:minmax\(0,35fr\) minmax\(0,23fr\) minmax\(0,27fr\) minmax\(130px,15fr\)/);
+  assert.match(css,/grid-template-columns:minmax\(0,42fr\) minmax\(0,23fr\) minmax\(0,26fr\) minmax\(112px,9fr\)/);
   assert.match(sticky,/getBoundingClientRect\(\)\.height/);
   assert.match(sticky,/ResizeObserver/);
   assert.match(sticky,/fixedTop\+height\+2/);
@@ -93,4 +93,30 @@ test('sync counters are hidden without suppressing actual loading errors; filter
   assert.match(html,/class="card client-filter-card"/);
   assert.match(css,/\.client-filter-card #clientSearch\{[\s\S]*?font-family:inherit!important/);
   assert.match(css,/\.client-filter-card \.section-head h2\{[\s\S]*?font-family:inherit!important/);
+});
+
+test('all four column track widths align and remain separated by subtle lines',()=>{
+  assert.match(css,/\.client-fixed-controls \.client-column-headings,[\s\S]*?\.holder-folder > summary,[\s\S]*?\.holder-supply-row\{/);
+  assert.match(css,/grid-template-columns:minmax\(0,42fr\) minmax\(0,23fr\) minmax\(0,26fr\) minmax\(112px,9fr\)!important/);
+  assert.match(css,/border-left:1px solid #cadeda/);
+  assert.match(css,/\.holder-contact-line\{[\s\S]*?width:max-content/);
+  assert.match(css,/\.supply-work-column\{[\s\S]*?justify-content:center/);
+  assert.match(css,/\.client-column-headings > span:first-child\{[\s\S]*?text-align:left!important/);
+});
+test('clicking the requested modules invokes exact source-specific existing workflows',()=>{
+  assert.match(master,/class="client-group-profile-link"/);
+  assert.match(master,/class="holder-profile-link"/);
+  assert.match(master,/class="holder-data-link"/);
+  assert.match(master,/class="supply-name-link"/);
+  assert.match(master,/class="supply-work-owner supply-process-link"/);
+  assert.match(master,/data-work-id="\$\{esc\(firstWork\?\.id \|\| ''\)\}"/);
+  assert.match(master,/window\.IBTSupplyWork\?\.open\?\.\(button\.dataset\.workSupplyId,button\.dataset\.workCups,button\.dataset\.workId\)/);
+  assert.match(master,/grid\.querySelectorAll\('\.supply-name-link'\)/);
+  assert.match(master,/void openSupplyHistory\(row\)/);
+  assert.match(master,/row=>editSupply\(row\.dataset\.cups\)/);
+  assert.match(master,/existing\.click\(\)/);
+  assert.match(master,/grid\.querySelectorAll\('\.client-group-profile-link'\)/);
+  assert.match(master,/onChoose\(rows\[0\]\.node\)/);
+  assert.doesNotMatch(master,/row\.addEventListener\('click', \(event\) => \{\s*if \(event\.target\.closest/);
+  assert.match(master,/<button class="holder-profile-link"[^>]+><strong>\$\{esc\(holderLabel\)\}<\/strong>/);
 });
