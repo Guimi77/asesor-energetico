@@ -3,6 +3,9 @@ on:
   pull_request:
     paths:
       - 'history-pdf-report.js'
+      - 'technical-field-actions.js'
+      - 'tests/technical-field-actions.test.cjs'
+      - 'tests/history-pdf-report.test.cjs'
       - 'index.html'
       - 'tests/history-pdf-render-smoke.cjs'
       - '.github/workflows/pdf-report-layout-smoke.yml'
@@ -40,7 +43,9 @@ jobs:
           grep -q 'Excesos de potencia' /tmp/ibt-pdf-report-smoke.txt
           grep -q 'Energía reactiva' /tmp/ibt-pdf-report-smoke.txt
           grep -q 'Actuaciones técnicas a valorar' /tmp/ibt-pdf-report-smoke.txt
-          grep -q 'Reactiva capacitiva' /tmp/ibt-pdf-report-smoke.txt
+          grep -q 'Reactiva facturada: diagnóstico de compensación' /tmp/ibt-pdf-report-smoke.txt
+          grep -q 'No se recomienda instalar condensadores sin medir' /tmp/ibt-pdf-report-smoke.txt
+          if grep -q 'pasar de monofásico a trifásico' /tmp/ibt-pdf-report-smoke.txt; then exit 1; fi
           mkdir -p /tmp/ibt-pdf-pages
           pdftoppm -f 1 -l 6 -scale-to 1100 -png /tmp/ibt-pdf-report-smoke.pdf /tmp/ibt-pdf-pages/report >/dev/null 2>&1
           test "$(find /tmp/ibt-pdf-pages -name '*.png' | wc -l)" = "6"
