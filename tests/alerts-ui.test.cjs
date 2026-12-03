@@ -131,7 +131,7 @@ test('retailer name alone receives BT palette color',()=>{
   const master=fs.readFileSync('master-v2.js','utf8');
   const css=fs.readFileSync('styles.css','utf8');
   const theme=fs.readFileSync('bt-action-theme.css','utf8');
-  assert.match(master,/class="supply-current-retailer-label">Comercializadora:<\/span><strong>/);
+  assert.match(master,/class="supply-current-retailer-label">Comercializadora:<\/span><strong class="supply-retailer-name/);
   assert.match(css,/body \.company-card \.supply-current-retailer strong\{[\s\S]*?color:var\(--bt-teal-deep,#006b68\)!important/);
   assert.match(theme,/body button\.client-alert-indicator/);
 });

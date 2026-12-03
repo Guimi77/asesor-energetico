@@ -1,6 +1,17 @@
 (() => {
   'use strict';
 
+  // Only for display. Do not modify the retailer stored in the supply.
+  function retailerColorClass(value) {
+    const normalized = String(value || '').normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '').toUpperCase()
+      .replace(/[^A-Z0-9]+/g, ' ').trim();
+    if (!normalized || normalized === 'COMERCIALIZADORA PENDIENTE') return 'retailer-unknown';
+    if (/\b(ENERGIA BT|ELECTRICA BT)\b/.test(normalized)) return 'retailer-bt';
+    if (/\bFENIE\b/.test(normalized)) return 'retailer-fenie';
+    return 'retailer-other';
+  }
+
   const STORAGE = 'ibt-energy-master-v1';
   const LEGACY_ARCHIVE_STORAGE = 'ibt-energy-master-legacy-archive-v1';
   const $ = (selector) => document.querySelector(selector);
@@ -491,7 +502,7 @@
             const contract = supply.contract || 'Contrato pendiente';
             const retailer = supply.retailer || 'Comercializadora pendiente';
             const manualTag = supply.manualRetailer ? '<span class="supply-retailer-manual-tag">MANUAL</span>' : '';
-            return `<div class="holder-supply-row ${supply.clientId && supply.supplyId ? 'holder-supply-history-link' : ''}" data-cups="${esc(supply.cups)}" ${supply.clientId && supply.supplyId ? `data-history-client-id="${esc(supply.clientId)}" data-history-supply-id="${esc(supply.supplyId)}" role="link" tabindex="0" aria-label="Ver histórico de ${esc(title)}"` : ''}><div><b>${esc(title)}</b><small>${esc(supply.cups)} · ${esc(city)} · ${esc(tariff)} · ${esc(contract)}</small><div class="supply-current-retailer"><span class="supply-current-retailer-label">Comercializadora:</span><strong>${esc(retailer)}</strong>${manualTag}</div></div><button class="secondary edit-supply-tree" data-cups="${esc(supply.cups)}">Editar</button></div>`;
+            return `<div class="holder-supply-row ${supply.clientId && supply.supplyId ? 'holder-supply-history-link' : ''}" data-cups="${esc(supply.cups)}" ${supply.clientId && supply.supplyId ? `data-history-client-id="${esc(supply.clientId)}" data-history-supply-id="${esc(supply.supplyId)}" role="link" tabindex="0" aria-label="Ver histórico de ${esc(title)}"` : ''}><div><b>${esc(title)}</b><small>${esc(supply.cups)} · ${esc(city)} · ${esc(tariff)} · ${esc(contract)}</small><div class="supply-current-retailer"><span class="supply-current-retailer-label">Comercializadora:</span><strong class="supply-retailer-name ${retailerColorClass(retailer)}">${esc(retailer)}</strong>${manualTag}</div></div><button class="secondary edit-supply-tree" data-cups="${esc(supply.cups)}">Editar</button></div>`;
           }).join('');
 
           const holderContactBits = internal ? [
