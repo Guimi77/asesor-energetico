@@ -109,7 +109,7 @@ test('Address province and postal code resolve zone; uncertain addresses fail cl
   assert.equal(actions.territoryFromSupply({address:'Calle de prueba 07005 PALMA'}),'baleares');
   assert.equal(actions.territoryFromSupply({address:'Calle de prueba 35001 LAS PALMAS'}),'canarias');
   assert.equal(actions.territoryFromSupply({address:'Calle de prueba 38004 SANTA CRUZ DE TENERIFE'}),'canarias');
-  assert.equal(actions.territoryFromSupply({address:'desconocido',cups:'ES0021000000000000AA'}),null);
+  assert.equal(actions.territoryFromSupply({address:'desconocido',cups:'CUPS-SINTETICO-SIN-PATRON-REAL'}),null);
 });
 test('Real reliable measurement without period-specific billed amounts is never called a billed charge',()=>{
   const report={supply:{address:'ARCS 24 (VALENCIA)'},rows:[{
