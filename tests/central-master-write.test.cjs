@@ -392,3 +392,12 @@ test('client portal invoice ingestion remains restricted to internal users', () 
   assert.doesNotMatch(sql, /join public\.client_users\b/i);
   assert.doesNotMatch(sql, /drop table|delete from|truncate table/i);
 });
+
+test('client alias follows legal holder name, preserving alphabetical reading', () => {
+  const match = master.match(/const holderLabel =[\s\S]*?return `<details class="holder-folder"/);
+  assert.ok(match, 'holder display label must exist');
+  const label = match[0];
+  assert.match(label, /holder\.name \+ ' \\(' \+ alias \+ '\\)'/);
+  assert.doesNotMatch(label, /'\\(' \+ alias \+ '\\) ' \+ holder\.name/);
+  assert.match(master, /a\.client\.localeCompare\(b\.client, 'es'\) \|\| a\.name\.localeCompare\(b\.name, 'es'\)/);
+});
