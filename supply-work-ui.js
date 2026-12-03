@@ -70,7 +70,7 @@
     overlay.hidden=true;
     overlay.innerHTML=String.raw`<section class="ibt-work-dialog" role="dialog" aria-modal="true" aria-labelledby="ibtWorkTitle" tabindex="-1">
       <header class="ibt-work-head"><div><h2 id="ibtWorkTitle">Gestiones del suministro</h2><p id="ibtWorkSupply"></p></div><button id="ibtWorkClose" type="button" class="secondary">Cerrar</button></header>
-      <p class="ibt-work-help">Registra qué estamos tramitando, quién se encarga y cuándo se termina. Las gestiones cerradas se conservan.</p>
+      <p class="ibt-work-help">Registra qué estamos tramitando, quién se encarga y cuándo se termina. Las gestiones finalizadas desaparecen de esta lista, pero conservan su registro de auditoría.</p>
       <div id="ibtWorkMessage" role="status" aria-live="polite"></div>
       <div id="ibtWorkItems" class="ibt-work-items"></div>
       <form id="ibtWorkForm" class="ibt-work-form">
@@ -116,9 +116,9 @@
       host.appendChild(element('p','ibt-work-empty',state.error?'No hay datos confirmados. Vuelve a cargar las gestiones.':'Cargando gestiones...'));
       return;
     }
-    const items=state.items.filter(item=>item.supply_id===state.selectedId)
+    const items=state.items.filter(item=>item.supply_id===state.selectedId && item.status==='active')
       .sort((a,b)=>(a.status==='active'?0:1)-(b.status==='active'?0:1)||b.created_at.localeCompare(a.created_at));
-    if(!items.length){host.appendChild(element('p','ibt-work-empty','No hay gestiones registradas para este suministro.'));return;}
+    if(!items.length){host.appendChild(element('p','ibt-work-empty','No hay gestiones en proceso para este suministro.'));return;}
     for(const item of items){
       const box=element('article','ibt-work-item'+(item.status==='active'?' is-active':''));
       const top=element('div','ibt-work-item-top');
