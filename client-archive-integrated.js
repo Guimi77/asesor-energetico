@@ -379,7 +379,7 @@
   function integrateClientActionMenus() {
     // All existing actions are reused, never reimplemented. Especially archive
     // and permanent deletion retain their existing verification flows.
-    $('#companyGrid .holder-supply-row[data-cups]').forEach((row) => {
+    document.querySelectorAll('#companyGrid .holder-supply-row[data-cups]').forEach((row) => {
       const area = $('.supply-action-column', row);
       if (!area) return;
       let menu = $('.client-actions-menu', area);
