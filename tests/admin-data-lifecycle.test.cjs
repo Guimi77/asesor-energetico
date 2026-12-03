@@ -209,7 +209,7 @@ test('business group controls do not retrigger the login mutation observer forev
 
 test('integrated client hierarchy is mutation-idempotent after admin login', () => {
   assert.match(integratedUi, /let schedulePending = false/);
-  assert.match(integratedUi, /if \(!isAdmin\(\) \|\| schedulePending\) return/);
+  assert.ok(integratedUi.includes("if (!['admin','staff'].includes(window.ibtCurrentProfile?.role) || schedulePending) return;"));
   assert.match(integratedUi, /if \(addSupply\.textContent !== '\+ Nuevo suministro'\)/);
   assert.match(integratedUi, /if \(notice\.textContent !== nextNotice\)/);
   assert.match(integratedUi, /dataset\.integratedClientName = clientName/);
@@ -217,8 +217,9 @@ test('integrated client hierarchy is mutation-idempotent after admin login', () 
   assert.match(integratedUi, /\$\$\('\.integrated-client-archive', card\)\.some/);
 
   assert.match(integratedUi, /\.some\(\(button\) => norm\(button\.dataset\.integratedClientName/);
-  assert.match(integratedUi, /new MutationObserver\(\(\) => \{\s*if \(isAdmin\(\)\) schedule\(\)/s);
+  assert.ok(integratedUi.includes("if (['admin','staff'].includes(window.ibtCurrentProfile?.role)) schedule();"));
   assert.match(integratedUi, /let observer = null/);
+  assert.match(integratedUi, /if \(!isAdmin\(\)\) \{\s*integrateClientActionMenus\(\);\s*return;/);
   assert.match(integratedUi, /observer\?\.disconnect\(\)/);
   assert.match(integratedUi, /finally \{\s*if \(observer && document\.body\) \{\s*observer\.observe\(document\.body, \{ childList: true, subtree: true \}\)/s);
 });
