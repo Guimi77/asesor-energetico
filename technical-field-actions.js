@@ -85,6 +85,14 @@ function territoryFromSupply(supply={}){
   }
   if(/\b(ILLES BALEARS|BALEARES|MALLORCA|MENORCA|IBIZA|EIVISSA|FORMENTERA)\b/.test(address))return 'baleares';
   if(/\b(CANARIAS|TENERIFE|GRAN CANARIA|LANZAROTE|FUERTEVENTURA|LA GOMERA|EL HIERRO)\b/.test(address))return 'canarias';
+  // Postal codes identify the province when there is no explicit province name.
+  const postcode=address.match(/(?:^|[\s,])([0-4]\d|50)(\d{3})(?=[\s,]|$)/);
+  if(postcode){
+    const provinceCode=Number(postcode[1]);
+    if(provinceCode===7)return 'baleares';
+    if(provinceCode===35||provinceCode===38)return 'canarias';
+    if(provinceCode>=1&&provinceCode<=50)return 'peninsula';
+  }
   // If the province is not accredited, never guess from a CUPS prefix.
   return null;
 }
