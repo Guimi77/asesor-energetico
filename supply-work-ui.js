@@ -214,7 +214,12 @@
     field('ibtWorkSupply').textContent=state.selectedTitle;
     resetForm();message('');renderItems();overlay.querySelector('.ibt-work-dialog').focus();
     if(workId && state.loaded && rowById(workId)?.supply_id===state.selectedId)editItem(workId);
-    if(!state.loaded&&!state.loading)void reload();
+    if(!state.loaded&&!state.loading){
+      const requestedSupply=state.selectedId;
+      void reload().then(ok=>{
+        if(ok && workId && state.selectedId===requestedSupply && rowById(workId)?.supply_id===requestedSupply) editItem(workId);
+      });
+    }
   }
   root.IBTSupplyWork=Object.freeze({open,reload,activeCountsBySupplyId,activeDetailsBySupplyId});
   root.addEventListener('ibt-role-changed',()=>{void reload();});
