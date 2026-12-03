@@ -505,7 +505,7 @@
           const holderLabel = internal && portfolioId && holder.clientAlias
             ? holder.name + ' (' + holder.clientAlias + ')'
             : (internal && alias && !portfolioId
-              ? '(' + alias + ') ' + holder.name
+              ? holder.name + ' (' + alias + ')'
               : holder.name);
           return `<details class="holder-folder" data-holder-id="${esc(holder.holderId)}" ${holders.length === 1 ? 'open' : ''}><summary><span class="holder-folder-icon">▸</span><span class="holder-title-wrap"><span class="holder-title-main"><strong>${esc(holderLabel)}</strong></span>${holderContactLine}</span>${multiClient && key(holder.name) !== key(holder.client) ? `<span class="holder-client-name">${esc(holder.client)}</span>` : ''}<span>${holder.list.length} CUPS</span></summary><div class="holder-supplies">${rows}<button class="company-link add-supply-holder" data-client="${esc(holder.client)}" data-holder="${esc(holder.name)}">+ Nuevo suministro para ${esc(holder.client)}</button></div></details>`;
         }).join('');

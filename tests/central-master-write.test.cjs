@@ -226,7 +226,7 @@ test('client alias is an inline label, never a supply portfolio or grouping iden
   assert.match(master,/const groupKey = portfolioId \? 'PORTFOLIO\|' \+ portfolioId : 'CLIENT\|' \+ legalKey/);
   assert.match(master,/const holderLabel = internal && portfolioId && holder\.clientAlias/);
   assert.match(master,/internal && alias && !portfolioId/);
-  assert.match(master,/\('\s*\+ alias \+ '\) '/);
+  assert.match(master,/holder\.name \+ ' \(' \+ alias \+ '\)'/);
   assert.match(master,/name: portfolioId \? \(alias \|\| supply\.portfolioName \|\| supply\.client\) : supply\.client/);
   assert.match(master,/internal && portfolioId && alias && !multiClient/);
   assert.doesNotMatch(master,/ALIAS\|/);
@@ -391,4 +391,14 @@ test('client portal invoice ingestion remains restricted to internal users', () 
   assert.match(sql, /select coalesce\(private\.is_internal_user\(\), false\)/i);
   assert.doesNotMatch(sql, /join public\.client_users\b/i);
   assert.doesNotMatch(sql, /drop table|delete from|truncate table/i);
+});
+
+test('client alias follows legal holder name, preserving alphabetical reading', () => {
+  const match = master.match(/const holderLabel =[\s\S]*?return `<details class="holder-folder"/);
+  assert.ok(match, 'holder display label must exist');
+  const label = match[0];
+  assert.ok(label.includes("? holder.name + ' (' + alias + ')'"), 'alias must follow the holder name');
+  assert.ok(!label.includes("? '(' + alias + ') ' + holder.name"), 'alias must not precede the holder');
+  assert.ok(master.includes("a.client.localeCompare(b.client, 'es') || a.name.localeCompare(b.name, 'es')"),
+    'sorting must still use original client and holder names');
 });
