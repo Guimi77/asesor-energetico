@@ -55,10 +55,11 @@ test('la sincronizacion calcula dato efectivo como override o titular',()=>{
   assert.match(pilot,/supplyId: supply\.id/);
 });
 
-test('los datos privados no quedan persistidos en localStorage y la cuenta se enmascara',()=>{
+test('la vista interna presenta el IBAN íntegro sin exponerlo a usuarios externos',()=>{
   assert.match(master,/holderEmail,[\s\S]*supplyBankAccountOverride,[\s\S]*effectiveBankAccount/);
-  assert.match(master,/maskedBankAccount/);
-  assert.match(master,/maskedBankAccount\(holder\.bankAccount\)/);
+  assert.match(master,/window.addEventListener\('ibt-role-changed', \(\) => renderClients\(\)\)/);
+  assert.match(master,/esc\(holder\.bankAccount\)/);
+  assert.match(master,/const holderContactBits = internal \?/);
   assert.match(master,/class="holder-contact-label">Cuenta/);
   assert.match(master,/class="holder-contact-value"/);
 });

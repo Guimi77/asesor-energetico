@@ -10,7 +10,7 @@ const fs = require('node:fs');
   try {
     const page = await browser.newPage({ viewport: { width: 1150, height: 1000 } });
     const errors = [];
-    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('pageerror', (error) => errors.push(error.stack || error.message));
     await page.setContent('<style>body{font:16px Arial;margin:0;background:#f4f7fa}.hidden{display:none}button{padding:9px 12px}*{box-sizing:border-box}</style><main><div id="clientesView"><section id="clientEditor"></section></div><div id="cupsView"></div></main>');
     await page.evaluate(() => {
       const clients = [{ id: 'client-a', name: 'Synthetic Client A', status: 'active' }, { id: 'client-b', name: 'Synthetic Client B', status: 'active' }];

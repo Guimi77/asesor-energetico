@@ -142,7 +142,7 @@
 
   function integrateHolderChangeControls() {
     const sources = supplySourceRows();
-    $$('#companyGrid .holder-supply-row[data-cups]').forEach((row) => {
+    document.querySelectorAll('#companyGrid .holder-supply-row[data-cups]').forEach((row) => {
       const source = sources.get(norm(row.dataset.cups || ''));
       if (!source) return;
 
@@ -169,7 +169,7 @@
         actions.className = 'holder-supply-actions';
         const edit = $('.edit-supply-tree', row);
         if (edit) {
-          row.insertBefore(actions, edit);
+          edit.parentElement.insertBefore(actions, edit);
           actions.appendChild(edit);
         } else {
           row.appendChild(actions);
@@ -297,7 +297,7 @@
         actions.className = 'holder-supply-actions';
         const edit = $('.edit-supply-tree', row);
         if (edit) {
-          row.insertBefore(actions, edit);
+          edit.parentElement.insertBefore(actions, edit);
           actions.appendChild(edit);
         } else {
           row.appendChild(actions);
@@ -376,12 +376,74 @@
     });
   }
 
+  function integrateClientActionMenus() {
+    // All existing actions are reused, never reimplemented. Especially archive
+    // and permanent deletion retain their existing verification flows.
+    document.querySelectorAll('#companyGrid .holder-supply-row[data-cups]').forEach((row) => {
+      const area = $('.supply-action-column', row);
+      if (!area) return;
+      let menu = $('.client-actions-menu', area);
+      if (!menu) {
+        menu = document.createElement('details');
+        menu.className = 'client-actions-menu';
+        const summary = document.createElement('summary');
+        summary.textContent = 'Acciones';
+        summary.setAttribute('aria-label','Acciones de este suministro');
+        const list = document.createElement('div');
+        list.className = 'client-actions-options';
+        menu.append(summary,list);
+        menu.addEventListener('click', event => event.stopPropagation());
+        menu.addEventListener('keydown', event => event.stopPropagation());
+        area.appendChild(menu);
+      }
+      const list = $('.client-actions-options',menu);
+      const folder = row.closest('.holder-folder');
+      const holderEdit = $('.integrated-holder-edit', folder?.querySelector('summary') || document);
+      if (holderEdit && !$('.client-menu-edit-holder', list)) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'secondary client-menu-edit-holder';
+        button.textContent = 'Editar titular';
+        button.addEventListener('click', event => {
+          event.stopPropagation();
+          holderEdit.click();
+          menu.open = false;
+        });
+        list.appendChild(button);
+        holderEdit.hidden = true;
+        holderEdit.style.display = 'none';
+      }
+      const actions = [
+        ['.edit-supply-tree','Editar suministro'],
+        ['.manage-supply-work','Nueva gestión'],
+        ['.integrated-supply-archive','Archivar suministro'],
+        ['.integrated-supply-purge','Eliminar suministro'],
+        ['.integrated-holder-change','Actualizar titular'],
+      ];
+      for (const [selector,label] of actions) {
+        const buttons = row.querySelectorAll(selector);
+        for (const button of buttons) {
+          if (button.closest('.client-actions-menu') === menu) continue;
+          if (!list.contains(button)) list.appendChild(button);
+          if (!button.classList.contains('integrated-holder-change')) button.textContent=label;
+          button.addEventListener('click',()=>{menu.open=false;},{once:false});
+        }
+      }
+      // Never show a misleading destructive action to staff without permission.
+      const options=list.querySelectorAll('button');
+      if (!options.length)menu.hidden=true;
+    });
+  }
+
   function integrateArchiveButtons() {
     if (syncing) return;
     hideCupsMenu();
     hideDuplicatePanels();
     simplifyFooter();
-    if (!isAdmin()) return;
+    if (!isAdmin()) {
+      integrateClientActionMenus();
+      return;
+    }
 
     syncing = true;
     try {
@@ -391,6 +453,7 @@
       integrateHolderChangeControls();
       placeClientActionsInHierarchy();
       integratePurgeButtons();
+      integrateClientActionMenus();
     } finally {
       syncing = false;
     }
@@ -648,7 +711,7 @@
   }
 
   function schedule() {
-    if (!isAdmin() || schedulePending) return;
+    if (!['admin','staff'].includes(window.ibtCurrentProfile?.role) || schedulePending) return;
     schedulePending = true;
     queueMicrotask(() => {
       schedulePending = false;
@@ -669,7 +732,7 @@
     hideDuplicatePanels();
     simplifyFooter();
     observer = new MutationObserver(() => {
-      if (isAdmin()) schedule();
+      if (['admin','staff'].includes(window.ibtCurrentProfile?.role)) schedule();
     });
     observer.observe(document.body, { childList: true, subtree: true });
     window.addEventListener('ibt-role-changed', schedule);

@@ -212,7 +212,7 @@ test('client supply row opens exact supply history without hijacking editing',()
   assert.match(masterUi,/holder-supply-history-link/);
   assert.match(masterUi,/history\.focusSupply\(clientId, supplyId\)/);
   assert.match(masterUi,/nav\.click\(\)/);
-  assert.match(masterUi,/event\.target\.closest\('button, a, input, select, textarea'\)/);
+  assert.match(masterUi,/event\.target\.closest\('button, a, input, select, textarea, \.client-actions-menu'\)/);
   assert.match(masterUi,/if \(event\.target !== row/);
   assert.match(masterUi,/grid\.querySelectorAll\('\.edit-supply-tree'\)/);
   assert.match(css,/\.holder-supply-history-link:focus-visible/);

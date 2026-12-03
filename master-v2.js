@@ -474,7 +474,7 @@
       }
     }
 
-    grid.innerHTML = [...groups.values()]
+    grid.innerHTML = `<div class="client-column-headings" aria-hidden="true"><span>Nombres y suministro</span><span>Datos</span><span>Gestiones en proceso</span><span>Acciones</span></div>` + [...groups.values()]
       .sort((a, b) => {
         const aActive = activeWork && a.list.some(supply => (activeWork.get(supply.supplyId) || 0) > 0);
         const bActive = activeWork && b.list.some(supply => (activeWork.get(supply.supplyId) || 0) > 0);
@@ -517,13 +517,13 @@
               ? `<span class="supply-work-label">${tasks} en proceso</span><span class="supply-work-owner" title="${esc(firstWork?.subject || 'Gestión abierta')}">${esc(firstWork?.subject || 'Gestión')} · ${esc(firstWork?.responsible || 'Responsable pendiente')}${tasks > 1 ? ` y ${tasks-1} más` : ''}</span>`
               : '';
             const workButton = internal && supply.supplyId ? `<button type="button" class="secondary manage-supply-work" data-work-supply-id="${esc(supply.supplyId)}" data-work-cups="${esc(supply.cups)}">Gestiones</button>` : '';
-            return `<div class="holder-supply-row ${supply.clientId && supply.supplyId ? 'holder-supply-history-link' : ''}" data-cups="${esc(supply.cups)}" ${supply.clientId && supply.supplyId ? `data-history-client-id="${esc(supply.clientId)}" data-history-supply-id="${esc(supply.supplyId)}" role="link" tabindex="0" aria-label="Ver histórico de ${esc(title)}"` : ''}><div><b>${esc(title)}</b><small>${esc(supply.cups)} · ${esc(city)} · ${esc(tariff)} · ${esc(contract)}</small><div class="supply-current-retailer"><span class="supply-current-retailer-label">Comercializadora:</span><strong class="supply-retailer-name ${retailerColorClass(retailer)}">${esc(retailer)}</strong>${manualTag}${workMark}</div></div>${workButton}<button class="secondary edit-supply-tree" data-cups="${esc(supply.cups)}">Editar</button></div>`;
+            return `<div class="holder-supply-row ${supply.clientId && supply.supplyId ? 'holder-supply-history-link' : ''}" data-cups="${esc(supply.cups)}" ${supply.clientId && supply.supplyId ? `data-history-client-id="${esc(supply.clientId)}" data-history-supply-id="${esc(supply.supplyId)}" role="link" tabindex="0" aria-label="Ver histórico de ${esc(title)}"` : ''}><div><b>${esc(title)}</b><small>${esc(supply.cups)} · ${esc(city)} · ${esc(tariff)} · ${esc(contract)}</small><div class="supply-current-retailer"><span class="supply-current-retailer-label">Comercializadora:</span><strong class="supply-retailer-name ${retailerColorClass(retailer)}">${esc(retailer)}</strong>${manualTag}</div></div><div class="supply-data-column"></div><div class="supply-work-column">${workMark}</div><div class="supply-action-column">${workButton}<button class="secondary edit-supply-tree" data-cups="${esc(supply.cups)}">Editar</button></div></div>`;
           }).join('');
 
           const holderContactBits = internal ? [
             holder.email ? `<span class="holder-contact-item"><span class="holder-contact-label">Correo</span><span class="holder-contact-value">${esc(holder.email)}</span></span>` : '',
             holder.phone ? `<span class="holder-contact-item"><span class="holder-contact-label">Tel.</span><span class="holder-contact-value">${esc(holder.phone)}</span></span>` : '',
-            holder.bankAccount ? `<span class="holder-contact-item"><span class="holder-contact-label">Cuenta</span><span class="holder-contact-value">${esc(maskedBankAccount(holder.bankAccount))}</span></span>` : '',
+            holder.bankAccount ? `<span class="holder-contact-item"><span class="holder-contact-label">Cuenta</span><span class="holder-contact-value">${esc(holder.bankAccount)}</span></span>` : '',
           ].filter(Boolean) : [];
           const holderContactLine = holderContactBits.length
             ? `<span class="holder-contact-line">${holderContactBits.join('')}</span>`
@@ -533,7 +533,7 @@
             : (internal && alias && !portfolioId
               ? holder.name + ' (' + alias + ')'
               : holder.name);
-          return `<details class="holder-folder" data-holder-id="${esc(holder.holderId)}" ${holders.length === 1 ? 'open' : ''}><summary><span class="holder-folder-icon">▸</span><span class="holder-title-wrap"><span class="holder-title-main"><strong>${esc(holderLabel)}</strong></span>${holderContactLine}</span>${multiClient && key(holder.name) !== key(holder.client) ? `<span class="holder-client-name">${esc(holder.client)}</span>` : ''}<span>${holder.list.length} CUPS</span></summary><div class="holder-supplies">${rows}<button class="company-link add-supply-holder" data-client="${esc(holder.client)}" data-holder="${esc(holder.name)}">+ Nuevo suministro para ${esc(holder.client)}</button></div></details>`;
+          return `<details class="holder-folder" data-holder-id="${esc(holder.holderId)}" ${holders.length === 1 ? 'open' : ''}><summary><span class="holder-folder-icon">▸</span><span class="holder-title-wrap"><span class="holder-title-main"><strong>${esc(holderLabel)}</strong><small class="holder-cups-count">${holder.list.length} CUPS</small></span></span><span class="holder-data-column">${holderContactLine}</span><span class="holder-work-column"></span>${multiClient && key(holder.name) !== key(holder.client) ? `<span class="holder-client-name">${esc(holder.client)}</span>` : ''}</summary><div class="holder-supplies">${rows}<button class="company-link add-supply-holder" data-client="${esc(holder.client)}" data-holder="${esc(holder.name)}">+ Nuevo suministro para ${esc(holder.client)}</button></div></details>`;
         }).join('');
 
         const memberRows = multiClient
@@ -606,7 +606,7 @@
 
     grid.querySelectorAll('.holder-supply-history-link').forEach((row) => {
       row.addEventListener('click', (event) => {
-        if (event.target.closest('button, a, input, select, textarea')) return;
+        if (event.target.closest('button, a, input, select, textarea, .client-actions-menu')) return;
         void openSupplyHistory(row);
       });
       row.addEventListener('keydown', (event) => {
@@ -1640,6 +1640,9 @@
     renderCups();
     status();
   }
+
+  // Never leave unmasked internal contact/bank data in the DOM after sign-out.
+  window.addEventListener('ibt-role-changed', () => renderClients());
 
   // Alerts load independently after authentication. Refresh indicators without altering the master.
   window.addEventListener('ibt-work-items-loaded', () => {
