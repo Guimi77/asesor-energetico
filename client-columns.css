@@ -194,3 +194,21 @@ body #companyGrid .client-actions-menu > summary{
   body #clientesView .client-filter-card .section-head > div{flex:1 1 100%}
   body #clientesView .client-filter-card #clientSearch{flex:1 1 100%;width:100%!important}
 }
+
+/* Routine synchronization counters are technical metadata, not client content.
+   Real backend errors remain visible for internal operators. */
+body #clientesView #masterStatus:not([data-remote-status="error"]):not([data-remote-status="warning"]){
+  display:none!important;
+}
+body #clientesView #masterStatus[data-remote-status="error"],
+body #clientesView #masterStatus[data-remote-status="warning"]{
+  display:block!important;
+  padding:10px 14px;
+  margin:8px 0;
+  color:#874b26;
+  background:#fff4e8;
+  border:1px solid #e8cdb5;
+  border-radius:7px;
+  font-family:inherit;
+  font-size:12px;
+}
