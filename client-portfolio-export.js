@@ -335,9 +335,11 @@
       window.XLSX.writeFile(wb,filename);
       progress('Archivo generado: comprueba las descargas del navegador.');
     } catch (error) {
+      const wasCancelled=controller.signal.aborted;
+      if (!wasCancelled) controller.abort(); // Detener las otras consultas paralelas pendientes.
       console.error('Error en exportación integral',error);
       progress(error?.message || 'Error al exportar');
-      if(!controller.signal.aborted) window.alert('Exportación cancelada; no se ha generado un Excel incompleto: '+(error?.message||'error desconocido'));
+      if(!wasCancelled) window.alert('Exportación cancelada; no se ha generado un Excel incompleto: '+(error?.message||'error desconocido'));
     } finally {
       activeExport=null;
       button.disabled=false;
