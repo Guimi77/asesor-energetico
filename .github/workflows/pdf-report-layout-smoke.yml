@@ -37,6 +37,9 @@ jobs:
         run: |
           NODE_PATH=/tmp/ibt-pdf-qa/node_modules node tests/history-pdf-render-smoke.cjs /tmp/ibt-pdf-report-smoke.pdf
           test "$(pdfinfo /tmp/ibt-pdf-report-smoke.pdf | awk '/^Pages:/ {print $2}')" = "6"
+          test "$(pdfinfo /tmp/ibt-pdf-report-overflow.pdf | awk '/^Pages:/ {print $2}')" -gt 6
+          pdftotext -layout /tmp/ibt-pdf-report-overflow.pdf /tmp/ibt-pdf-report-overflow.txt
+          grep -q 'CONTINUACIÓN' /tmp/ibt-pdf-report-overflow.txt
           pdftotext -layout /tmp/ibt-pdf-report-smoke.pdf /tmp/ibt-pdf-report-smoke.txt
           grep -q 'Diagnóstico de facturación' /tmp/ibt-pdf-report-smoke.txt
           grep -q 'Evolución del suministro' /tmp/ibt-pdf-report-smoke.txt
@@ -55,5 +58,6 @@ jobs:
           name: pdf-report-layout-smoke
           path: |
             /tmp/ibt-pdf-report-smoke.pdf
+            /tmp/ibt-pdf-report-overflow.pdf
             /tmp/ibt-pdf-pages/*.png
           retention-days: 7
