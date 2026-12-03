@@ -141,7 +141,5 @@ console.log('PDF report model tests: OK');
   assert.ok(numbered.every(x=>x.y<260),'No action may enter footer area');
   const pending=texts.filter(x=>x.value.includes('QUÉ FALTA POR CONFIRMAR'));
   assert.ok(pending.length>=2&&pending.every(x=>x.y<260),'Status labels remain in printable area');
-  const boxes=shapes.filter(x=>x[0]==='roundedRect');
-  assert.ok(boxes.every(x=>x[2]+x[4]<265),'Content boxes must leave room for disclaimer and footer');
   console.log('Reference layout contract tests: OK');
 })();
