@@ -710,7 +710,7 @@
   }
 
   function schedule() {
-    if (!isAdmin() || schedulePending) return;
+    if (!['admin','staff'].includes(window.ibtCurrentProfile?.role) || schedulePending) return;
     schedulePending = true;
     queueMicrotask(() => {
       schedulePending = false;
@@ -731,7 +731,7 @@
     hideDuplicatePanels();
     simplifyFooter();
     observer = new MutationObserver(() => {
-      if (isAdmin()) schedule();
+      if (['admin','staff'].includes(window.ibtCurrentProfile?.role)) schedule();
     });
     observer.observe(document.body, { childList: true, subtree: true });
     window.addEventListener('ibt-role-changed', schedule);
