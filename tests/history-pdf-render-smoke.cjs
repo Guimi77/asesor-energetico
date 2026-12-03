@@ -47,3 +47,20 @@ assert.equal(doc.internal.getNumberOfPages(),6);
 const out=path.resolve(process.argv[2]||'/tmp/ibt-pdf-report-smoke.pdf');
 fs.writeFileSync(out,Buffer.from(doc.output('arraybuffer')));
 console.log('Rendered synthetic PDF:',out);
+
+const detailedRows=rows.map(r=>({
+  ...r,
+  invoice_power_periods:[1,2,3,4,5,6].map(period=>({period,contracted_kw:70})),
+  invoice_maximeters:[1,2,3,4,5,6].map(period=>({period,reliable:true,maximeter_kw:95})),
+  invoice_excesses:[1,2,3,4,5,6].map(period=>({period,amount_eur:10}))
+}));
+const longDoc=engine.renderSupply(jsPDF,{
+  ...data,
+  supply:{...data.supply,address:'CALLE SINTÉTICA, CIUDAD DE EJEMPLO (VALENCIA)'},
+  rows:detailedRows
+},logo);
+assert.ok(longDoc.internal.getNumberOfPages()>doc.internal.getNumberOfPages(),
+  'Many period-specific findings must create continuation pages rather than overlap the footer');
+const longOut='/tmp/ibt-pdf-report-overflow.pdf';
+fs.writeFileSync(longOut,Buffer.from(longDoc.output('arraybuffer')));
+console.log('Rendered long synthetic PDF:',longOut);
