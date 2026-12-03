@@ -175,6 +175,13 @@ body .client-type-grupo > .client-tree-title h3,
 body .client-type-grupo > .client-tree-title small {
   color: #fff;
 }
+/* The group name is a button; the global action-button color overrides the h3.
+   Keep the name and its hover/focus state white on the dark group heading. */
+body #clientesView .company-card-tree.client-type-grupo > .client-tree-title button.client-group-profile-link,
+body #clientesView .company-card-tree.client-type-grupo > .client-tree-title button.client-group-profile-link:hover:not(:disabled),
+body #clientesView .company-card-tree.client-type-grupo > .client-tree-title button.client-group-profile-link:focus-visible {
+  color: #fff !important;
+}
 body .client-type-grupo > .client-tree-title button.client-group-toggle,
 body .client-type-grupo > .client-tree-title button.client-group-toggle:hover:not(:disabled) {
   color: #fff !important;
