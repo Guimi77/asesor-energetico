@@ -138,7 +138,7 @@
     'ID suministro','Nombre suministro','Alias suministro','CUPS','Dirección','Localidad','Provincia','Código postal',
     'Comercializadora actual','Comercializadora manual','Distribuidora','Tarifa','Contrato','Estado suministro',
     'Email propio suministro','Teléfono propio suministro','IBAN propio suministro',
-    'Email efectivo','Teléfono efectivo','IBAN efectivo','Origen contacto',
+    'Email efectivo','Origen email','Teléfono efectivo','Origen teléfono','IBAN efectivo','Origen IBAN',
     'Grupo comercial','Alias grupo','ID grupo',
     'P1 (kW)','P2 (kW)','P3 (kW)','P4 (kW)','P5 (kW)','P6 (kW)',
     'Máxima potencia contratable (kW)','Origen potencias',
@@ -159,9 +159,7 @@
       const cc=secret.contacts.legacy_clients[c?.id] || EMPTY;
       const hc=secret.contacts.holders[h?.id] || EMPTY;
       const sc=secret.contacts.supplies[s?.id] || EMPTY;
-      const source=sc.email || sc.phone || sc.bank_account ? 'Suministro' :
-        hc.email || hc.phone || hc.bank_account ? 'Titular' :
-        cc.email || cc.phone || cc.bank_account ? 'Cliente' : 'Sin contacto';
+      const source=field=>sc[field] ? 'Suministro' : hc[field] ? 'Titular' : cc[field] ? 'Cliente' : 'Sin datos';
       const effective=field=>sc[field] || hc[field] || cc[field] || '';
       const group=groupsById.get(secret.groups.members[s?.id]) || EMPTY;
       const data=[
@@ -171,7 +169,7 @@
         s?.id,s?.supply_name,secret.aliases.supplies[s?.id],s?.cups,s?.address,s?.city,s?.province,s?.postal_code,
         s?.current_retailer,s?.manual_retailer,s?.current_distributor,s?.current_tariff,s?.current_contract_number,s?.status,
         sc.email,sc.phone,sc.bank_account,
-        effective('email'),effective('phone'),effective('bank_account'),source,
+        effective('email'),source('email'),effective('phone'),source('phone'),effective('bank_account'),source('bank_account'),
         group.name,group.alias,group.id,
         ...[1,2,3,4,5,6].map(i=>strength(s?.contracted_power_kw,i)),
         s?.max_contractable_power_kw,s?.power_profile_source,
