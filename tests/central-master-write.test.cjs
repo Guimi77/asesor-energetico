@@ -258,7 +258,7 @@ test('complete business groups can be expanded or collapsed without changing sup
 
 test('group disclosure is a tiny triangle beside the title, not a separate action button',()=>{
   assert.match(master,/class="client-group-heading"/);
-  assert.match(master,/\$\{toggle\}<h3>\$\{esc\(name\)\}<\/h3>/);
+  assert.match(master,/\$\{toggle\}<h3><button class="client-group-profile-link"[^>]+>\$\{esc\(name\)\}<\/button><\/h3>/);
   assert.match(master,/class="client-group-toggle-chevron"/);
   assert.doesNotMatch(master,/client-group-toggle-label/);
   assert.match(master,/content\.hidden = nextCollapsed/);
