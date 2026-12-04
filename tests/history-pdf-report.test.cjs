@@ -137,7 +137,7 @@ console.log('PDF report model tests: OK');
     this.splitTextToSize=(s,w)=>{const max=Math.max(15,Math.floor(w/2));const out=[];let current='';for(const part of String(s).split(/\s+/)){if((current+' '+part).length>max){out.push(current);current=part;}else current=current?current+' '+part:part;}if(current)out.push(current);return out;};
     this.addImage=(data,type,x,y,w,h)=>images.push({page:pages.length,w,h});
   }
-  const input={client:{id:'c',name:'Cliente sintético'},holder:{legal_name:'Titular sintético'},supply:{address:'Calle de prueba',cups:'ES0000000000000000AA'},cups:'ES0000000000000000AA',
+  const input={client:{id:'c',name:'Cliente sintético'},holder:{legal_name:'Titular sintético'},supply:{address:'Calle de prueba',cups:'ES0000000000000000AA',contracted_power_kw:{P1:5.6,P2:5.6,P3:5.6,P4:5.6,P5:5.6,P6:5.6},max_contractable_power_kw:9.2},cups:'ES0000000000000000AA',
     from:'2025-11-01',to:'2026-10-31',monthsCovered:12,rows:Array.from({length:12},(_,i)=>({
       id:'i'+i,invoice_number:'INV'+i,billing_start:'2025-11-01',billing_end:(2025+Math.floor((i+10)/12))+'-'+String((i+10)%12+1).padStart(2,'0')+'-28',
       consumption_kwh:100,total_eur:30,energy_cost_eur:20,excess_cost_eur:2,reactive_cost_eur:1,
@@ -162,6 +162,11 @@ console.log('PDF report model tests: OK');
   images.forEach(img=>assert.ok(Math.abs(img.w/img.h-2.9)<1e-8,'Logo must preserve natural aspect ratio'));
   for(const name of ['Diagnóstico de facturación','Evolución del suministro','Excesos de potencia','Energía reactiva','PRÓXIMOS PASOS PROPUESTOS'])
     assert.ok(texts.some(x=>x.value.includes(name)),'Reference must include '+name);
+  assert.ok(texts.some(x=>x.page===1&&x.value.includes('Potencias contratadas (kW): P1: 5,6')),'Supply identity includes known contractual P1');
+  assert.ok(texts.some(x=>x.page===1&&x.value.includes('P4: 5,6')),'Supply identity includes P4-P6 when supplied');
+  assert.ok(texts.some(x=>x.page===1&&x.value.includes('Máx. contratable: 9,2 kW')),'Supply identity includes maximum contractable only when known');
+  const identityLines=texts.filter(x=>x.page===1&&(/Potencias contratadas|^P4:/.test(x.value)||x.value.includes('Máx. contratable')));
+  assert.ok(identityLines.every(x=>x.y>94&&x.y<103),'Contractual power must fit inside the identification band');
   assert.ok(texts.some(x=>x.value.includes('Potencia contratada')),'Power chart legend is present');
   assert.ok(texts.some(x=>x.value.includes('Recargos por usar demasiada potencia a la vez')),'Client copy explains the detected problem');
   assert.ok(!texts.some(x=>x.value.includes('pasar de monofásico a trifásico')),'No unproven phase conversion is proposed');
@@ -185,5 +190,14 @@ console.log('PDF report model tests: OK');
   assert.ok(numbered.every(x=>x.y<260),'No action may enter footer area');
   const pending=texts.filter(x=>x.value.includes('QUÉ FALTA POR CONFIRMAR'));
   assert.ok(pending.length>=2&&pending.every(x=>x.y<260),'Status labels remain in printable area');
+  const withoutPower={...input,supply:{...input.supply,contracted_power_kw:null,max_contractable_power_kw:null}};
+  texts.length=0;images.length=0;pages.length=0;shapes.length=0;
+  reports.renderSupply(MockPDF,withoutPower,{data:'logo',ratio:2.9});
+  assert.ok(!texts.some(x=>x.page===1&&(x.value.includes('Potencias contratadas (kW)')||x.value.includes('Máx. contratable'))),'Unknown contractual values must be omitted, not converted to zero');
+  const partial={...input,supply:{...input.supply,contracted_power_kw:{P1:0,P2:4.6},max_contractable_power_kw:0}};
+  texts.length=0;images.length=0;pages.length=0;shapes.length=0;
+  reports.renderSupply(MockPDF,partial,{data:'logo',ratio:2.9});
+  assert.ok(texts.some(x=>x.page===1&&x.value.includes('P2: 4,6')),'Partial validated power data is displayed');
+  assert.ok(!texts.some(x=>x.page===1&&(x.value.includes('P1: 0')||x.value.includes('Máx. contratable'))),'Unknown or zero maximum must not be invented');
   console.log('Reference layout contract tests: OK');
 })();
