@@ -46,9 +46,11 @@
   }
   function tariffChange() {
     const tariff = el('supplyTariff')?.value || '';
-    const count = /^2\.0TD$/i.test(tariff.trim()) ? 2 : 6;
+    const is20TD = /^2\.0TD$/i.test(tariff.trim());
     for (const input of fields()) {
       const label = input.closest('[data-fee-label]');
+      // 2.0TD: 3 energy periods and 2 power periods (CNMC).
+      const count = is20TD ? (input.dataset.feeKind === 'energy' ? 3 : 2) : 6;
       if (label) label.hidden = Number(input.dataset.feePeriod.slice(1)) > count;
     }
   }
