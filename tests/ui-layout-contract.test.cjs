@@ -77,6 +77,23 @@ test('Datos shows holder contact and tax details plus supply technical facts wit
   assert.match(css,/#clientesView \.holder-data-column \.holder-contact-line/);
 });
 
+test('Datos links open the appropriate editor without changing name or action navigation',()=>{
+  const css=fs.readFileSync(path.join(root,'bt-action-theme.css'),'utf8');
+  assert.match(masterUi,/class="holder-data-link"[^>]*title="Editar cliente o titular"/);
+  assert.match(masterUi,/class="supply-data-link" data-cups="\$\{esc\(supply\.cups\)\}"/);
+  const holderStart=masterUi.indexOf("grid.querySelectorAll('.holder-data-link')");
+  const supplyStart=masterUi.indexOf("grid.querySelectorAll('.supply-data-link')");
+  const groupStart=masterUi.indexOf("grid.querySelectorAll('.client-group-profile-link')",holderStart);
+  assert.ok(holderStart>=0 && supplyStart>holderStart && groupStart>supplyStart);
+  assert.match(masterUi.slice(holderStart,supplyStart),/openHolderProfileFromRow\(button\.closest\('\.holder-folder'\)\)/);
+  assert.doesNotMatch(masterUi.slice(holderStart,supplyStart),/chooseRecord/);
+  assert.match(masterUi.slice(supplyStart,groupStart),/editSupply\(button\.dataset\.cups\)/);
+  assert.match(masterUi,/grid\.querySelectorAll\('\.supply-name-link'\)/);
+  assert.match(masterUi,/grid\.querySelectorAll\('\.edit-supply-tree'\)/);
+  assert.match(css,/#clientesView \.supply-data-column \.supply-data-link:hover/);
+  assert.match(css,/#clientesView \.holder-data-column \.holder-data-link:focus-visible/);
+});
+
 test('Clientes shows the current retailer on every supply row',()=>{
   assert.match(masterUi,/const retailer = supply\.retailer \|\| 'Comercializadora pendiente'/);
   assert.match(masterUi,/class="supply-current-retailer"/);
