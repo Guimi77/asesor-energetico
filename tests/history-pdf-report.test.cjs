@@ -88,7 +88,7 @@ assert.equal(powerWithExcess.alerts.some(a=>a.kind==='oversized-power'),false,'E
 for(const invalid of [
   powerRows.slice(0,2),
   powerRows.map((r,i)=>i===1?{...r,invoice_maximeters:r.invoice_maximeters.map((m,j)=>j===0?{...m,reliable:false}:m)}:r),
-  powerRows.map((r,i)=>i===2?{...r,tariff:'2.0TD'}:r),
+  powerRows.map(r=>({...r,tariff:'2.0TD',invoice_maximeters:[],invoice_power_periods:r.invoice_power_periods.slice(0,2)})),
   powerRows.map((r,i)=>i===2?{...r,invoice_power_periods:r.invoice_power_periods.map((p,j)=>j===0?{...p,contracted_kw:25}:p)}:r),
   powerRows.map((r,i)=>i===1?{...r,billing_start:'2026-02-05'}:r)
 ]){
