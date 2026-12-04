@@ -209,6 +209,18 @@ function twoColumns(doc,leftTitle,leftText,rightTitle,rightText,y){
   const r=wrapped(doc,rightText,108,y+8,86,9,BRAND.dark);
   return Math.max(l,r);
 }
+function supplyPowerIdentity(supply){
+  // Contractual values come from the supply master, never from historical invoices.
+  // Empty fields are omitted, not converted to zero or guessed.
+  const source=supply?.contracted_power_kw;
+  const powers=source&&typeof source==='object'&&!Array.isArray(source)?source:{};
+  const periods=[1,2,3,4,5,6].map(period=>{
+    const value=numeric(powers['P'+period]);
+    return value!==null&&value>0?{period,value}:null;
+  }).filter(Boolean);
+  const maximum=numeric(supply?.max_contractable_power_kw);
+  return {periods,maximum:maximum!==null&&maximum>0?maximum:null};
+}
 function renderSummary(doc,data,logo){
   pageShell(doc,data,logo,'Informe energético / suministro');
   heading(doc,'Diagnóstico de facturación','Elaborado el '+new Date().toLocaleDateString('es-ES')+' · Datos hasta el '+dateLabel(data.to));
@@ -216,13 +228,22 @@ function renderSummary(doc,data,logo){
   const scopeLabel=(data.requestedFrom||data.requestedTo)
     ?'Filtro solicitado: '+(data.requestedFrom?dateLabel(data.requestedFrom):'inicio del histórico')+' a '+(data.requestedTo?dateLabel(data.requestedTo):'fin del histórico')+'. Facturas coincidentes completas, sin prorrateo.'
     :'Histórico completo disponible: todas las facturas validadas, sin límite de meses.';
-  rect(doc,13,67,184,27,BRAND.light,BRAND.light);
+  rect(doc,13,67,184,36,BRAND.light,BRAND.light);
   txt(doc,data.holder?.legal_name||data.client?.name||'Cliente',18,75,11.3,BRAND.dark,true,{maxWidth:160});
   wrapped(doc,data.supply?.address||'Dirección no disponible',18,81.8,112,7.6,BRAND.teal,true,1.08);
   txt(doc,data.cups,18,90,8,BRAND.dark);
   txt(doc,String(data.rows.at(-1)?.tariff||'Tarifa no disponible'),192,83,8,BRAND.dark,false,{align:'right'});
   txt(doc,dateLabel(data.from)+' – '+dateLabel(data.to),192,90,7.3,BRAND.muted,false,{align:'right'});
-  txt(doc,'INDICADORES DEL PERIODO',14,104,9,BRAND.teal,true);
+  const contractPower=supplyPowerIdentity(data.supply);
+  if(contractPower.periods.length){
+    const labels=contractPower.periods.map(p=>'P'+p.period+': '+fmtShort(p.value,3));
+    txt(doc,'Potencias contratadas (kW): '+labels.slice(0,3).join(' · '),18,96.2,7.1,BRAND.dark,false,{maxWidth:110});
+    if(labels.length>3)txt(doc,labels.slice(3).join(' · '),18,100.3,7.1,BRAND.dark,false,{maxWidth:110});
+  }
+  if(contractPower.maximum!==null){
+    txt(doc,'Máx. contratable: '+fmtShort(contractPower.maximum,3)+' kW',192,98.4,7.1,BRAND.dark,false,{align:'right',maxWidth:62});
+  }
+  txt(doc,'INDICADORES DEL PERIODO',14,108,9,BRAND.teal,true);
   const metrics=[
     ['CONSUMO',data.kwh===null?'No disponible':fmtShort(data.kwh,2)+' kWh','Sin prorrateo'],
     ['TOTAL FACTURADO',compactMoney(data.total),'Incluidos impuestos'],
@@ -230,10 +251,10 @@ function renderSummary(doc,data,logo){
     ['ENERGÍA REACTIVA',compactMoney(data.reactive),'Concepto facturado']
   ];
   metrics.forEach((m,i)=>{
-    const x=13+i*46.7;rect(doc,x,110,43.5,32,i>1?BRAND.cream:BRAND.light);
-    txt(doc,m[0],x+3.4,116,7.2,BRAND.muted,true,{maxWidth:37});
-    txt(doc,m[1],x+3.4,128,11.7,i>1?BRAND.red:BRAND.dark,true,{maxWidth:37});
-    txt(doc,m[2],x+3.4,137,6.5,BRAND.muted);
+    const x=13+i*46.7;rect(doc,x,113,43.5,32,i>1?BRAND.cream:BRAND.light);
+    txt(doc,m[0],x+3.4,119,7.2,BRAND.muted,true,{maxWidth:37});
+    txt(doc,m[1],x+3.4,131,11.7,i>1?BRAND.red:BRAND.dark,true,{maxWidth:37});
+    txt(doc,m[2],x+3.4,140,6.5,BRAND.muted);
   });
   txt(doc,'ALERTAS Y ASPECTOS A REVISAR',14,154,9,BRAND.teal,true);
   let y=160;
