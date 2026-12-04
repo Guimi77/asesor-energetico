@@ -33,6 +33,13 @@ function reportData(input){
     if(reactive!==null&&reactive>0)data.alerts.push({kind:'reactive',title:'Energía reactiva',amount:reactive,
       why:'Hay un recargo adicional que podría estar relacionado con el funcionamiento de los equipos eléctricos.',
       action:'Un técnico comprobará qué origina el recargo y si existe algún equipo para corregirlo. Solo después se valorará una solución.'});
+    const engine=root.IBTHistoryRecommendations ||
+      (typeof require==='function'?require('./history-recommendations.js'):null);
+    if(!engine?.build)throw Error('Falta el núcleo común de recomendaciones; no se puede evaluar la potencia.');
+    const signal=engine.build({records:rows,supplies:[supply]}).items
+      .find(item=>item.type==='power' && item.supplyId===supply.id);
+    if(signal)data.alerts.push({kind:'oversized-power',title:'Posible potencia sobredimensionada',
+      amount:null,signal,why:signal.evidence,action:signal.action});
     supplies.push(data);
   }
   if(!supplies.length)throw Error('No hay suministros con datos validados para generar el informe.');
@@ -230,17 +237,20 @@ function renderSummary(doc,data,logo){
   });
   txt(doc,'ALERTAS Y ASPECTOS A REVISAR',14,154,9,BRAND.teal,true);
   let y=160;
-  for(const a of data.alerts.slice(0,2)){
-    rect(doc,13,y,184,26,BRAND.cream,BRAND.line,2.5);
-    rgb(doc,BRAND.orange,'fill');doc.rect(13,y,1.2,26,'F');
-    txt(doc,'PRIORIDAD ALTA · '+(a.kind==='excess'?'EXCESOS':'REACTIVA'),17,y+6,7.5,BRAND.orange,true);
-    txt(doc,a.kind==='excess'?'Recargos por usar demasiada potencia a la vez':'Recargos adicionales relacionados con los equipos',17,y+13,9.5,BRAND.dark,true);
+  for(const a of data.alerts.slice(0,3)){
+    const isPower=a.kind==='oversized-power';
+    rect(doc,13,y,184,20,isPower?BRAND.light:BRAND.cream,BRAND.line,2.5);
+    rgb(doc,isPower?BRAND.teal:BRAND.orange,'fill');doc.rect(13,y,1.2,20,'F');
+    txt(doc,isPower?'REVISIÓN TÉCNICA · POTENCIA':('PRIORIDAD ALTA · '+(a.kind==='excess'?'EXCESOS':'REACTIVA')),17,y+5,7.2,isPower?BRAND.teal:BRAND.orange,true);
+    txt(doc,isPower?'Posible potencia contratada superior a la demanda observada'
+      :a.kind==='excess'?'Recargos por usar demasiada potencia a la vez'
+      :'Recargos adicionales relacionados con los equipos',17,y+11.5,8.7,BRAND.dark,true);
     const count=chargeCount(data.rows,a.kind==='excess'?'excess_cost_eur':'reactive_cost_eur');
-    const summary=a.kind==='excess'
-      ?count+' de '+data.rows.length+' facturas incluyen este coste. Revisaremos en qué momentos se produce.'
-      :count+' de '+data.rows.length+' facturas incluyen este coste. Hace falta medir para saber por qué.';
-    wrapped(doc,summary,17,y+19,174,7.8,BRAND.dark);
-    y+=30;
+    const summary=isPower
+      ?'Señal conservadora con maxímetros fiables. Revisar antes de modificar el contrato.'
+      :count+' de '+data.rows.length+' facturas incluyen este coste. Revisión técnica necesaria.';
+    wrapped(doc,summary,17,y+17.1,174,7,BRAND.dark);
+    y+=22;
   }
   if(!data.alerts.length)wrapped(doc,'No se han identificado cargos positivos validados de excesos ni reactiva. No equivale a certificar que la instalación no presenta incidencias.',16,170,174,9);
   const stepsY=226;
@@ -351,12 +361,44 @@ function renderTechnicalRequirements(doc,data,logo,kind){
   wrapped(doc,guidance.status,17,y+14,175,8,BRAND.dark);
   finishPage();
 }
+function renderPowerOversizing(doc,data,logo){
+  const alert=data.alerts.find(a=>a.kind==='oversized-power');
+  if(!alert)return;
+  const signal=alert.signal;
+  if(!signal?.measurements?.length)return;
+  pageShell(doc,data,logo,'Revisión · Potencia contratada');
+  heading(doc,'Posible potencia sobredimensionada','Señal para revisión técnica, no propuesta automática de reducción ni ahorro garantizado.');
+  rect(doc,13,67,184,34,BRAND.light,BRAND.line);
+  wrapped(doc,signal.evidence,18,76,173,8.5,BRAND.dark);
+  txt(doc,'CONTRATADA FRENTE A MÁXIMO OBSERVADO',14,113,9,BRAND.teal,true);
+  rect(doc,13,119,184,9,BRAND.dark,BRAND.dark,1);
+  txt(doc,'PERIODO',17,125,7.3,[255,255,255],true);
+  txt(doc,'CONTRATADA',53,125,7.3,[255,255,255],true);
+  txt(doc,'MAX. FIABLE',101,125,7.3,[255,255,255],true);
+  txt(doc,'USO MÁXIMO',155,125,7.3,[255,255,255],true);
+  let y=134;
+  for(const row of signal.measurements){
+    rect(doc,13,y-5,184,11,BRAND.light,BRAND.line,1);
+    txt(doc,'P'+row.period,17,y+2,8.4,BRAND.dark,true);
+    txt(doc,fmtShort(row.contracted,3)+' kW',53,y+2,8.2,BRAND.dark);
+    txt(doc,fmtShort(row.maximum,3)+' kW',101,y+2,8.2,BRAND.dark);
+    txt(doc,fmtShort(row.ratio*100,1)+' %',155,y+2,8.2,BRAND.dark,true);
+    y+=12;
+  }
+  const actionY=Math.max(202,y+6);
+  txt(doc,'QUÉ CONVIENE REVISAR',14,actionY,9,BRAND.teal,true);
+  const endAction=wrapped(doc,signal.action,14,actionY+8,181,8.2,BRAND.dark);
+  const caveatY=Math.max(endAction+7,230);
+  if(caveatY<261)wrapped(doc,signal.caveat+' Ahorro estimado: pendiente de estudio.',14,caveatY,181,7.2,BRAND.muted);
+  footer(doc,data,'Revisión potencia');
+}
 function renderSupply(jsPDF,data,logo){
   const doc=new jsPDF({orientation:'portrait',unit:'mm',format:'a4'});
   renderSummary(doc,data,logo);
   renderEvolution(doc,data,logo);
   if(data.alerts.some(a=>a.kind==='excess'))renderExcess(doc,data,logo);
   if(data.alerts.some(a=>a.kind==='reactive'))renderReactive(doc,data,logo);
+  if(data.alerts.some(a=>a.kind==='oversized-power'))renderPowerOversizing(doc,data,logo);
   if(data.alerts.some(a=>a.kind==='excess'))renderTechnicalRequirements(doc,data,logo,'excess');
   if(data.alerts.some(a=>a.kind==='reactive'))renderTechnicalRequirements(doc,data,logo,'reactive');
   doc.setProperties({title:'Informe energético · '+data.cups,subject:'Informe de facturación por suministro',author:'ELECTRICA BT MALLORCA S.L.'});
