@@ -8,7 +8,7 @@ as $$
   select case when btrim(regexp_replace(
     trim(translate(upper(coalesce(p_name,'')),
       'ÁÉÍÓÚÜÀÈÌÒÙÄËÏÖÜÑ', 'AEIOUUAEIOUAEIOUN')),
-    '[^A-Z0-9]+',' ','g')) ~ '^SERVICIOS ENERGETICOS AVANZADOS( S L( U)?)?$'
+    '[^A-Z0-9]+',' ','g')) ~ '^SERVICIOS ENERGETICOS AVANZADOS(( S L| SL)( U)?)?$'
   then 'ENERGIA BT' else p_name end
 $$;
 
