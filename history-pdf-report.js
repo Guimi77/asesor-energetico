@@ -236,12 +236,12 @@ function renderSummary(doc,data,logo){
   txt(doc,dateLabel(data.from)+' – '+dateLabel(data.to),192,90,7.3,BRAND.muted,false,{align:'right'});
   const contractPower=supplyPowerIdentity(data.supply);
   if(contractPower.periods.length){
-    const labels=contractPower.periods.map(p=>'P'+p.period+': '+fmtShort(p.value,3));
+    const labels=contractPower.periods.map(p=>'P'+p.period+': '+fmt(p.value,3));
     txt(doc,'Potencias contratadas (kW): '+labels.slice(0,3).join(' · '),18,96.2,7.1,BRAND.dark,false,{maxWidth:110});
     if(labels.length>3)txt(doc,labels.slice(3).join(' · '),18,100.3,7.1,BRAND.dark,false,{maxWidth:110});
   }
   if(contractPower.maximum!==null){
-    txt(doc,'Máx. contratable: '+fmtShort(contractPower.maximum,3)+' kW',192,98.4,7.1,BRAND.dark,false,{align:'right',maxWidth:62});
+    txt(doc,'Máx. contratable: '+fmt(contractPower.maximum,3)+' kW',192,98.4,7.1,BRAND.dark,false,{align:'right',maxWidth:62});
   }
   txt(doc,'INDICADORES DEL PERIODO',14,108,9,BRAND.teal,true);
   const metrics=[
