@@ -247,7 +247,7 @@
       status: norm(raw.status) || 'ACTIVO',
       cups: norm(raw.cups).replace(/\s/g, ''),
       alias: norm(raw.alias ?? raw.supplyAlias),
-      retailer: semanticText(raw.retailer ?? raw.commercializer),
+      retailer: (window.IBTRetailerBrand?.commercialName || semanticText)(semanticText(raw.retailer ?? raw.commercializer)),
       manualRetailer: semanticText(raw.manualRetailer),
       distributor: semanticText(raw.distributor),
     };
