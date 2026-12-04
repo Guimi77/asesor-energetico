@@ -1241,6 +1241,8 @@
     }
 
     updatePowerPeriodVisibility();
+    window.IBTSupplyCommercialFee?.clear();
+    if ($('#supplyFeeSection')) $('#supplyFeeSection').hidden = true;
     $('#clientName').focus({ preventScroll:true });
   }
 
@@ -1252,10 +1254,12 @@
     $('#clientForm').reset();
     $('#clientEditorTitle').textContent = `Editar suministro · ${supply.cups}`;
     fillForm(supply);
+    window.IBTSupplyCommercialFee?.load(supply.supplyId);
     $('#cancelClient')?.focus({ preventScroll:true });
   }
 
   function closeForm() {
+    window.IBTSupplyCommercialFee?.clear();
     editingCups = '';
     $('#clientEditor').classList.add('hidden');
     $('#clientEditor').removeAttribute('aria-modal');
@@ -1275,6 +1279,7 @@
       const period = Number(String(label.dataset.powerPeriod || '').replace('P', ''));
       label.hidden = period > count;
     });
+    window.IBTSupplyCommercialFee?.tariffChange();
     const hint = $('#contractedPowerHint');
     if (hint) hint.textContent = count === 2
       ? 'Tarifa 2.0TD: potencia contratada P1 y P2.'
@@ -1468,6 +1473,10 @@
         await saveCommercialPortfolio();
         return;
       }
+      if (existingSupply?.supplyId && !window.IBTSupplyCommercialFee?.ready(existingSupply.supplyId)) {
+        $('#clientFormMsg').textContent = 'No se ha podido cargar el FEE privado. Vuelve a abrir la ficha antes de guardar.';
+        return;
+      }
       const client = existingSupply ? existingSupply.client : norm($('#clientName').value);
       const cups = norm($('#clientCups').value).replace(/\s/g, '');
 
@@ -1610,6 +1619,15 @@
         }
         data.retailer = requestedRetailer;
         data.manualRetailer = requestedRetailer;
+      }
+
+      if (existingBefore?.supplyId) {
+        const feeSave = await window.IBTSupplyCommercialFee.saveIfChanged(existingBefore.supplyId);
+        if (!feeSave.ok) {
+          $('#clientFormMsg').textContent = 'Los datos generales se han guardado, pero NO el FEE comercial: ' + feeSave.reason;
+          await window.CentralSupabaseMaster?.reload?.();
+          return;
+        }
       }
 
       const aliasSave = await persistAliases({
