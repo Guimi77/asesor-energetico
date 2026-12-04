@@ -516,11 +516,33 @@
             const workMark = internal && tasks
               ? `<span class="supply-work-label">${tasks} en proceso</span><button type="button" class="supply-work-owner supply-process-link" data-work-id="${esc(firstWork?.id || '')}" data-work-supply-id="${esc(supply.supplyId)}" data-work-cups="${esc(supply.cups)}" title="Abrir gestión: ${esc(firstWork?.subject || 'Gestión abierta')}">${esc(firstWork?.subject || 'Gestión')} · ${esc(firstWork?.responsible || 'Responsable pendiente')}${tasks > 1 ? ` y ${tasks-1} más` : ''}</button>`
               : '';
+            const powerDetails = internal
+              ? [1,2,3,4,5,6].map(period => {
+                  const value = supply['p' + period];
+                  return value !== '' && value != null && Number.isFinite(Number(value))
+                    ? 'P' + period + ': ' + Number(value).toLocaleString('es-ES') : '';
+                }).filter(Boolean)
+              : [];
+            const supplyDetails = internal ? [
+              supply.tariff ? ['Tarifa', supply.tariff] : null,
+              supply.contract ? ['Contrato', supply.contract] : null,
+              supply.distributor ? ['Distribuidora', supply.distributor] : null,
+              powerDetails.length ? ['Potencias (kW)', powerDetails.join(' · ')] : null,
+              supply.maxContractablePower !== '' && supply.maxContractablePower != null
+                ? ['Máx. contratable', Number(supply.maxContractablePower).toLocaleString('es-ES') + ' kW'] : null,
+              supply.supplyEmailOverride ? ['Correo suministro', supply.supplyEmailOverride] : null,
+              supply.supplyPhoneOverride ? ['Tel. suministro', supply.supplyPhoneOverride] : null,
+              supply.supplyBankAccountOverride ? ['IBAN suministro', supply.supplyBankAccountOverride] : null,
+            ].filter(Boolean) : [];
+            const supplyDetailHtml = supplyDetails.map(([label,value]) =>
+              `<span class="client-data-detail"><span class="client-data-label">${esc(label)}</span><span class="client-data-value">${esc(value)}</span></span>`
+            ).join('');
             const workButton = internal && supply.supplyId ? `<button type="button" class="secondary manage-supply-work" data-work-supply-id="${esc(supply.supplyId)}" data-work-cups="${esc(supply.cups)}">Gestiones</button>` : '';
-            return `<div class="holder-supply-row ${supply.clientId && supply.supplyId ? 'holder-supply-history-link' : ''}" data-cups="${esc(supply.cups)}" ${supply.clientId && supply.supplyId ? `data-history-client-id="${esc(supply.clientId)}" data-history-supply-id="${esc(supply.supplyId)}" data-history-available="true"` : ''}><div><button type="button" class="supply-name-link" aria-label="Ver histórico de ${esc(title)}"><b>${esc(title)}</b></button><small>${esc(supply.cups)} · ${esc(city)} · ${esc(tariff)} · ${esc(contract)}</small><div class="supply-current-retailer"><span class="supply-current-retailer-label">Comercializadora:</span><strong class="supply-retailer-name ${retailerColorClass(retailer)}">${esc(retailer)}</strong>${manualTag}</div></div><div class="supply-data-column"></div><div class="supply-work-column">${workMark}</div><div class="supply-action-column">${workButton}<button class="secondary edit-supply-tree" data-cups="${esc(supply.cups)}">Editar</button></div></div>`;
+            return `<div class="holder-supply-row ${supply.clientId && supply.supplyId ? 'holder-supply-history-link' : ''}" data-cups="${esc(supply.cups)}" ${supply.clientId && supply.supplyId ? `data-history-client-id="${esc(supply.clientId)}" data-history-supply-id="${esc(supply.supplyId)}" data-history-available="true"` : ''}><div><button type="button" class="supply-name-link" aria-label="Ver histórico de ${esc(title)}"><b>${esc(title)}</b></button><small>${esc(supply.cups)} · ${esc(city)} · ${esc(tariff)} · ${esc(contract)}</small><div class="supply-current-retailer"><span class="supply-current-retailer-label">Comercializadora:</span><strong class="supply-retailer-name ${retailerColorClass(retailer)}">${esc(retailer)}</strong>${manualTag}</div></div><div class="supply-data-column">${supplyDetailHtml}</div><div class="supply-work-column">${workMark}</div><div class="supply-action-column">${workButton}<button class="secondary edit-supply-tree" data-cups="${esc(supply.cups)}">Editar</button></div></div>`;
           }).join('');
 
           const holderContactBits = internal ? [
+            (holder.holderTaxId || holder.clientTaxId) ? `<span class="holder-contact-item"><span class="holder-contact-label">NIF/CIF</span><span class="holder-contact-value">${esc(holder.holderTaxId || holder.clientTaxId)}</span></span>` : '',
             holder.email ? `<span class="holder-contact-item"><span class="holder-contact-label">Correo</span><span class="holder-contact-value">${esc(holder.email)}</span></span>` : '',
             holder.phone ? `<span class="holder-contact-item"><span class="holder-contact-label">Tel.</span><span class="holder-contact-value">${esc(holder.phone)}</span></span>` : '',
             holder.bankAccount ? `<span class="holder-contact-item"><span class="holder-contact-label">Cuenta</span><span class="holder-contact-value">${esc(holder.bankAccount)}</span></span>` : '',
