@@ -113,7 +113,10 @@ test('clicking the requested modules invokes exact source-specific existing work
   assert.match(master,/window\.IBTSupplyWork\?\.open\?\.\(button\.dataset\.workSupplyId,button\.dataset\.workCups,button\.dataset\.workId\)/);
   assert.match(master,/grid\.querySelectorAll\('\.supply-name-link'\)/);
   assert.match(master,/void openSupplyHistory\(row\)/);
-  assert.match(master,/row=>editSupply\(row\.dataset\.cups\)/);
+  assert.match(master,/grid\\.querySelectorAll\\('\\.holder-data-link'\\)/);
+  assert.match(master,/openHolderProfileFromRow\\(button\\.closest\\('\\.holder-folder'\\)\\)/);
+  assert.match(master,/grid\\.querySelectorAll\\('\\.supply-data-link'\\)/);
+  assert.match(master,/editSupply\\(button\\.dataset\\.cups\\)/);
   assert.match(master,/existing\.click\(\)/);
   assert.match(master,/grid\.querySelectorAll\('\.client-group-profile-link'\)/);
   assert.match(master,/onChoose\(rows\[0\]\.node\)/);
