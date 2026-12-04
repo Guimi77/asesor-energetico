@@ -1542,6 +1542,12 @@
         status: 'ACTIVO',
       };
 
+      if (existingBefore?.supplyId && window.IBTSupplyCommercialFee &&
+          !window.IBTSupplyCommercialFee.ready(existingBefore.supplyId)) {
+        $('#clientFormMsg').textContent = 'No se ha podido cargar el FEE privado. Vuelve a abrir la ficha antes de guardar.';
+        return;
+      }
+
       const wasEditing = Boolean(editingCups);
       const candidate = normalizeSupply({ ...(existingBefore || {}), ...data });
 
