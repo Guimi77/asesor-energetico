@@ -23,7 +23,7 @@
       const raw = input.value.trim().replace(',', '.');
       if (!raw) continue;
       const number = Number(raw);
-      if (!Number.isFinite(number) || number < 0 || number > 9999 || !/^\\d+(?:\\.\\d{1,8})?$/.test(raw)) {
+      if (!Number.isFinite(number) || number < 0 || number > 9999 || !/^\d+(?:\.\d{1,8})?$/.test(raw)) {
         throw Error('Revisa el FEE de ' + input.dataset.feeKind + ' ' + input.dataset.feePeriod + '. Usa un número positivo con hasta 8 decimales.');
       }
       result[input.dataset.feeKind][input.dataset.feePeriod] = number;
@@ -46,7 +46,7 @@
   }
   function tariffChange() {
     const tariff = el('supplyTariff')?.value || '';
-    const count = /^2\\.0TD$/i.test(tariff.trim()) ? 2 : 6;
+    const count = /^2\.0TD$/i.test(tariff.trim()) ? 2 : 6;
     for (const input of fields()) {
       const label = input.closest('[data-fee-label]');
       if (label) label.hidden = Number(input.dataset.feePeriod.slice(1)) > count;
