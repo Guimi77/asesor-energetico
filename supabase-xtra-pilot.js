@@ -395,7 +395,7 @@
           postalCode: supply.postal_code || '',
           tariff: supply.current_tariff || '',
           contract: supply.current_contract_number || '',
-          retailer: supply.current_retailer || '',
+          retailer: (window.IBTRetailerBrand?.commercialName || (value => value))(supply.current_retailer || ''),
           manualRetailer: supply.manual_retailer || '',
           distributor: supply.current_distributor || '',
           p1: supply.contracted_power_kw?.P1 ?? '',
