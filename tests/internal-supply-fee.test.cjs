@@ -37,3 +37,10 @@ test('commercial FEE is accessible only through checked RPCs, never direct Data 
   assert.match(sql, /create or replace function public\.set_internal_supply_commercial_fee/);
   assert.doesNotMatch(sql, /grant select on private\.supply_commercial_fee_versions/);
 });
+
+test('2.0TD exposes P3 energy FEE but only P1/P2 power FEE', () => {
+  const script = read('supply-commercial-fee.js');
+  assert.match(script, /input\.dataset\.feeKind === 'energy' \? 3 : 2/);
+  assert.match(script, /input\.dataset\.feePeriod\.slice\(1\)/);
+  assert.match(script, /if \(label\) label\.hidden = Number\(input\.dataset\.feePeriod\.slice\(1\)\) > count/);
+});
