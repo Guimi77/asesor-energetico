@@ -1473,10 +1473,6 @@
         await saveCommercialPortfolio();
         return;
       }
-      if (existingSupply?.supplyId && !window.IBTSupplyCommercialFee?.ready(existingSupply.supplyId)) {
-        $('#clientFormMsg').textContent = 'No se ha podido cargar el FEE privado. Vuelve a abrir la ficha antes de guardar.';
-        return;
-      }
       const client = existingSupply ? existingSupply.client : norm($('#clientName').value);
       const cups = norm($('#clientCups').value).replace(/\s/g, '');
 
@@ -1621,7 +1617,7 @@
         data.manualRetailer = requestedRetailer;
       }
 
-      if (existingBefore?.supplyId) {
+      if (existingBefore?.supplyId && window.IBTSupplyCommercialFee) {
         const feeSave = await window.IBTSupplyCommercialFee.saveIfChanged(existingBefore.supplyId);
         if (!feeSave.ok) {
           $('#clientFormMsg').textContent = 'Los datos generales se han guardado, pero NO el FEE comercial: ' + feeSave.reason;
