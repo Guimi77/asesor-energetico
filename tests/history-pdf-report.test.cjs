@@ -62,6 +62,39 @@ assert.equal(overlap.from,'2026-07-24');
 assert.equal(overlap.to,'2026-09-10');
 assert.throws(()=>reports.reportData({...input,from:'2026-12-01',to:'2026-11-01'}),/intervalo/);
 assert.throws(()=>reports.reportData({...input,from:'2027-01-01',to:'2027-01-31'}),/No hay periodos/);
+// PDF uses the exact same power screening as Histórico > Recomendaciones:
+// >=3 comparable invoices, >=80 continuous days, reliable P1-P6 maxímetros,
+// stable contracted powers, no excesses, and a maximum <=50% in at least one period.
+function powerInvoice(i,patch={}){
+ const boundaries=[['2026-01-01','2026-01-31'],['2026-02-01','2026-02-28'],['2026-03-01','2026-03-31']];
+ return invoice('power-'+i,...boundaries[i],{
+   tariff:'3.0TD',
+   invoice_power_periods:Array.from({length:6},(_,n)=>({period:n+1,contracted_kw:20})),
+   invoice_maximeters:Array.from({length:6},(_,n)=>({period:n+1,maximeter_kw:8,reliable:true})),
+   ...patch
+ });
+}
+const powerRows=[0,1,2].map(powerInvoice);
+const powerData=reports.reportData({...input,records:powerRows})[0];
+assert.equal(powerData.alerts.length,1,'Power review is the only signal for this controlled fixture');
+assert.equal(powerData.alerts[0].kind,'oversized-power');
+assert.equal(powerData.alerts[0].signal.measurements.length,6);
+assert.equal(powerData.alerts[0].signal.coverageDays,90);
+assert.equal(powerData.alerts[0].signal.measurements[0].ratio,0.4);
+assert.equal(powerData.alerts[0].amount,null,'No invented monetary saving');
+assert.equal(powerData.alerts[0].signal.recommendedKw,undefined,'No automatic contracted power recommendation');
+const powerWithExcess=reports.reportData({...input,records:[powerRows[0],powerRows[1],{...powerRows[2],excess_cost_eur:4}]})[0];
+assert.equal(powerWithExcess.alerts.some(a=>a.kind==='oversized-power'),false,'Excess prevents oversize claim');
+for(const invalid of [
+  powerRows.slice(0,2),
+  powerRows.map((r,i)=>i===1?{...r,invoice_maximeters:r.invoice_maximeters.map((m,j)=>j===0?{...m,reliable:false}:m)}:r),
+  powerRows.map((r,i)=>i===2?{...r,tariff:'2.0TD'}:r),
+  powerRows.map((r,i)=>i===2?{...r,invoice_power_periods:r.invoice_power_periods.map((p,j)=>j===0?{...p,contracted_kw:25}:p)}:r),
+  powerRows.map((r,i)=>i===1?{...r,billing_start:'2026-02-05'}:r)
+]){
+ assert.equal(reports.reportData({...input,records:invalid})[0].alerts.some(a=>a.kind==='oversized-power'),false,
+   'Insufficient, unreliable or incomparable observations must not create an alert');
+}
 console.log('PDF report model tests: OK');
 
 (async()=>{
@@ -113,6 +146,16 @@ console.log('PDF report model tests: OK');
       {kind:'excess',action:'Revisar las curvas de carga y las potencias contratadas.'},
       {kind:'reactive',action:'Medir factor de potencia y verificar condensadores.'}
     ]};
+  const powerPdfData={...powerData,holder:{legal_name:'Titular de prueba'}};
+  const powerPdf=reports.renderSupply(MockPDF,powerPdfData,{data:'logo',ratio:2.9});
+  assert.equal(powerPdf.internal.getNumberOfPages(),3,'Power review adds one dedicated page to summary and evolution');
+  for(const label of ['Posible potencia sobredimensionada','CONTRATADA FRENTE A MÁXIMO OBSERVADO','40 %','QUÉ CONVIENE REVISAR']){
+    assert.ok(texts.some(x=>x.value.includes(label)),'Power review PDF should show '+label);
+  }
+  assert.equal(images.length,3,'Every power review PDF page retains the corporate logo');
+  const powerTexts=texts.splice(0);
+  assert.ok(!powerTexts.some(x=>/ahorro garantizado de \d|reducir a \d/.test(x.value)),'Never invent a reduction or saving');
+  images.length=0;pages.length=0;shapes.length=0;
   const pdf=reports.renderSupply(MockPDF,input,{data:'logo',ratio:2.9});
   assert.ok(pdf.internal.getNumberOfPages()>=6,'Base report pages plus any continuation pages required by longer technical guidance');
   assert.equal(images.length,pdf.internal.getNumberOfPages(),'Logo appears on every page, including continuations');
