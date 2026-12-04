@@ -389,7 +389,7 @@ function renderPowerOversizing(doc,data,logo){
   txt(doc,'QUÉ CONVIENE REVISAR',14,actionY,9,BRAND.teal,true);
   const endAction=wrapped(doc,signal.action,14,actionY+8,181,8.2,BRAND.dark);
   const caveatY=Math.max(endAction+7,230);
-  if(caveatY<261)wrapped(doc,signal.caveat+' Ahorro estimado: pendiente de estudio.',14,caveatY,181,7.2,BRAND.muted);
+  if(caveatY<257)wrapped(doc,'Criterio interno, no umbral legal. Sin propuesta de kW ni ahorro calculado. Revisar estacionalidad, curva de carga y coste contractual antes de decidir.',14,caveatY,181,7.4,BRAND.muted);
   footer(doc,data,'Revisión potencia');
 }
 function renderSupply(jsPDF,data,logo){
