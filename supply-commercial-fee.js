@@ -32,7 +32,7 @@
   }
   function signature() {
     const value = collect();
-    return JSON.stringify({ date: el('supplyFeeDate')?.value || '', ...value });
+    return JSON.stringify(value);
   }
   function clear() {
     requestToken += 1;
@@ -40,7 +40,6 @@
     supplyId = null;
     snapshot = '';
     fields().forEach(input => { input.value = ''; });
-    if (el('supplyFeeDate')) el('supplyFeeDate').value = dateToday();
     setEnabled(false);
     status('');
   }
@@ -73,11 +72,10 @@
         const value = data[input.dataset.feeKind]?.[input.dataset.feePeriod];
         input.value = typeof value === 'number' ? String(value) : '';
       }
-      el('supplyFeeDate').value = dateToday();
       loaded = true;
       snapshot = signature();
       setEnabled(true);
-      status(data.effective_from ? 'FEE vigente desde ' + data.effective_from + '. Los cambios se guardarán con la fecha indicada.' : 'Sin FEE registrado. Los campos vacíos no equivalen a cero.');
+      status(data.effective_from ? '' : 'Sin FEE registrado. Los campos vacíos no equivalen a cero.');
     } catch (error) {
       if (token !== requestToken) return;
       loaded = false;
@@ -93,13 +91,12 @@
     try { values = collect(); current = signature(); }
     catch (error) { return { ok:false, reason:error.message }; }
     if (current === snapshot) return { ok:true, changed:false };
-    if (!el('supplyFeeDate').value) return { ok:false, reason:'Indica la fecha de vigencia del FEE.' };
-    if (!Object.keys(values.energy).length && !Object.keys(values.power).length && snapshot === JSON.stringify({date:dateToday(),energy:{},power:{}})) {
+    if (!Object.keys(values.energy).length && !Object.keys(values.power).length && snapshot === JSON.stringify({energy:{},power:{}})) {
       return { ok:true, changed:false };
     }
     try {
       const {data,error} = await window.ibtSupabase.rpc('set_internal_supply_commercial_fee', {
-        p_supply_id:id, p_effective_from:el('supplyFeeDate').value,
+        p_supply_id:id, p_effective_from:dateToday(),
         p_energy:values.energy, p_power:values.power
       });
       if (error || data?.ok !== true) throw (error || Error(data?.reason || 'Fallo de escritura'));
