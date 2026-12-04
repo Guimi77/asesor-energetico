@@ -205,7 +205,7 @@
             </div>
             <div class="history-mode-note" id="historyModeNote"></div>
             <div class="history-actions">
-              <button id="historyExportPdf" class="primary export" type="button" disabled>▤ Informe PDF del periodo</button>
+              <button id="historyExportPdf" class="primary export" type="button" disabled>▤ Diagnóstico Facturación PDF</button>
               <button id="historyExportClient" class="primary export" type="button" disabled>▤ Excel cliente</button>
               <span id="historyExportStatus" class="history-scope" role="status" aria-live="polite"></span>
             </div>
