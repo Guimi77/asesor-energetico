@@ -435,3 +435,47 @@ body #clientesView .company-card-tree .holder-supplies>.company-link{
   }
 }
 
+
+
+/* Compact facts in the Datos column, separate from the supply name and actions.
+   Keep the same grid structure and do not expose private contact data in public views. */
+body #clientesView .supply-data-column {
+  display:flex;
+  flex-direction:column;
+  justify-content:center;
+  align-items:flex-start;
+  gap:3px;
+  min-width:0;
+  padding:3px 8px;
+}
+body #clientesView .supply-data-column .client-data-detail {
+  display:flex;
+  align-items:baseline;
+  flex-wrap:wrap;
+  gap:4px;
+  min-width:0;
+  font-size:11px;
+  line-height:1.35;
+}
+body #clientesView .supply-data-column .client-data-label {
+  color:#315b55;
+  font-weight:800;
+}
+body #clientesView .supply-data-column .client-data-value {
+  color:#304c48;
+  font-weight:600;
+  overflow-wrap:anywhere;
+}
+body #clientesView .holder-data-column .holder-contact-line {
+  display:flex;
+  flex-direction:column;
+  align-items:flex-start;
+  gap:2px;
+}
+body #clientesView .holder-data-column .holder-contact-item {
+  display:flex;
+  align-items:baseline;
+  gap:5px;
+  max-width:100%;
+  overflow-wrap:anywhere;
+}

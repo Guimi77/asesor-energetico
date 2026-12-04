@@ -60,6 +60,23 @@ test('Clientes uses only the integrated holder hierarchy, not duplicate admin pa
 });
 
 
+test('Datos shows holder contact and tax details plus supply technical facts without public private data',()=>{
+  const css=fs.readFileSync(path.join(root,'bt-action-theme.css'),'utf8');
+  assert.match(masterUi,/const holderContactBits = internal \? \[/);
+  assert.match(masterUi,/holder\.holderTaxId \|\| holder\.clientTaxId/);
+  assert.match(masterUi,/holder\.email \?/);
+  assert.match(masterUi,/holder\.phone \?/);
+  assert.match(masterUi,/holder\.bankAccount \?/);
+  assert.match(masterUi,/const supplyDetails = internal \? \[/);
+  for (const label of ['Tarifa','Contrato','Distribuidora','Potencias (kW)','Máx. contratable','Correo suministro','Tel. suministro','IBAN suministro']) {
+    assert.ok(masterUi.includes("['"+label+"'") || masterUi.includes("['"+label+"',"),label+' should be available as a detail');
+  }
+  assert.match(masterUi,/class="supply-data-column"\>\$\{supplyDetailHtml\}/);
+  assert.match(masterUi,/esc\(value\)/);
+  assert.match(css,/#clientesView \.supply-data-column \.client-data-detail/);
+  assert.match(css,/#clientesView \.holder-data-column \.holder-contact-line/);
+});
+
 test('Clientes shows the current retailer on every supply row',()=>{
   assert.match(masterUi,/const retailer = supply\.retailer \|\| 'Comercializadora pendiente'/);
   assert.match(masterUi,/class="supply-current-retailer"/);
