@@ -44,3 +44,17 @@ test('2.0TD exposes P3 energy FEE but only P1/P2 power FEE', () => {
   assert.match(script, /input\.dataset\.feePeriod\.slice\(1\)/);
   assert.match(script, /if \(label\) label\.hidden = Number\(input\.dataset\.feePeriod\.slice\(1\)\) > count/);
 });
+
+test('FEE editor keeps only the two fee grids, with no validity date or redundant explanation', () => {
+  const html = read('index.html');
+  const js = read('supply-commercial-fee.js');
+  const feeStart = html.indexOf('id="supplyFeeSection"');
+  const feeEnd = html.indexOf('id="supplyFeeStatus"', feeStart);
+  const section = html.slice(feeStart, feeEnd);
+  assert.ok(feeStart >= 0 && feeEnd > feeStart);
+  assert.doesNotMatch(section, /FEE comercial · Uso interno|Visible únicamente|Vigente desde|supplyFeeDate/);
+  assert.match(section, /FEE energía/);
+  assert.match(section, /FEE potencia/);
+  assert.doesNotMatch(js, /supplyFeeDate/);
+  assert.match(js, /p_effective_from:dateToday\(\)/);
+});
