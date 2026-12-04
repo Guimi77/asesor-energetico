@@ -149,7 +149,7 @@ console.log('PDF report model tests: OK');
   const powerPdfData={...powerData,holder:{legal_name:'Titular de prueba'}};
   const powerPdf=reports.renderSupply(MockPDF,powerPdfData,{data:'logo',ratio:2.9});
   assert.equal(powerPdf.internal.getNumberOfPages(),3,'Power review adds one dedicated page to summary and evolution');
-  for(const label of ['Posible potencia sobredimensionada','CONTRATADA FRENTE A MÁXIMO OBSERVADO','20 kW','8 kW','QUÉ CONVIENE REVISAR']){
+  for(const label of ['Posible potencia sobredimensionada','CONTRATADA FRENTE A MÁXIMO OBSERVADO','CONTRATADA','MAX. FIABLE','USO MÁXIMO','QUÉ CONVIENE REVISAR']){
     assert.ok(texts.some(x=>x.value.includes(label)),'Power review PDF should show '+label);
   }
   assert.equal(images.length,3,'Every power review PDF page retains the corporate logo');
