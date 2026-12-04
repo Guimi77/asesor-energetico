@@ -7,7 +7,7 @@
       .toUpperCase().replace(/[^A-Z0-9]+/g,' ').trim();
   }
   function isEnergiaBtWhiteLabel(value){
-    return /^SERVICIOS ENERGETICOS AVANZADOS(?: S L(?: U)?)?$/.test(key(value));
+    return /^SERVICIOS ENERGETICOS AVANZADOS(?:(?: S L| SL)(?: U)?)?$/.test(key(value));
   }
   function commercialName(value){
     const original=String(value??'').trim();
