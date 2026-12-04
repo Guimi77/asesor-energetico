@@ -230,7 +230,7 @@
     const holderIds = (holders || []).map(h => h.id);
     let supplies = [];
     if (holderIds.length) {
-      const { data, error } = await supabase.from('supplies').select('id,holder_id,cups,supply_name,address,city,province,current_contract_number,current_tariff,status').in('holder_id', holderIds).order('cups');
+      const { data, error } = await supabase.from('supplies').select('id,holder_id,cups,supply_name,address,city,province,current_contract_number,current_tariff,contracted_power_kw,max_contractable_power_kw,status').in('holder_id', holderIds).order('cups');
       if (error) throw error;
       supplies = data || [];
     }
