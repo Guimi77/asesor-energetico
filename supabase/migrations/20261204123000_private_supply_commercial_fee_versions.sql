@@ -14,7 +14,44 @@ create table if not exists private.supply_commercial_fee_versions (
   constraint fee_power_object check (jsonb_typeof(power_fee_eur_kw_day) = 'object')
 );
 
+-- Append-only history of edits, including replacement on the same effective date.
+create table if not exists private.supply_commercial_fee_audit (
+  id bigint generated always as identity primary key,
+  fee_version_id uuid not null,
+  supply_id uuid not null,
+  effective_from date not null,
+  old_energy jsonb,
+  old_power jsonb,
+  new_energy jsonb not null,
+  new_power jsonb not null,
+  changed_by uuid,
+  changed_at timestamptz not null default now()
+);
+alter table private.supply_commercial_fee_audit enable row level security;
+revoke all on private.supply_commercial_fee_audit from public, anon, authenticated;
+
+create or replace function private.audit_supply_commercial_fee()
+returns trigger language plpgsql set search_path = ''
+as $audit$
+begin
+  insert into private.supply_commercial_fee_audit (
+    fee_version_id,supply_id,effective_from,old_energy,old_power,new_energy,new_power,changed_by
+  ) values (
+    new.id,new.supply_id,new.effective_from,
+    case when tg_op='UPDATE' then old.energy_fee_eur_kwh else null end,
+    case when tg_op='UPDATE' then old.power_fee_eur_kw_day else null end,
+    new.energy_fee_eur_kwh,new.power_fee_eur_kw_day,new.updated_by
+  );
+  return new;
+end;
+$audit$;
+drop trigger if exists audit_supply_commercial_fee on private.supply_commercial_fee_versions;
+create trigger audit_supply_commercial_fee
+after insert or update on private.supply_commercial_fee_versions
+for each row execute function private.audit_supply_commercial_fee();
+
 alter table private.supply_commercial_fee_versions enable row level security;
+
 revoke all on private.supply_commercial_fee_versions from public, anon, authenticated;
 -- No direct SELECT policy: internal access only through audited, role-checked RPCs.
 
