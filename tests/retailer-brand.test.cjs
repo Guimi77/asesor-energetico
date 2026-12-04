@@ -45,3 +45,20 @@ test('Database brand mapping retains raw legal issuer and automatic manual-lock 
   assert.match(migration,/s\.current_retailer is null and s\.manual_retailer is null/);
   assert.doesNotMatch(migration,/update\s+public\.invoices\s+set/i);
 });
+
+test('Reimport of an existing validated invoice refreshes the current commercial brand',()=>{
+  const sql=fs.readFileSync(path.join(root,'supabase','migrations','20261204110000_ebt_invoice_reimport_retailer.sql'),'utf8');
+  assert.match(sql,/after insert or update on public\.invoices\s+for each row/i,
+    'invoice detail or completeness-only updates must trigger retailer reconciliation');
+  assert.doesNotMatch(sql,/after insert or update of\s+retailer/i,
+    'do not restrict the trigger to unchanged invoice header fields');
+  assert.match(sql,/private\.refresh_supply_retailer_from_invoice\(\)/);
+  assert.match(sql,/i\.validation_status='valid'/);
+  assert.match(sql,/i\.superseded_by is null/);
+  assert.match(sql,/s\.manual_retailer is null/);
+  assert.match(sql,/s\.current_retailer is null/);
+  assert.match(sql,/private\.commercial_retailer_name\(i\.retailer\)='ENERGIA BT'/);
+  assert.match(sql,/supply_retailer_ebt_reimport_reconciled/);
+  assert.doesNotMatch(sql,/update\s+public\.invoices/i,'raw source must not be rewritten');
+  assert.doesNotMatch(sql,/delete\s+from\s+public\.(invoices|supplies)/i);
+});
