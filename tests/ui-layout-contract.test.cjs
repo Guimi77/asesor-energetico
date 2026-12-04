@@ -71,7 +71,9 @@ test('Datos shows holder contact and tax details plus supply technical facts wit
   for (const label of ['Tarifa','Contrato','Distribuidora','Potencias (kW)','Máx. contratable','Correo suministro','Tel. suministro','IBAN suministro']) {
     assert.ok(masterUi.includes("['"+label+"'") || masterUi.includes("['"+label+"',"),label+' should be available as a detail');
   }
-  assert.match(masterUi,/class="supply-data-column"\>\$\{supplyDetailHtml\}/);
+  assert.match(masterUi,/class="supply-data-column"\>\$\{internal && supplyDetailHtml/);
+  assert.match(masterUi,/class="supply-data-link" data-cups=/);
+  assert.match(masterUi,/\$\{supplyDetailHtml\}<\/button>/);
   assert.match(masterUi,/esc\(value\)/);
   assert.match(css,/#clientesView \.supply-data-column \.client-data-detail/);
   assert.match(css,/#clientesView \.holder-data-column \.holder-contact-line/);
