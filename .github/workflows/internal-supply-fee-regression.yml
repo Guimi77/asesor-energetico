@@ -1,0 +1,27 @@
+name: Internal supply FEE regression
+on:
+  pull_request:
+    paths:
+      - 'index.html'
+      - 'master-v2.js'
+      - 'supply-commercial-fee.js'
+      - 'supabase/migrations/*private_supply_commercial_fee*'
+      - 'tests/internal-supply-fee.test.cjs'
+      - '.github/workflows/internal-supply-fee-regression.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fee-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Syntax check FEE runtime
+        run: |
+          node --check master-v2.js
+          node --check supply-commercial-fee.js
+      - name: FEE privacy and UI contract tests
+        run: node --test tests/internal-supply-fee.test.cjs
