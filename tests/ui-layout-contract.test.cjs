@@ -71,10 +71,29 @@ test('Datos shows holder contact and tax details plus supply technical facts wit
   for (const label of ['Tarifa','Contrato','Distribuidora','Potencias (kW)','Máx. contratable','Correo suministro','Tel. suministro','IBAN suministro']) {
     assert.ok(masterUi.includes("['"+label+"'") || masterUi.includes("['"+label+"',"),label+' should be available as a detail');
   }
-  assert.match(masterUi,/class="supply-data-column"\>\$\{supplyDetailHtml\}/);
+  assert.match(masterUi,/class="supply-data-column"\>\$\{internal && supplyDetailHtml/);
+  assert.match(masterUi,/class="supply-data-link" data-cups=/);
+  assert.match(masterUi,/\$\{supplyDetailHtml\}<\/button>/);
   assert.match(masterUi,/esc\(value\)/);
   assert.match(css,/#clientesView \.supply-data-column \.client-data-detail/);
   assert.match(css,/#clientesView \.holder-data-column \.holder-contact-line/);
+});
+
+test('Datos links open the appropriate editor without changing name or action navigation',()=>{
+  const css=fs.readFileSync(path.join(root,'bt-action-theme.css'),'utf8');
+  assert.match(masterUi,/class="holder-data-link"[^>]*title="Editar cliente o titular"/);
+  assert.match(masterUi,/class="supply-data-link" data-cups="\$\{esc\(supply\.cups\)\}"/);
+  const holderStart=masterUi.indexOf("grid.querySelectorAll('.holder-data-link')");
+  const supplyStart=masterUi.indexOf("grid.querySelectorAll('.supply-data-link')");
+  const groupStart=masterUi.indexOf("grid.querySelectorAll('.client-group-profile-link')",holderStart);
+  assert.ok(holderStart>=0 && supplyStart>holderStart && groupStart>supplyStart);
+  assert.match(masterUi.slice(holderStart,supplyStart),/openHolderProfileFromRow\(button\.closest\('\.holder-folder'\)\)/);
+  assert.doesNotMatch(masterUi.slice(holderStart,supplyStart),/chooseRecord/);
+  assert.match(masterUi.slice(supplyStart,groupStart),/editSupply\(button\.dataset\.cups\)/);
+  assert.match(masterUi,/grid\.querySelectorAll\('\.supply-name-link'\)/);
+  assert.match(masterUi,/grid\.querySelectorAll\('\.edit-supply-tree'\)/);
+  assert.match(css,/#clientesView \.supply-data-column \.supply-data-link:hover/);
+  assert.match(css,/#clientesView \.holder-data-column \.holder-data-link:focus-visible/);
 });
 
 test('Clientes shows the current retailer on every supply row',()=>{

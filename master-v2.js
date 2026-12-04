@@ -538,7 +538,7 @@
               `<span class="client-data-detail"><span class="client-data-label">${esc(label)}</span><span class="client-data-value">${esc(value)}</span></span>`
             ).join('');
             const workButton = internal && supply.supplyId ? `<button type="button" class="secondary manage-supply-work" data-work-supply-id="${esc(supply.supplyId)}" data-work-cups="${esc(supply.cups)}">Gestiones</button>` : '';
-            return `<div class="holder-supply-row ${supply.clientId && supply.supplyId ? 'holder-supply-history-link' : ''}" data-cups="${esc(supply.cups)}" ${supply.clientId && supply.supplyId ? `data-history-client-id="${esc(supply.clientId)}" data-history-supply-id="${esc(supply.supplyId)}" data-history-available="true"` : ''}><div><button type="button" class="supply-name-link" aria-label="Ver histórico de ${esc(title)}"><b>${esc(title)}</b></button><small>${esc(supply.cups)} · ${esc(city)} · ${esc(tariff)} · ${esc(contract)}</small><div class="supply-current-retailer"><span class="supply-current-retailer-label">Comercializadora:</span><strong class="supply-retailer-name ${retailerColorClass(retailer)}">${esc(retailer)}</strong>${manualTag}</div></div><div class="supply-data-column">${supplyDetailHtml}</div><div class="supply-work-column">${workMark}</div><div class="supply-action-column">${workButton}<button class="secondary edit-supply-tree" data-cups="${esc(supply.cups)}">Editar</button></div></div>`;
+            return `<div class="holder-supply-row ${supply.clientId && supply.supplyId ? 'holder-supply-history-link' : ''}" data-cups="${esc(supply.cups)}" ${supply.clientId && supply.supplyId ? `data-history-client-id="${esc(supply.clientId)}" data-history-supply-id="${esc(supply.supplyId)}" data-history-available="true"` : ''}><div><button type="button" class="supply-name-link" aria-label="Ver histórico de ${esc(title)}"><b>${esc(title)}</b></button><small>${esc(supply.cups)} · ${esc(city)} · ${esc(tariff)} · ${esc(contract)}</small><div class="supply-current-retailer"><span class="supply-current-retailer-label">Comercializadora:</span><strong class="supply-retailer-name ${retailerColorClass(retailer)}">${esc(retailer)}</strong>${manualTag}</div></div><div class="supply-data-column">${internal && supplyDetailHtml ? `<button type="button" class="supply-data-link" data-cups="${esc(supply.cups)}" title="Editar suministro" aria-label="Editar datos del suministro ${esc(title)}">${supplyDetailHtml}</button>` : supplyDetailHtml}</div><div class="supply-work-column">${workMark}</div><div class="supply-action-column">${workButton}<button class="secondary edit-supply-tree" data-cups="${esc(supply.cups)}">Editar</button></div></div>`;
           }).join('');
 
           const holderContactBits = internal ? [
@@ -555,7 +555,7 @@
             : (internal && alias && !portfolioId
               ? holder.name + ' (' + alias + ')'
               : holder.name);
-          return `<details class="holder-folder" data-holder-id="${esc(holder.holderId)}" ${holders.length === 1 ? 'open' : ''}><summary><span class="holder-folder-icon">▸</span><span class="holder-title-wrap"><span class="holder-title-main"><button class="holder-profile-link" type="button" aria-label="Abrir ficha del titular ${esc(holder.name)}"><strong>${esc(holderLabel)}</strong></button><small class="holder-cups-count">${holder.list.length} CUPS</small></span></span><span class="holder-data-column">${holderContactLine ? `<button class="holder-data-link" type="button" title="Abrir ficha del suministro vinculado">${holderContactLine}</button>` : ''}</span><span class="holder-work-column"></span>${multiClient && key(holder.name) !== key(holder.client) ? `<span class="holder-client-name">${esc(holder.client)}</span>` : ''}</summary><div class="holder-supplies">${rows}<button class="company-link add-supply-holder" data-client="${esc(holder.client)}" data-holder="${esc(holder.name)}">+ Nuevo suministro para ${esc(holder.client)}</button></div></details>`;
+          return `<details class="holder-folder" data-holder-id="${esc(holder.holderId)}" ${holders.length === 1 ? 'open' : ''}><summary><span class="holder-folder-icon">▸</span><span class="holder-title-wrap"><span class="holder-title-main"><button class="holder-profile-link" type="button" aria-label="Abrir ficha del titular ${esc(holder.name)}"><strong>${esc(holderLabel)}</strong></button><small class="holder-cups-count">${holder.list.length} CUPS</small></span></span><span class="holder-data-column">${holderContactLine ? `<button class="holder-data-link" type="button" title="Editar cliente o titular" aria-label="Editar datos del titular ${esc(holder.name)}">${holderContactLine}</button>` : ''}</span><span class="holder-work-column"></span>${multiClient && key(holder.name) !== key(holder.client) ? `<span class="holder-client-name">${esc(holder.client)}</span>` : ''}</summary><div class="holder-supplies">${rows}<button class="company-link add-supply-holder" data-client="${esc(holder.client)}" data-holder="${esc(holder.name)}">+ Nuevo suministro para ${esc(holder.client)}</button></div></details>`;
         }).join('');
 
         const memberRows = multiClient
@@ -687,11 +687,13 @@
     grid.querySelectorAll('.holder-data-link').forEach(button=>{
       button.addEventListener('click',event=>{
         event.preventDefault();event.stopPropagation();
-        const rows=[...button.closest('.holder-folder')?.querySelectorAll('.holder-supply-row[data-cups]')||[]];
-        if(!rows.length)return;
-        chooseRecord('Elegir suministro para abrir su ficha',rows.map(row=>({
-          node:row,label:(row.querySelector('.supply-name-link')?.textContent||'Suministro')+' · '+row.dataset.cups
-        })),row=>editSupply(row.dataset.cups));
+        openHolderProfileFromRow(button.closest('.holder-folder'));
+      });
+    });
+    grid.querySelectorAll('.supply-data-link').forEach(button=>{
+      button.addEventListener('click',event=>{
+        event.preventDefault();event.stopPropagation();
+        editSupply(button.dataset.cups);
       });
     });
     grid.querySelectorAll('.client-group-profile-link').forEach(button=>{
