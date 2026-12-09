@@ -5,7 +5,7 @@
 })(typeof globalThis!=='undefined'?globalThis:this,function(){
   'use strict';
 
-  const REVISION='repsol-2026.12.03.1';
+  const REVISION='repsol-2026.12.09.2';
   const RETAILER='Repsol Comercializadora de Electricidad y Gas, S.L.U.';
   const clean=v=>String(v??'').replace(/\s+/g,' ').trim();
   const round2=n=>Math.round((Number(n)||0)*100)/100;
@@ -226,13 +226,14 @@
     const rental=findLineAmount(p2,/^Alquiler\s+de\s+contador\b/i)??0;
     const tax=findLineAmount(p2,/^Impuesto\s+El[eé]ctrico\b/i)??0;
     const vat=findLineAmount(p2,/^IVA\b/i)??0;
+    const service=findLineAmount(p2,/^Servicios\s+-?[\d.]+,\d{2}\s*€(?:\s|$)/i)??findLineAmount(p1,/^Servicios\s+-?[\d.]+,\d{2}\s*€$/i)??findIsolatedNextLineAmount(p2,/^Servicios$/i)??findIsolatedNextLineAmount(p1,/^Servicios$/i)??0;
     const residualOther=round2(otherPrinted-social-rental);
-    const other=round2(social+rental+(Math.abs(residualOther)>.02?residualOther:0));
+    const other=round2(social+rental+service+(Math.abs(residualOther)>.02?residualOther:0));
     const kwh=(text.match(/Consumo\s+en\s+este\s+periodo\s*:?\s*([\d.]+,\d+)\s*kWh/i)||[])[1];
     const energyFormula=text.match(/Consumo\s*\(P1\)\s+(-?[\d.]+,\d{2})\s*€\s+([\d.]+,\d+)\s*kWh\s*[x×]\s*([\d.,]+)\s*€\s*\/\s*kWh/i);
     const rate=energyFormula?num(energyFormula[3]):null;
     const totalKwh=kwh?num(kwh):(energyFormula?num(energyFormula[2]):null);
-    return{total,paymentTotal,benefitCredit,power,energy,otherPrinted,other,social,rental,tax,vat,kwh:totalKwh,rate,discounts:0,service:0};
+    return{total,paymentTotal,benefitCredit,power,energy,otherPrinted,other,social,rental,tax,vat,kwh:totalKwh,rate,discounts:0,service};
   }
 
   function parseLegacyFinancials(pages){

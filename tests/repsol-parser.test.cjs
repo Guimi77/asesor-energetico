@@ -52,3 +52,23 @@ test('modern no interpreta conceptos siguientes como total cuando falta importe'
  assert.equal(r.total,null);assert.equal(r.readOk,false);
  assert.match(r.readMessage,/total/);
 });
+
+test('modern contabiliza servicios una sola vez y conserva otros conceptos',()=>{
+ for(const split of [false,true]){
+  const d=JSON.parse(JSON.stringify(modern));
+  d.pages[0]=d.pages[0].map(l=>l==='Total factura 61,90 €'?'Total factura 66,90 €':l);
+  d.pages[0].push('Servicios 5,00 €');
+  d.pages[1].push(...(split?['Servicios','5,00 €']:['Servicios 5,00 €']),'Tu Asistente 24 horas 5,00 €');
+  d.text=d.pages.flat().join('\n');
+  const r=repsol.parse(d,{name:'synthetic-services.pdf'});
+  assert.equal(r.serviceTotal,5);assert.equal(r.other,6.64);
+  assert.equal(r.accounted,66.9);assert.equal(r.diff,0);assert.equal(r.readOk,true);
+ }
+});
+test('modern no toma el importe de otro concepto como servicio',()=>{
+ const d=JSON.parse(JSON.stringify(modern));
+ d.pages[1].push('Servicios','Otro concepto 5,00 €');
+ d.text=d.pages.flat().join('\n');
+ const r=repsol.parse(d,{name:'synthetic-no-service-amount.pdf'});
+ assert.equal(r.serviceTotal,0);assert.equal(r.accounted,61.9);
+});
