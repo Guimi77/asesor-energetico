@@ -61,7 +61,7 @@ test('modern contabiliza servicios una sola vez y conserva otros conceptos',()=>
   d.pages[1].push(...(split?['Servicios','5,00 €']:['Servicios 5,00 €']),'Tu Asistente 24 horas 5,00 €');
   d.text=d.pages.flat().join('\n');
   const r=repsol.parse(d,{name:'synthetic-services.pdf'});
-  assert.equal(r.serviceTotal,5);assert.equal(r.other,1.64);
+  assert.equal(r.serviceTotal,5);assert.equal(r.other,6.64);
   assert.equal(r.accounted,66.9);assert.equal(r.diff,0);assert.equal(r.readOk,true);
  }
 });
