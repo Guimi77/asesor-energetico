@@ -5,7 +5,7 @@
 })(typeof globalThis!=='undefined'?globalThis:this,function(){
   'use strict';
 
-  const REVISION='repsol-2026.12.03.1';
+  const REVISION='repsol-2026.12.09.1';
   const RETAILER='Repsol Comercializadora de Electricidad y Gas, S.L.U.';
   const clean=v=>String(v??'').replace(/\s+/g,' ').trim();
   const round2=n=>Math.round((Number(n)||0)*100)/100;
@@ -226,13 +226,14 @@
     const rental=findLineAmount(p2,/^Alquiler\s+de\s+contador\b/i)??0;
     const tax=findLineAmount(p2,/^Impuesto\s+El[eé]ctrico\b/i)??0;
     const vat=findLineAmount(p2,/^IVA\b/i)??0;
+    const service=findLineAmount(p2,/^Servicios\s+-?[\d.]+,\d{2}\s*€(?:\s|$)/i)??findLineAmount(p1,/^Servicios\s+-?[\d.]+,\d{2}\s*€$/i)??findIsolatedNextLineAmount(p2,/^Servicios$/i)??findIsolatedNextLineAmount(p1,/^Servicios$/i)??0;
     const residualOther=round2(otherPrinted-social-rental);
     const other=round2(social+rental+(Math.abs(residualOther)>.02?residualOther:0));
     const kwh=(text.match(/Consumo\s+en\s+este\s+periodo\s*:?\s*([\d.]+,\d+)\s*kWh/i)||[])[1];
     const energyFormula=text.match(/Consumo\s*\(P1\)\s+(-?[\d.]+,\d{2})\s*€\s+([\d.]+,\d+)\s*kWh\s*[x×]\s*([\d.,]+)\s*€\s*\/\s*kWh/i);
     const rate=energyFormula?num(energyFormula[3]):null;
     const totalKwh=kwh?num(kwh):(energyFormula?num(energyFormula[2]):null);
-    return{total,paymentTotal,benefitCredit,power,energy,otherPrinted,other,social,rental,tax,vat,kwh:totalKwh,rate,discounts:0,service:0};
+    return{total,paymentTotal,benefitCredit,power,energy,otherPrinted,other,social,rental,tax,vat,kwh:totalKwh,rate,discounts:0,service};
   }
 
   function parseLegacyFinancials(pages){
@@ -263,7 +264,7 @@
     const periods=applyEnergyRate(consumption.periods,fin.rate);
     const expectedEnergy=expectedEnergyPeriods(meta.tariff),energyPeriodsComplete=expectedEnergy?Object.keys(periods).filter(k=>/^P[1-6]$/.test(k)).length===expectedEnergy:Object.keys(periods).length>0;
     const energyCostReliable=fin.energy!=null&&(mode==='legacy'||fin.rate==null||fin.kwh==null||Math.abs(round2(fin.kwh*fin.rate)-fin.energy)<=.02);
-    const accounted=round2((fin.power||0)+(fin.energy||0)+(fin.other||0)+(fin.tax||0)+(fin.vat||0)),diff=fin.total==null?null:round2(fin.total-accounted),balanced=fin.total!=null&&Math.abs(diff)<=.05;
+    const accounted=round2((fin.power||0)+(fin.energy||0)+(fin.other||0)+(mode==='modern'?(fin.service||0):0)+(fin.tax||0)+(fin.vat||0)),diff=fin.total==null?null:round2(fin.total-accounted),balanced=fin.total!=null&&Math.abs(diff)<=.05;
     const missing=[];
     if(!identity.holder)missing.push('titular');if(!identity.cups)missing.push('CUPS');if(identity.invoiceNumber==='Por identificar')missing.push('nº factura');if(period.label==='Por identificar')missing.push('periodo');if(meta.tariff==='—')missing.push('tarifa');if(fin.total==null)missing.push('total');if(fin.kwh==null)missing.push('consumo total');
     if(!consumption.reliable)missing.push('consumo P1-P3 no cuadra con el total');if(!energyPeriodsComplete)missing.push('faltan periodos de consumo');if(!energyCostReliable)missing.push('coste de energía no cuadra con el precio');if(!powerDetail.reliable)missing.push(powerDetail.message||'potencia');if(!balanced)missing.push('cuadre económico');
