@@ -150,7 +150,19 @@
       return { migrated: 0, failed: 0, unresolved: 0, attempted: 0, candidateKeys: [], pendingDetails: {} };
     }
 
-    const centralKeys = new Set(supplies.map((supply) => cupsKey(supply.cups)).filter(Boolean));
+    // Archived supplies are still authoritative central records. Never recreate
+    // them from browser legacy cache or report them as missing. Keep archived
+    // rows out of the active view and let the existing lossless cache archive
+    // preserve any obsolete local copy.
+    const { data: archivedSupplies, error: archivedError } = await supabase
+      .from('supplies')
+      .select('cups')
+      .eq('status', 'archived');
+    if (archivedError) throw archivedError;
+    const centralKeys = new Set([
+      ...supplies.map((supply) => cupsKey(supply.cups)),
+      ...(archivedSupplies || []).map((supply) => cupsKey(supply.cups)),
+    ].filter(Boolean));
     const indexes = buildIdentityIndexes(activeClients, holders);
     const candidateKeys = new Set();
     const pendingDetails = {};
