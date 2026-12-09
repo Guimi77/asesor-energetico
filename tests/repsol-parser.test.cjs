@@ -52,3 +52,27 @@ test('modern no interpreta conceptos siguientes como total cuando falta importe'
  assert.equal(r.total,null);assert.equal(r.readOk,false);
  assert.match(r.readMessage,/total/);
 });
+
+test('modern contabiliza servicios adicionales sin mezclarlos con otros conceptos',()=>{
+ const withService=JSON.parse(JSON.stringify(modern));
+ withService.pages[0]=withService.pages[0].map(line=>{
+  if(line==='Total factura 61,90 €')return 'Total factura 70,32 €';
+  return line;
+ });
+ withService.pages[0].splice(withService.pages[0].indexOf('Energía 22,63 €')+1,0,'Servicios 8,42 €');
+ withService.pages[1].splice(withService.pages[1].indexOf('Energía 22,63 €')+1,0,'Servicios 8,42 €','Tu Asistente 24 horas 8,42 €');
+ withService.text=withService.pages.flat().join('\n');
+ const r=repsol.parse(withService,{name:'synthetic-modern-services.pdf'});
+ assert.equal(r.total,70.32);assert.equal(r.serviceTotal,8.42);
+ assert.equal(r.other,1.64);assert.equal(r.accounted,70.32);
+ assert.equal(r.diff,0);assert.equal(r.balanced,true);assert.equal(r.readOk,true);
+});
+
+test('modern recupera el servicio del resumen si no aparece el subtotal del desglose',()=>{
+ const withService=JSON.parse(JSON.stringify(modern));
+ withService.pages[0].splice(withService.pages[0].indexOf('Energía 22,63 €')+1,0,'Servicios 8,42 €');
+ withService.pages[0]=withService.pages[0].map(line=>line==='Total factura 61,90 €'?'Total factura 70,32 €':line);
+ withService.text=withService.pages.flat().join('\n');
+ const r=repsol.parse(withService,{name:'synthetic-summary-services.pdf'});
+ assert.equal(r.serviceTotal,8.42);assert.equal(r.accounted,70.32);assert.equal(r.readOk,true);
+});
