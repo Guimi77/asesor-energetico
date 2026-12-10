@@ -9,12 +9,13 @@
  const number=v=>v==null||v===''?null:Number.isFinite(Number(v))?Number(v):null;
  const parse=el=>{const s=String(el?.value??'').trim().replace(',','.');if(!s)return null;if(!/^\d+(?:\.\d{1,8})?$/.test(s)||Number(s)>1e9)throw Error('Valor no válido en '+el.getAttribute('aria-label'));return Number(s)};
  const eur=n=>Number(n).toLocaleString('es-ES',{style:'currency',currency:'EUR'});
- let supply=null,invoices=[],selected=[],calculation=null,chosenTariff=null,hasPdf=false,previewUrl=null,mounted=false,invoiceToken=0,lastInput=null,saveKey=null,navigatingFromSupply=false,dataOrigin=null;
+ let supply=null,invoices=[],selected=[],calculation=null,chosenTariff=null,hasPdf=false,previewUrl=null,mounted=false,invoiceToken=0,lastInput=null,saveKey=null,navigatingFromSupply=false,dataOrigin=null,calcRevision=0,historyRequest=0;
  const msg=t=>{if($('simMessage'))$('simMessage').textContent=t};
  const markEdited=()=>{if(dataOrigin)dataOrigin.userModified=true;};
  const set=(id,v)=>{if($(id))$(id).value=v==null?'':String(v)};
  const text=(id,v)=>{if($(id))$(id).textContent=v};
  function invalidate(){
+   calcRevision++;
    calculation=null;chosenTariff=null;lastInput=null;saveKey=null;
    window.dispatchEvent(new Event('ibt-simulation-invalidated'));
    if($('simSave'))$('simSave').disabled=true;
@@ -66,12 +67,16 @@
    return data;
  }
  async function calculate(){
-   if(!roleOK())return;invalidate();
+   if(!roleOK())return;
+   invalidate();
+   const revision=calcRevision;
    try{
      if(hasPdf)throw Error('Hay PDF pendientes de leer mediante los parsers comunes. No se calculan datos sin validar.');
      const data=collect();
      if(data.offer==='ABI')throw Error('Fórmula indexada sin todos los componentes reales: cálculo bloqueado.');
      await window.IBTSeaTariffs.refresh();
+     // A tariff RPC must never calculate against inputs that changed while awaiting.
+     if(revision!==calcRevision || !roleOK())return;
      chosenTariff=window.IBTSeaTariffs.selectTariff(data.access,data.offer,data.date);
      if(!chosenTariff)throw Error('Pendiente de tarifario SEA vigente, validado y activado.');
      calculation=core().calculate(data,chosenTariff);
@@ -86,7 +91,10 @@
      text('simCommission',eur(calculation.commission));
      $('simResults').hidden=false;$('simCopy').disabled=false;
      msg('Simulación calculada. Los importes cubren solo energía y potencia del periodo indicado.');
-   }catch(error){invalidate();msg('Cálculo bloqueado: '+error.message);}
+   }catch(error){
+     if(revision!==calcRevision || !roleOK())return;
+     invalidate();msg('Cálculo bloqueado: '+error.message);
+   }
  }
  async function copyWolf(){
    if(!roleOK()||!calculation||!chosenTariff)return;
@@ -109,18 +117,26 @@
  }
  async function saveSimulation(){
    if(!roleOK()||!calculation||!chosenTariff?.id||!lastInput||!saveKey)return;
+   const revision=calcRevision;
+   // Freeze all click-time values so an in-flight save never combines different CUPS/inputs.
+   const request={
+     p_request_id:saveKey,p_supply_id:supply?.supplyId||null,
+     p_cups:supply?.cups||$('simCups')?.value.trim()||null,
+     p_tariff_id:chosenTariff.id,
+     p_input:structuredClone(lastInput),p_result:structuredClone(calculation)
+   };
    const button=$('simSave');button.disabled=true;
    try{
-     const {data,error}=await window.ibtSupabase.rpc('save_ebt_simulation',{
-       p_request_id:saveKey,p_supply_id:supply?.supplyId||null,
-       p_cups:supply?.cups||$('simCups')?.value.trim()||null,p_tariff_id:chosenTariff.id,
-       p_input:lastInput,p_result:calculation
-     });
+     const {data,error}=await window.ibtSupabase.rpc('save_ebt_simulation',request);
+     if(!roleOK() || revision!==calcRevision)return;
      if(error)throw error;
      if(data?.ok!==true)throw Error(data?.reason||'Guardado rechazado');
      window.dispatchEvent(new CustomEvent('ibt-simulation-saved',{detail:{id:data.id}}));
      msg('Simulación '+(data.created?'guardada':'ya guardada')+' como registro comercial independiente · pendiente de revisión. ID '+data.id+'.');
-   }catch(error){button.disabled=false;msg('No se pudo guardar la simulación: '+error.message);}
+   }catch(error){
+     if(!roleOK() || revision!==calcRevision)return;
+     button.disabled=false;msg('No se pudo guardar la simulación: '+error.message);
+   }
  }
  async function savedHistory(){
    if(!roleOK()||!window.ibtSupabase)return;
@@ -374,6 +390,7 @@
    if(!mounted)mount();
    $('simuladorNav')?.classList.toggle('hidden',!roleOK());
    if(!roleOK()){
+     calcRevision++;historyRequest++;
      supply=null;invoices=[];selected=[];calculation=null;chosenTariff=null;lastInput=null;saveKey=null;dataOrigin=null;hasPdf=false;invoiceToken++;
      window.dispatchEvent(new Event('ibt-simulation-invalidated'));
      if(previewUrl)URL.revokeObjectURL(previewUrl);previewUrl=null;
