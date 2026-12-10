@@ -24,12 +24,28 @@
    const val=number($('simAnnual')?.value);
    if($('simWarning'))$('simWarning').hidden=!(val!==null&&val>30000&&['2.0TD','3.0TD'].includes($('simAccess')?.value));
  }
- function periodRows(){
+ function clearScreenshot(){
+   if(previewUrl)URL.revokeObjectURL(previewUrl);
+   previewUrl=null;
+   if($('simScreenshot'))$('simScreenshot').value='';
+   const image=$('simScreenshotPreview');
+   if(image){image.hidden=true;image.removeAttribute('src');}
+ }
+ function periodRows({preserve=false}={}){
+   const previous=new Map(preserve
+     ? [...$('simRows').querySelectorAll('input')].map(el=>[el.id,el.value]) : []);
    const [np,ne]=core().periods[$('simAccess').value];
    const table=(kind,n)=>'<section><h3>'+ (kind==='power'?'Potencia · €/kW/día':'Energía · €/kWh')+'</h3><div class="table-wrap"><table class="sim-table"><thead><tr><th>Periodo</th><th>'+ (kind==='power'?'kW':'kWh')+'</th><th>Coste actual (€)</th><th>Fee ('+(kind==='power'?'€/kW/año':'€/MWh')+')</th></tr></thead><tbody>'
     +Array.from({length:n},(_,i)=>'<tr><th>P'+(i+1)+'</th>'+['quantity','currentCost','fee'].map(k=>'<td><input id="sim-'+kind+'-'+i+'-'+k+'" class="sim-amount" type="text" inputmode="decimal" aria-label="'+kind+' '+k+' P'+(i+1)+'" placeholder="Pendiente"></td>').join('')+'</tr>').join('')+'</tbody></table></div></section>';
    $('simRows').innerHTML=table('power',np)+table('energy',ne);
+   for(const [id,value] of previous)if($(id))$(id).value=value;
    if($('simOffer').value.startsWith('ABF 1P')){
+     // A single-price offer cannot silently adopt one of several different fees.
+     const fees=Array.from({length:3},(_,i)=>$('sim-energy-'+i+'-fee').value);
+     if(preserve && fees.some(value=>value!==fees[0])){
+       for(let i=0;i<3;i++)set('sim-energy-'+i+'-fee','');
+       msg('FEE por periodos distintos: indica el FEE único de la oferta ABF 1P.');
+     }
      const first=$('sim-energy-0-fee');
      first.addEventListener('input',()=>{
        for(let i=1;i<3;i++)$('sim-energy-'+i+'-fee').value=first.value;
@@ -272,7 +288,7 @@
  }
  function setSupply(next){
    if(!roleOK()||!next?.cups)return;
-   historyRequest++;dataOrigin=null;supply=next;invalidate();hasPdf=false;
+   historyRequest++;dataOrigin=null;supply=next;invalidate();hasPdf=false;clearScreenshot();
    if($('simPdf'))$('simPdf').value='';
    text('simPdfStatus','');text('simSavedList','');
    set('simAnnual','');set('simDays','');set('simCups',next.cups);
@@ -383,7 +399,7 @@
    set('simDate',today());offerChange();
    $('simAccess').addEventListener('change',()=>{markEdited();offerChange();invalidate();});
    $('simCups').addEventListener('input',()=>{markEdited();invalidate();});
-   $('simOffer').addEventListener('change',()=>{markEdited();periodRows();});
+   $('simOffer').addEventListener('change',()=>{markEdited();periodRows({preserve:true});});
    $('simMode').addEventListener('change',()=>{markEdited();modeChange();});
    for(const id of ['simDate','simDays','simAnnual'])$(id).addEventListener('input',()=>{markEdited();invalidate();});
    $('simCalculate').addEventListener('click',()=>void calculate());
@@ -397,27 +413,32 @@
       invalidate();
    });
    $('simScreenshot').addEventListener('change',e=>attachImage(e.target.files?.[0]));
-   $('simulatorMount').addEventListener('paste',e=>{
+   $('simulatorMount').onpaste=e=>{
       const item=[...(e.clipboardData?.items||[])].find(x=>x.type.startsWith('image/'));
       if(item){attachImage(item.getAsFile());e.preventDefault();}
-   });
+   };
  }
+ let sessionKey=null;
  function sync(){
-   if(!mounted)mount();
+   const profile=window.ibtCurrentProfile;
+   const nextKey=JSON.stringify([profile?.id||null,profile?.role||null,profile?.active!==false]);
+   const changed=nextKey!==sessionKey;
+   sessionKey=nextKey;
    $('simuladorNav')?.classList.toggle('hidden',!roleOK());
-   if(!roleOK()){
+   if(!roleOK() || changed){
      calcRevision++;historyRequest++;
      supply=null;invoices=[];selected=[];calculation=null;chosenTariff=null;lastInput=null;saveKey=null;dataOrigin=null;hasPdf=false;invoiceToken++;
      window.dispatchEvent(new Event('ibt-simulation-invalidated'));
-     if(previewUrl)URL.revokeObjectURL(previewUrl);previewUrl=null;
+     clearScreenshot();
      if($('simulatorMount'))$('simulatorMount').replaceChildren();
-     if($('simuladorView'))$('simuladorView').classList.add('hidden');
+     if(!roleOK() && $('simuladorView'))$('simuladorView').classList.add('hidden');
      mounted=false;
    }
+   if(roleOK() && !mounted)mount();
  }
  function openManual(){
    if(!roleOK() || navigatingFromSupply || !mounted)return;
-   historyRequest++;supply=null;invoiceToken++;invoices=[];selected=[];dataOrigin=null;hasPdf=false;
+   historyRequest++;supply=null;invoiceToken++;invoices=[];selected=[];dataOrigin=null;hasPdf=false;clearScreenshot();
    for(const id of ['simCups','simDays','simAnnual'])set(id,'');
    text('simFeeHint','');
    if($('simCups'))$('simCups').readOnly=false;

@@ -80,7 +80,7 @@ begin
    end if;
    select s.id,h.client_id into v_supply_id,v_client_id
    from public.supplies s join public.holders h on h.id=s.holder_id
-   where s.cups_key=left(v_cups,20) limit 1;
+   where left(s.cups_key,20)=left(v_cups,20) limit 1;
    if v_supply_id is not null then
      if (v_result->>'client_id') is not null and
        (v_result->>'client_id')::uuid<>v_client_id then
@@ -118,7 +118,7 @@ declare
 begin
  select role::text into v_role from public.profiles
  where id=v_actor and active=true;
- if v_actor is null or v_role not in ('admin','staff') then
+ if v_actor is null or coalesce(v_role,'') not in ('admin','staff') then
    raise exception 'not_authorized' using errcode='42501'; end if;
  select * into v_sim from private.ebt_simulations
  where id=p_simulation_id for update;
@@ -141,7 +141,7 @@ begin
  end if;
  if v_sim.supply_id is not null and v_cups<>'' and not exists(
    select 1 from public.supplies s
-   where s.id=v_sim.supply_id and s.cups_key=left(v_cups,20)
+   where s.id=v_sim.supply_id and left(s.cups_key,20)=left(v_cups,20)
  ) then return jsonb_build_object('ok',false,'reason','simulation_supply_conflict'); end if;
  if v_cups<>'' and (length(v_cups) not in (20,22) or left(v_cups,2)<>'ES') then
    return jsonb_build_object('ok',false,'reason','invalid_cups'); end if;

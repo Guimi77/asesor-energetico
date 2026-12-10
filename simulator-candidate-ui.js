@@ -4,9 +4,9 @@
  const $=id=>document.getElementById(id);
  const allowed=()=>['admin','staff'].includes(window.ibtCurrentProfile?.role) && window.ibtCurrentProfile?.active!==false;
  const value=id=>String($(id)?.value||'').trim();
- let simulationId=null,approved=null;
+ let simulationId=null,approved=null,revision=0;
  const feedback=t=>{if($('simCandidateStatus'))$('simCandidateStatus').textContent=t};
- const disable=()=>{approved=null;if($('simCandidateConfirm'))$('simCandidateConfirm').disabled=true};
+ const disable=()=>{revision++;approved=null;if($('simCandidateConfirm'))$('simCandidateConfirm').disabled=true};
  function current(){
    return {
      p_client_name:value('simLeadName'),
@@ -21,7 +21,8 @@
  async function preview(){
    disable();
    if(!simulationId||!allowed()||!window.ibtSupabase){feedback('Primero guarda una simulación validada por el motor.');return;}
-   const fields=current();
+   const fields=current(),token=revision,savedId=simulationId;
+   const stillCurrent=()=>allowed() && token===revision && savedId===simulationId && JSON.stringify(fields)===JSON.stringify(current());
    if(fields.p_client_name.length<2){feedback('Indica el nombre del cliente.');return;}
    feedback('Comprobando identidad y CUPS…');
    try{
@@ -29,6 +30,7 @@
        p_client_name:fields.p_client_name,p_client_tax_id:fields.p_client_tax_id,
        p_cups:fields.p_cups
      });
+     if(!stillCurrent())return;
      if(error)throw error;
      if(!data?.ok)throw Error(data?.reason||'Identidad pendiente de revisión');
      const action={
@@ -36,10 +38,10 @@
        create_supply:'Crear un suministro prospectivo inactivo, sin contrato confirmado',
        link_or_create_client_only:'Vincular o crear ficha con suministro pendiente'
      }[data.action]||'Revisión adicional';
-     approved={simulationId,fields};
+     approved={simulationId:savedId,fields};
      feedback('Comprobación correcta: '+action+'. '+(data.client_id?'Cliente identificado.':'Cliente nuevo.')+' Revisa los datos antes de confirmar.');
      $('simCandidateConfirm').disabled=false;
-   }catch(error){feedback('Guardado bloqueado: '+error.message);}
+   }catch(error){if(stillCurrent())feedback('Guardado bloqueado: '+error.message);}
  }
  async function register(){
    if(!approved||!allowed()||approved.simulationId!==simulationId)return;
@@ -48,11 +50,12 @@
      disable();feedback('Datos modificados. Repite la comprobación de duplicados.');return;
    }
    if(!window.confirm('¿Guardar como posible cliente? Esta acción puede crear fichas y suministros y quedará auditada.'))return;
-   const button=$('simCandidateConfirm');button.disabled=true;
+   const button=$('simCandidateConfirm'),token=revision,savedId=simulationId;button.disabled=true;
    try{
      const {data,error}=await window.ibtSupabase.rpc('register_ebt_possible_client',{
-       p_simulation_id:simulationId,...fields
+       p_simulation_id:savedId,...fields
      });
+     if(!allowed() || token!==revision || savedId!==simulationId)return;
      if(error)throw error;
      if(!data?.ok)throw Error(data?.reason||'Identidad pendiente de revisión');
      feedback('Registro confirmado: '+(data.client_created?'posible cliente nuevo':'cliente existente')+
@@ -60,7 +63,10 @@
       '. La simulación permanece independiente.');
      disable();
      if(data.supply_id)await window.CentralSupabaseMaster?.reload?.();
-   }catch(error){disable();feedback('No se guardó: '+error.message+'. Comprueba la identidad de nuevo.');}
+   }catch(error){
+     if(!allowed() || token!==revision || savedId!==simulationId)return;
+     disable();feedback('No se guardó: '+error.message+'. Comprueba la identidad de nuevo.');
+   }
  }
  function mount(){
    if($('simCandidatePanel')||!$('simulatorMount')||!$('simSavedList'))return;
@@ -85,7 +91,7 @@
    }));
  }
  function reset(){
-   simulationId=null;approved=null;
+   simulationId=null;disable();feedback('');
    if($('simCandidatePanel')){
      $('simCandidatePanel').hidden=true;
      $('simCandidatePanel').open=false;
@@ -94,7 +100,7 @@
  }
  window.addEventListener('ibt-simulation-saved',event=>{
    if(!allowed()||!event.detail?.id)return;
-   mount();simulationId=event.detail.id;
+   mount();disable();simulationId=event.detail.id;
    const panel=$('simCandidatePanel');
    if(panel){panel.hidden=false;feedback('Simulación guardada. Puedes comprobar duplicados y registrar un posible cliente.');}
  });

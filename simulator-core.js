@@ -20,10 +20,10 @@ function calculate(input, tariff) {
  if (!input || !Object.hasOwn(periods,input.access)) throw Error("Tarifa no soportada");
  checkTariff(input, tariff);
  const shape=periods[input.access],days=input.days;
- if (!Number.isInteger(days) || days<=0) throw Error("Periodo pendiente de revisión");
+ if (!Number.isInteger(days) || days<=0 || days>1096) throw Error("Periodo pendiente de revisión");
  if (input.annualConsumption != null && !valid(input.annualConsumption))
    throw Error("Consumo anual pendiente de revisión");
- if (input.offerType === "indexed" || tariff.indexed === true)
+ if (input.offer === "ABI" || input.offerType === "indexed" || tariff.indexed === true)
    throw Error("Faltan componentes reales del contrato indexado");
  const result={version:tariff.version,days,power:[],energy:[],current:input.newSupply?null:0,proposed:0,commission:0};
  for (const [index,kind] of ["power","energy"].entries()) {

@@ -75,7 +75,10 @@
  }
  async function readFiles(){
    if(!allowed())return;
-   mount();clear();
+   mount();
+   const readButton=$('simPdfRead');
+   if(!readButton || readButton.disabled)return;
+   clear();
    const token=epoch,files=[...($('simPdf')?.files||[])],fileStamp=stamp(),ctxStamp=context();
    if(!files.length){status('Selecciona uno o varios PDF.');return;}
    if(files.length>12 || files.some(f=>!f.name.toLowerCase().endsWith('.pdf')||f.size<1||f.size>15*1024*1024) ||
@@ -116,7 +119,8 @@
          '. Usa otra factura o completa los datos manualmente.');
      }
    }finally{
-     if(token===epoch && $('simPdfRead'))$('simPdfRead').disabled=false;
+     // Selection changes invalidate the result, not this button's completion.
+     if($('simPdfRead')===readButton)readButton.disabled=false;
    }
  }
  function apply(){

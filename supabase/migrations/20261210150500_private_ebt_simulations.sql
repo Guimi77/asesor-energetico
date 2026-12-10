@@ -96,12 +96,12 @@ begin
  if p_supply_id is not null then
    select id,cups_key,cups into v_supply from public.supplies where id=p_supply_id;
    if not found then return jsonb_build_object('ok',false,'reason','supply_not_found'); end if;
-   if v_cups<>'' and left(v_cups,20) is distinct from coalesce(v_supply.cups_key,left(upper(v_supply.cups),20))
+   if v_cups<>'' and left(v_cups,20) is distinct from coalesce(left(v_supply.cups_key,20),left(upper(v_supply.cups),20))
    then return jsonb_build_object('ok',false,'reason','cups_supply_mismatch'); end if;
-   v_cups:=coalesce(v_supply.cups_key,left(upper(v_supply.cups),20));
+   v_cups:=coalesce(left(v_supply.cups_key,20),left(upper(v_supply.cups),20));
  else
    if v_cups<>'' and exists(select 1 from public.supplies
-     where cups_key=left(v_cups,20)) then
+     where left(cups_key,20)=left(v_cups,20)) then
      return jsonb_build_object('ok',false,'reason','cups_already_exists_link_supply');
    end if;
  end if;
@@ -119,6 +119,7 @@ begin
    where created_by=v_actor and client_request_id=p_request_id for update;
  if found then
    if v_prev.supply_id is distinct from p_supply_id
+      or left(v_prev.cups_hint,20) is distinct from nullif(left(v_cups,20),'')
       or v_prev.tariff_version_id<>p_tariff_id
       or v_prev.input_snapshot<>p_input or v_prev.result_snapshot<>p_result
    then return jsonb_build_object('ok',false,'reason','idempotency_conflict'); end if;

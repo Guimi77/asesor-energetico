@@ -1,0 +1,152 @@
+'use strict';
+// Isolated PostgreSQL role tests. Never accepts a remote or pre-existing database.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { randomUUID } = require('node:crypto');
+const { Client } = require('pg');
+const { calculate } = require('../simulator-core.js');
+const connectionString = process.env.SIMULATOR_TEST_DATABASE_URL;
+if (!connectionString) throw Error('SIMULATOR_TEST_DATABASE_URL is required');
+const url = new URL(connectionString);
+if (!['localhost', '127.0.0.1'].includes(url.hostname) || url.pathname !== '/simulator_test') {
+  throw Error('Refusing to run outside localhost/simulator_test');
+}
+const root = path.join(__dirname, '..');
+const actors = { admin: '10000000-0000-4000-8000-000000000001',
+  staff: '10000000-0000-4000-8000-000000000002', client: '10000000-0000-4000-8000-000000000003',
+  inactive: '10000000-0000-4000-8000-000000000004', missing: '10000000-0000-4000-8000-000000000099' };
+const migrations = [
+  'tests/holder-portfolio-fixture.sql', 'tests/master-supply-edit-fixture.sql',
+  'supabase/migrations/20260918123000_add_client_supply_aliases.sql',
+  'supabase/migrations/20260929093000_safe_holder_reassignment.sql',
+  'supabase/migrations/20260925094000_central_master_writes.sql',
+  'supabase/migrations/20261001071500_persist_client_type.sql',
+  'supabase/migrations/20261001104000_canonical_cups_identity.sql',
+  'supabase/migrations/20261117113606_add_private_client_contact_details.sql',
+  'supabase/migrations/20261117121000_holder_billing_profiles_inheritance.sql',
+  'supabase/migrations/20261117110000_manual_supply_retailer.sql',
+  'supabase/migrations/20261118113000_supply_portfolios.sql',
+  'supabase/migrations/20261119104956_holder_commercial_portfolio_assignment.sql',
+  'supabase/migrations/20261119114837_explicit_empty_supply_and_holder_fields.sql',
+  'supabase/migrations/20261210144500_private_sea_tariff_catalog.sql',
+  'supabase/migrations/20261210150500_private_ebt_simulations.sql',
+  'supabase/migrations/20261210153500_private_ebt_possible_clients.sql'
+];
+const db = new Client({ connectionString });
+let tariffId, savedId, failed = 0, passed = 0;
+const tariff = { access: '2.0TD', offer: 'ABF 3P 15', version: 'SYNTHETIC-ROLE-QA',
+  verified: true, active: true, from: '2026-01-01', powerUnit: 'EUR_KW_DAY',
+  energyUnit: 'EUR_KWH', power: [.1,.2], energy: [.11,.12,.13] };
+const row = (quantity, fee, currentCost) => ({ quantity, fee, currentCost });
+const input = { access: tariff.access, offer: tariff.offer, date: '2026-12-10', days: 30,
+  annualConsumption: null, newSupply: true, power: [row(4,36.5,null),row(4,73,null)],
+  energy: [row(100,5,null),row(200,5,null),row(300,5,null)] };
+const result = calculate(input, tariff);
+async function rpc(name, args = []) {
+  assert.match(name, /^[a-z_]+$/);
+  return (await db.query('select public.' + name + '(' + args.map((_, i) => '$' + (i + 1)).join(',') + ') as data',
+    args.map(v => v && typeof v === 'object' ? JSON.stringify(v) : v))).rows[0].data;
+}
+async function actor(name) {
+  await db.query('reset role');
+  await db.query("select set_config('request.jwt.claim.sub',$1,true)", [actors[name] || '']);
+  await db.query(name === 'anon' ? 'set local role anon' : 'set local role authenticated');
+}
+async function denied(fn) {
+  await db.query('savepoint denial');
+  try { await assert.rejects(fn, e => e.code === '42501'); }
+  finally { await db.query('rollback to savepoint denial'); }
+}
+async function check(name, run) {
+  await db.query('savepoint scenario');
+  try { await run(); passed++; console.log('PASS ' + name); }
+  catch (error) { failed++; console.error('FAIL ' + name + '\n' + error.stack); }
+  finally { await db.query('rollback to savepoint scenario'); }
+}
+const save = (request = randomUUID(), cups = null, supply = null) =>
+  rpc('save_ebt_simulation', [request, supply, cups, tariffId, input, result]);
+const register = (id = savedId, cups = '') => rpc('register_ebt_possible_client',
+  [id, 'SYNTHETIC PROSPECT', 'TESTPROSPECT', 'SYNTHETIC HOLDER', 'TESTHOLDERQA', cups, 'SYNTHETIC ADDRESS', 'SYNTHETIC CITY']);
+(async () => {
+  await db.connect();
+  try {
+    const count = (await db.query("select count(*)::int as n from information_schema.tables where table_schema in ('public','auth','private')")).rows[0].n;
+    assert.equal(count, 0, 'test database must start empty');
+    await db.query('begin');
+    for (const file of migrations) {
+      try { await db.query(fs.readFileSync(path.join(root, file), 'utf8')); }
+      catch (error) { throw Error('Fixture/migration failed: ' + file, { cause: error }); }
+    }
+    await actor('admin');
+    const draft = await rpc('create_sea_tariff_draft', ['2.0TD','ABF 3P 15',tariff.version,
+      '2026-01-01',null,'Synthetic fixture','2026-01-01',tariff.power,tariff.energy]);
+    assert.equal(draft.ok, true); tariffId = draft.id;
+    assert.equal((await rpc('activate_sea_tariff',[tariffId])).ok, true);
+    const saved = await save(); assert.equal(saved.ok, true); savedId = saved.id;
+    await db.query('reset role');
+    const historic = (await db.query('select jsonb_agg(i order by id) as data from public.invoices i')).rows[0].data;
+    await check('admin and staff read catalog and save pending_review without direct private access', async () => {
+      for (const name of ['admin','staff']) {
+        await actor(name);
+        assert.ok((await rpc('get_sea_tariff_catalog')).some(t => t.id === tariffId && t.active));
+        assert.equal((await save()).validation_state, 'pending_review');
+        for (const table of ['sea_tariff_versions','ebt_simulations','ebt_possible_clients']) {
+          await denied(() => db.query('select * from private.' + table));
+          await denied(() => db.query('delete from private.' + table));
+        }
+      }
+    });
+    await check('staff cannot activate tariffs or create drafts', async () => {
+      await actor('staff');
+      await denied(() => rpc('activate_sea_tariff',[tariffId]));
+      await denied(() => rpc('create_sea_tariff_draft',['2.0TD','ABF 3P 15','DENIED','2026-01-01',null,'Synthetic',null,tariff.power,tariff.energy]));
+    });
+    await check('client, inactive profile, missing profile and anon cannot use any commercial RPC', async () => {
+      for (const name of ['client','inactive','missing','anon']) {
+        await actor(name);
+        for (const fn of [() => rpc('get_sea_tariff_catalog'), () => rpc('get_ebt_simulations',[null]),
+          () => rpc('list_ebt_possible_clients'), () => save(),
+          () => rpc('preview_ebt_possible_client',['SYNTHETIC PROSPECT','TESTPROSPECT','']),
+          () => register(), () => register(randomUUID())]) await denied(fn);
+      }
+    });
+    await check('same request is idempotent and a different manual CUPS is a conflict', async () => {
+      await actor('admin'); const id = randomUUID();
+      const a = await save(id, 'ES0000000000000091AA'); assert.equal(a.created,true);
+      const b = await save(id, 'ES0000000000000091AA'); assert.equal(b.id,a.id); assert.equal(b.created,false);
+      const c = await save(id, 'ES0000000000000092AA'); assert.equal(c.reason,'idempotency_conflict');
+    });
+    await check('20/22 character CUPS both link to a stored supply with 0F suffix', async () => {
+      await actor('admin');
+      for (const cups of ['ES0000000000000001AA','ES0000000000000001AA0F']) {
+        assert.equal((await save(randomUUID(),cups,'40000000-0000-4000-8000-000000000001')).ok,true);
+        assert.equal((await save(randomUUID(),cups)).reason,'cups_already_exists_link_supply');
+        const preview = await rpc('preview_ebt_possible_client',['CLIENTE DE PRUEBA UNO','TESTCLIENT1',cups]);
+        assert.equal(preview.action,'link_existing_supply');
+      }
+    });
+    await check('candidate uses canonical master writer and remains inactive without duplicate identity', async () => {
+      await actor('admin'); const cups='ES0000000000000093AA0F';
+      const sim=await save(randomUUID(),cups); assert.equal(sim.ok,true);
+      const a=await register(sim.id,cups); assert.equal(a.ok,true); assert.equal(a.client_created,true);
+      const b=await register(sim.id,cups.slice(0,20)); assert.equal(b.ok,true); assert.equal(b.supply_id,a.supply_id);
+      await db.query('reset role');
+      assert.equal((await db.query('select status from public.supplies where id=$1',[a.supply_id])).rows[0].status,'inactive');
+      assert.equal((await db.query('select count(*)::int as n from private.ebt_possible_clients where client_id=$1',[a.client_id])).rows[0].n,1);
+    });
+    await check('staff cannot register another author snapshot', async () => {
+      await actor('staff'); assert.equal((await register()).reason,'simulation_not_found');
+    });
+    await check('existing synthetic security and reversible integration scripts', async () => {
+      await db.query('reset role');
+      await db.query('delete from private.ebt_simulations');
+      await db.query(fs.readFileSync(path.join(root,'supabase/tests/simulator-security-smoke.sql'),'utf8'));
+      await db.query(fs.readFileSync(path.join(root,'supabase/tests/simulator-e2e-synthetic-rollback.sql'),'utf8'));
+    });
+    await db.query('reset role');
+    assert.deepEqual((await db.query('select jsonb_agg(i order by id) as data from public.invoices i')).rows[0].data,historic);
+    console.log(JSON.stringify({ passed, failed, database: 'isolated PostgreSQL', historyUnchanged: true }));
+    if (failed) process.exitCode = 1;
+  } finally { await db.query('rollback').catch(()=>{}); await db.end(); }
+})().catch(error => { console.error(error); process.exitCode=1; });

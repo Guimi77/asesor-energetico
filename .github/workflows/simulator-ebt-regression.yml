@@ -40,7 +40,7 @@ jobs:
       - run: node --check simulator-tariff-ui.js
       - run: node --check simulator-candidate-ui.js
       - run: node --check master-v2.js
-      - run: node --test tests/simulator-core.test.cjs tests/simulator-sea-units.test.cjs tests/simulator-integration.test.cjs tests/simulator-pdf-adapter.test.cjs
+      - run: node --test tests/simulator-*.test.cjs
       - name: Archive the exact tested public source for reproducible review
         run: git archive --format=tar HEAD > "${RUNNER_TEMP}/ebt-reviewed-source.tar"
       - uses: actions/upload-artifact@v4
@@ -49,3 +49,38 @@ jobs:
           path: ${{ runner.temp }}/ebt-reviewed-source.tar
           retention-days: 3
           if-no-files-found: error
+  browser-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --package-lock=false playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/simulator-browser.cjs
+  postgres-roles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: synthetic-test-only
+          POSTGRES_DB: simulator_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d simulator_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --package-lock=false pg@8.16.3
+      - run: node tests/simulator-postgres.cjs
+        env:
+          SIMULATOR_TEST_DATABASE_URL: postgresql://postgres:synthetic-test-only@localhost:5432/simulator_test
