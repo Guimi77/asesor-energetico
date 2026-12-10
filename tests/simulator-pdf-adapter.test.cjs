@@ -117,3 +117,40 @@ test('explicit source zero reading remains numeric zero, not missing',()=>{
  assert.equal(r.draft.energy[2].quantity,0);
  assert.equal(r.draft.energy[2].currentCost,0);
 });
+
+test('historic stored invoices respect inclusive and exclusive billing date semantics',()=>{
+ const invoiceRow=(id,invoice_number,billing_start,billing_end,billing_days)=>({id,invoice_number,billing_start,billing_end,billing_days});
+ const compatible=[
+   invoiceRow('syn-1','FACT-S1','2026-10-01','2026-11-01',31),
+   invoiceRow('syn-2','FACT-S2','2026-11-01','2026-12-01',30)
+ ];
+ const valid=adapter.validateStoredInvoiceRanges(compatible);
+ assert.equal(valid.ok,true);
+ assert.equal(valid.days,61);
+ assert.equal(valid.from,'2026-10-01');
+ const overlap=[
+   invoiceRow('syn-3','FACT-S3','2026-10-01','2026-10-31',31),
+   invoiceRow('syn-4','FACT-S4','2026-10-31','2026-11-29',30)
+ ];
+ const blocked=adapter.validateStoredInvoiceRanges(overlap);
+ assert.equal(blocked.ok,false);
+ assert.match(blocked.reason,/solapados/i);
+ const oneDay=adapter.validateStoredInvoiceRanges([
+   invoiceRow('syn-5','FACT-S5','2026-11-30','2026-11-30',1)
+ ]);
+ assert.equal(oneDay.ok,true);
+ assert.equal(oneDay.days,1);
+});
+test('historic stored invoices fail closed on duplicate IDs, numbers and incoherent dates',()=>{
+ const row=(id,number,start,end,days)=>({id,invoice_number:number,billing_start:start,billing_end:end,billing_days:days});
+ const a=row('test-a','SYN-001','2026-09-01','2026-10-01',30);
+ for(const invalid of [
+  [a,{...a}],
+  [a,row('test-b','SYN-001','2026-10-01','2026-11-01',31)],
+  [row('test-c','SYN-002','2026-02-31','2026-03-31',28)],
+  [row('test-d','SYN-003','2026-11-01','2026-12-01',33)],
+  [row('test-e','SYN-004','2026-11-01','2026-10-01',30)]
+ ]){
+  assert.equal(adapter.validateStoredInvoiceRanges(invalid).ok,false);
+ }
+});
