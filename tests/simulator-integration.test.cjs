@@ -122,6 +122,10 @@ test('tariff and simulation migrations fail closed with private tables and role 
  assert.match(simulations,/idempotency_conflict/);
  assert.match(possible,/cups_belongs_to_other_client/);
  assert.match(possible,/contradictory_client_identity/);
+ assert.match(possible,/candidate_supply_race_requires_review/);
+ assert.match(possible,/status='inactive'/);
+ assert.match(possible,/v_write->>'mode' is distinct from 'inserted'/);
+ assert.match(candidates,/suministro prospectivo inactivo/);
 });
 test('role and private PDF controls are present without automatic Drive sync', () => {
  assert.match(tariffUI,/window\.ibtCurrentProfile\?\.role === 'admin'/);
