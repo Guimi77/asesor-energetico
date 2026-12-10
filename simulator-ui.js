@@ -204,6 +204,36 @@
      invalidate();
    }catch(error){msg('Precarga rechazada: '+error.message);}
  }
+ async function prefillSupplyFees(next){
+   const id=next?.supplyId,token=invoiceToken;
+   if(!id || !roleOK() || !window.ibtSupabase)return;
+   try{
+     const {data,error}=await window.ibtSupabase.rpc('get_internal_supply_commercial_fee',{p_supply_id:id});
+     if(error)throw error;
+     if(!data?.ok || token!==invoiceToken || supply?.supplyId!==id || !roleOK())return;
+     const shape=core().periods[$('simAccess')?.value];
+     if(!shape)return;
+     // Supply fee units: energy €/kWh, power €/kW/day.
+     // Simulator commercial fee units: energy €/MWh, power €/kW/year.
+     for(const [kind,count,multiplier] of [['energy',shape[1],1000],['power',shape[0],365]]){
+       for(let i=0;i<count;i++){
+         const raw=data[kind]?.['P'+(i+1)];
+         const n=number(raw);
+         const target=$('sim-'+kind+'-'+i+'-fee');
+         if(target && n!==null && target.value==='')target.value=String(Number((n*multiplier).toFixed(8)));
+       }
+     }
+     if($('simOffer').value.startsWith('ABF 1P')){
+       const source=$('sim-energy-0-fee')?.value;
+       if(source && ['1','2'].some(i=>$('sim-energy-'+i+'-fee')?.value!==source)){
+         ['1','2'].forEach(i=>set('sim-energy-'+i+'-fee',''));
+         msg('FEE de energía por periodos distintos. Revisa el FEE único de la oferta ABF 1P.');
+       }
+     }
+     invalidate();
+     text('simFeeHint','FEE precargados del suministro como valores de trabajo, convertidos a las unidades del simulador. Los originales no se modifican.');
+   }catch(error){text('simFeeHint','FEE internos no precargados. Revisa manualmente sus valores.');}
+ }
  function setSupply(next){
    if(!roleOK()||!next?.cups)return;
    supply=next;invalidate();hasPdf=false;
@@ -214,7 +244,9 @@
    $('simAccess').value=offers[next.tariff]?next.tariff:'2.0TD';offerChange();
    const np=core().periods[$('simAccess').value][0];
    for(let i=0;i<np;i++){const n=number(next['p'+(i+1)]);if(n!==null)set('sim-power-'+i+'-quantity',n);}
-   void loadInvoices();msg('Suministro y facturas en modo lectura. Los FEE contractuales permanecen intactos.');
+   void loadInvoices();
+   void prefillSupplyFees(next);
+   msg('Suministro y facturas en modo lectura. Los FEE contractuales permanecen intactos.');
  }
  function openForSupply(s){
    if(!roleOK())return;
@@ -247,7 +279,7 @@
     +'<details class="sim-documents"><summary>PDF y capturas (revisión local)</summary><label>Facturas PDF<input id="simPdf" type="file" accept=".pdf" multiple></label><p id="simPdfStatus"></p>'
     +'<label>Captura<input id="simScreenshot" type="file" accept="image/*"></label><img id="simScreenshotPreview" hidden alt="Captura de consumo para transcripción manual" style="max-width:100%;max-height:300px;object-fit:contain">'
     +'<p>También puedes pegar una captura aquí. Los PDF que todavía no se han leído no se calculan.</p></details>'
-    +'<div id="simRows"></div><div class="sim-actions"><button class="primary" id="simCalculate" type="button">Calcular</button><button class="secondary" id="simCopy" disabled type="button">Copiar para WOLF</button><button class="secondary" id="simSave" disabled type="button">Guardar simulación</button><button class="secondary" id="simSaved" type="button">Consultar simulaciones guardadas</button></div><div id="simSavedList"></div>'
+    +'<div id="simRows"></div><p id="simFeeHint"></p><div class="sim-actions"><button class="primary" id="simCalculate" type="button">Calcular</button><button class="secondary" id="simCopy" disabled type="button">Copiar para WOLF</button><button class="secondary" id="simSave" disabled type="button">Guardar simulación</button><button class="secondary" id="simSaved" type="button">Consultar simulaciones guardadas</button></div><div id="simSavedList"></div>'
     +'<p id="simWarning" hidden style="font-weight:700;color:#9e3b24">Más de 30.000 kWh/año. Solicitar autorización a SEA.</p>'
     +'<p id="simMessage" role="status" aria-live="polite">Pendiente de tarifario. Revisa antes de calcular.</p>'
     +'<section id="simResults" hidden><h3>Comparativa de términos de energía y potencia</h3><p id="simVersionUsed"></p><div class="sim-kpis">'
@@ -295,6 +327,7 @@
    if(!roleOK() || navigatingFromSupply || !mounted)return;
    supply=null;invoiceToken++;invoices=[];selected=[];hasPdf=false;
    for(const id of ['simCups','simDays','simAnnual'])set(id,'');
+   text('simFeeHint','');
    if($('simCups'))$('simCups').readOnly=false;
    if($('simPdf'))$('simPdf').value='';
    text('simPdfStatus','');text('simSavedList','');
