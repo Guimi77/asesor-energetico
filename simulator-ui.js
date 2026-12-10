@@ -9,7 +9,7 @@
  const number=v=>v==null||v===''?null:Number.isFinite(Number(v))?Number(v):null;
  const parse=el=>{const s=String(el?.value??'').trim().replace(',','.');if(!s)return null;if(!/^\d+(?:\.\d{1,8})?$/.test(s)||Number(s)>1e9)throw Error('Valor no válido en '+el.getAttribute('aria-label'));return Number(s)};
  const eur=n=>Number(n).toLocaleString('es-ES',{style:'currency',currency:'EUR'});
- let supply=null,invoices=[],selected=[],calculation=null,chosenTariff=null,hasPdf=false,previewUrl=null,mounted=false,invoiceToken=0,lastInput=null,saveKey=null;
+ let supply=null,invoices=[],selected=[],calculation=null,chosenTariff=null,hasPdf=false,previewUrl=null,mounted=false,invoiceToken=0,lastInput=null,saveKey=null,navigatingFromSupply=false;
  const msg=t=>{if($('simMessage'))$('simMessage').textContent=t};
  const set=(id,v)=>{if($(id))$(id).value=v==null?'':String(v)};
  const text=(id,v)=>{if($(id))$(id).textContent=v};
@@ -109,7 +109,7 @@
    try{
      const {data,error}=await window.ibtSupabase.rpc('save_ebt_simulation',{
        p_request_id:saveKey,p_supply_id:supply?.supplyId||null,
-       p_cups:supply?.cups||null,p_tariff_id:chosenTariff.id,
+       p_cups:supply?.cups||$('simCups')?.value.trim()||null,p_tariff_id:chosenTariff.id,
        p_input:lastInput,p_result:calculation
      });
      if(error)throw error;
@@ -169,12 +169,14 @@
    const access=$('simAccess').value,[np,ne]=core().periods[access];
    if(items.some(v=>v.tariff&&v.tariff!==access)){msg('Las facturas seleccionadas no pertenecen a la misma tarifa.');return;}
    try{
+     const token=invoiceToken,targetSupplyId=supply.supplyId;
      const ids=items.map(v=>v.id),db=window.ibtSupabase;
      const [a,b]=await Promise.all([
        db.from('invoice_energy_periods').select('invoice_id,period,consumption_kwh,energy_cost_eur').in('invoice_id',ids),
        db.from('invoice_power_periods').select('invoice_id,period,contracted_kw,billed_power_eur').in('invoice_id',ids)
      ]);
      if(a.error||b.error)throw a.error||b.error;
+     if(token!==invoiceToken || supply?.supplyId!==targetSupplyId) return;
      const days=items.reduce((x,v)=>x+v.billing_days,0);
      if(days<=0||days>1096)throw Error('Días no admisibles para precarga.');
      $('simMode').value='compare';modeChange();set('simDays',days);
@@ -202,7 +204,11 @@
  }
  function setSupply(next){
    if(!roleOK()||!next?.cups)return;
-   supply=next;invalidate();set('simCups',next.cups);
+   supply=next;invalidate();hasPdf=false;
+   if($('simPdf'))$('simPdf').value='';
+   text('simPdfStatus','');text('simSavedList','');
+   set('simAnnual','');set('simDays','');set('simCups',next.cups);
+   if($('simCups'))$('simCups').readOnly=true;
    $('simAccess').value=offers[next.tariff]?next.tariff:'2.0TD';offerChange();
    const np=core().periods[$('simAccess').value][0];
    for(let i=0;i<np;i++){const n=number(next['p'+(i+1)]);if(n!==null)set('sim-power-'+i+'-quantity',n);}
@@ -211,7 +217,10 @@
  function openForSupply(s){
    if(!roleOK())return;
    if(!mounted)mount();
-   $('simuladorNav')?.click();setSupply(s);
+   navigatingFromSupply=true;
+   $('simuladorNav')?.click();
+   navigatingFromSupply=false;
+   setSupply(s);
  }
  function attachImage(file){
    if(!file||!file.type.startsWith('image/'))return;
@@ -226,7 +235,7 @@
    mounted=true;
    $('simulatorMount').innerHTML=
     '<div class="sim-fields"><label>Modalidad<select id="simMode"><option value="compare">Comparativa</option><option value="new">Alta nueva</option></select></label>'
-    +'<label>CUPS (solo lectura)<input id="simCups" readonly placeholder="Sin suministro"></label>'
+    +'<label>CUPS (opcional)<input id="simCups" placeholder="Sin suministro"></label>'
     +'<label>Tarifa<select id="simAccess"><option>2.0TD</option><option>3.0TD</option><option>6.1TD</option></select></label>'
     +'<label>Oferta SEA<select id="simOffer"></select></label><label>Fecha oferta<input id="simDate" type="date"></label>'
     +'<label>Días facturados<input id="simDays" type="number" step="1" min="1" placeholder="Pendiente"></label>'
@@ -248,6 +257,7 @@
    document.head.append(style);
    set('simDate',today());offerChange();
    $('simAccess').addEventListener('change',()=>{offerChange();invalidate();});
+   $('simCups').addEventListener('input',invalidate);
    $('simOffer').addEventListener('change',periodRows);
    $('simMode').addEventListener('change',modeChange);
    for(const id of ['simDate','simDays','simAnnual'])$(id).addEventListener('input',invalidate);
@@ -278,6 +288,19 @@
      mounted=false;
    }
  }
+ function openManual(){
+   if(!roleOK() || navigatingFromSupply || !mounted)return;
+   supply=null;invoiceToken++;invoices=[];selected=[];hasPdf=false;
+   for(const id of ['simCups','simDays','simAnnual'])set(id,'');
+   if($('simCups'))$('simCups').readOnly=false;
+   if($('simPdf'))$('simPdf').value='';
+   text('simPdfStatus','');text('simSavedList','');
+   $('simMode').value='compare';periodRows();
+   $('simInvoiceList').textContent='Sin CUPS seleccionado.';
+   text('simInvoiceStatus','');
+   msg('Entrada manual. Ningún suministro se crea ni se modifica al abrir o calcular.');
+ }
+ $('simuladorNav')?.addEventListener('click',openManual);
  document.addEventListener('click',e=>{
    const button=e.target.closest('.sim-supply');
    if(!button || button.closest('#cupsBody') || !roleOK())return;
