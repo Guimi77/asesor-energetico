@@ -84,3 +84,37 @@ jobs:
       - run: node tests/simulator-postgres.cjs
         env:
           SIMULATOR_TEST_DATABASE_URL: postgresql://postgres:synthetic-test-only@localhost:5432/simulator_test
+  authenticated-local-e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned isolated-test tools
+        run: npm install --no-save --package-lock=false pg@8.16.3 playwright@1.51.1 esbuild@0.25.0 @supabase/supabase-js@2.49.1 supabase@2.122.1
+      - run: npx playwright install --with-deps chromium
+      - name: Inspect CLI commands before starting an unlinked local stack
+        run: |
+          npx supabase --version
+          npx supabase init --help
+          npx supabase start --help
+          npx supabase status --help
+          npx supabase stop --help
+      - name: Start disposable Auth, Data API and PostgreSQL
+        run: |
+          mkdir -p "${RUNNER_TEMP}/ebt-supabase"
+          npx supabase init --workdir "${RUNNER_TEMP}/ebt-supabase"
+          npx supabase start --workdir "${RUNNER_TEMP}/ebt-supabase" -x realtime,storage-api,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor,mailpit > "${RUNNER_TEMP}/ebt-supabase-start.log" 2>&1 || { tail -n 60 "${RUNNER_TEMP}/ebt-supabase-start.log"; exit 1; }
+          npx supabase status --workdir "${RUNNER_TEMP}/ebt-supabase" -o json > "${RUNNER_TEMP}/ebt-local-stack.json"
+      - name: Native simulator with real local sessions and RPCs
+        run: node tests/simulator-supabase-e2e.cjs
+        env:
+          EBT_LOCAL_STACK_CONFIG: ${{ runner.temp }}/ebt-local-stack.json
+      - name: Destroy only the disposable local stack
+        if: always()
+        run: |
+          if [ -f "${RUNNER_TEMP}/ebt-supabase/supabase/config.toml" ]; then
+            npx --no-install supabase stop --no-backup --workdir "${RUNNER_TEMP}/ebt-supabase"
+          fi
