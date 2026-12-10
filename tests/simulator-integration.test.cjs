@@ -116,6 +116,12 @@ test('historic preload rejects tariff header totals that disagree with period de
  assert.match(invoiceAdapter, /\['consumption_kwh','consumption_kwh','consumo',0\.15\]/);
  assert.match(invoiceAdapter, /'El '\+unit\+' por periodos no coincide/);
 });
+test('annual historical consumption is not inferred from partial or gapped invoice ranges', () => {
+ assert.match(ui, /ranges\.continuous && \(days===365\|\|days===366\)/);
+ assert.match(ui, /items\.every\(inv=>number\(inv\.consumption_kwh\)!==null\)/);
+ assert.match(ui, /Consumo anual pendiente: no hay 365\/366 días consecutivos comprobables/);
+ assert.match(invoiceAdapter, /continuous:parsed\.every/);
+});
 test('tariff and simulation migrations fail closed with private tables and role RPCs', () => {
  for(const [text,table] of [
    [tariff,'sea_tariff_versions'],[simulations,'ebt_simulations'],[possible,'ebt_possible_clients']
