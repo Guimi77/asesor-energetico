@@ -246,6 +246,7 @@
    for(let i=0;i<np;i++){const n=number(next['p'+(i+1)]);if(n!==null)set('sim-power-'+i+'-quantity',n);}
    void loadInvoices();
    void prefillSupplyFees(next);
+   window.dispatchEvent(new Event('ibt-simulator-context-changed'));
    msg('Suministro y facturas en modo lectura. Los FEE contractuales permanecen intactos.');
  }
  function openForSupply(s){
@@ -256,7 +257,57 @@
    navigatingFromSupply=false;
    setSupply(s);
  }
- function attachImage(file){
+ // Applies only a reviewed, structured draft from the shared parser adapter.
+ // The proposal's FEE remains an editable commercial value, never a supply write.
+ function context(){
+   return {supplyId:supply?.supplyId||null,cups:supply?.cups||$('simCups')?.value||'',
+     tariff:supply?.tariff||null};
+ }
+ function applyPdfDraft(draft){
+   if(!roleOK()||!draft||typeof draft!=='object')return {ok:false,reason:'invalid_draft'};
+   const access=String(draft.access||''),shape=core().periods[access];
+   const adapter=window.EBTSimulatorInvoiceAdapter;
+   if(!shape || !adapter || !Array.isArray(draft.power) || !Array.isArray(draft.energy) ||
+     draft.power.length!==shape[0] || draft.energy.length!==shape[1] ||
+     !Number.isInteger(draft.days) || draft.days<1 || draft.days>1096)
+      return {ok:false,reason:'invalid_periods'};
+   const canonical=adapter.cupsKey(draft.cups),expected=adapter.cupsKey(context().cups);
+   if(!canonical || (expected && canonical!==expected) ||
+     (supply?.tariff && access!==String(supply.tariff).trim()))
+      return {ok:false,reason:'cups_or_tariff_mismatch'};
+   const valid=value=>value===null||(typeof value==='number'&&Number.isFinite(value)&&value>=0);
+   if([...draft.power,...draft.energy].some(row=>!row ||
+       !valid(row.quantity)||!valid(row.currentCost)))
+      return {ok:false,reason:'unverified_period_values'};
+   const oldAccess=$('simAccess').value,fees={};
+   if(oldAccess===access){
+     for(const kind of ['power','energy']){
+       const count=shape[kind==='power'?0:1];
+       fees[kind]=Array.from({length:count},(_,i)=>$('sim-'+kind+'-'+i+'-fee')?.value||'');
+     }
+   }
+   $('simMode').value='compare';
+   $('simAccess').value=access;
+   offerChange();
+   $('simCups').value=supply?.cups||draft.cups;
+   if(!supply)$('simCups').readOnly=false;
+   set('simDays',draft.days);
+   // Annual consumption is never inferred from partial invoice coverage.
+   set('simAnnual','');
+   for(const kind of ['power','energy']){
+     draft[kind].forEach((row,i)=>{
+       set('sim-'+kind+'-'+i+'-quantity',row.quantity);
+       set('sim-'+kind+'-'+i+'-currentCost',row.currentCost);
+       if(fees[kind] && fees[kind][i])set('sim-'+kind+'-'+i+'-fee',fees[kind][i]);
+     });
+   }
+   hasPdf=false;
+   invalidate();
+   msg('Datos de facturas revisados y aplicados en memoria, del '+draft.from+' al '+draft.to+
+     '. Completa los campos pendientes; ni el maestro ni el histórico se han modificado.');
+   return {ok:true,complete:!!draft.complete};
+ }
+  function attachImage(file){
    if(!file||!file.type.startsWith('image/'))return;
    if(file.size>8*1024*1024){msg('La captura supera 8 MB.');return;}
    if(previewUrl)URL.revokeObjectURL(previewUrl);
@@ -334,6 +385,7 @@
    $('simMode').value='compare';periodRows();
    $('simInvoiceList').textContent='Sin CUPS seleccionado.';
    text('simInvoiceStatus','');
+   window.dispatchEvent(new Event('ibt-simulator-context-changed'));
    msg('Entrada manual. Ningún suministro se crea ni se modifica al abrir o calcular.');
  }
  $('simuladorNav')?.addEventListener('click',openManual);
@@ -349,7 +401,7 @@
    if(!window.confirm('Se abrirá el simulador con los datos guardados. Los cambios de ficha sin guardar se descartarán.'))return;
    $('cancelClient')?.click();openForSupply(next);
  });
- window.IBTSimulator=Object.freeze({openForSupply,open:()=>{if(roleOK())$('simuladorNav')?.click()}});
+ window.IBTSimulator=Object.freeze({openForSupply,context,applyPdfDraft,open:()=>{if(roleOK())$('simuladorNav')?.click()}});
  window.addEventListener('ibt-role-changed',sync);
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',sync,{once:true});else sync();
 })();
