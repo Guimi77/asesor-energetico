@@ -13,12 +13,14 @@
   let catalog = [];
   let loading = null;
   let requestNo = 0;
+  let previewNo = 0;
   let mounted = false;
   const status = (message) => { const el=$('seaTariffStatus'); if(el) el.textContent=message; };
   const date = value => /^\d{4}-\d{2}-\d{2}$/.test(value || '');
   const api = () => window.ibtSupabase;
   function reset(){
     requestNo++;
+    previewNo++;
     catalog = [];
     if ($('seaTariffHistory')) $('seaTariffHistory').replaceChildren();
     if ($('seaPdfText')) $('seaPdfText').textContent='';
@@ -144,26 +146,22 @@
     finally{button.disabled=false;}
   }
   async function readPdf(){
+    const token=++previewNo;
     const file=$('seaPdfInput')?.files?.[0];
     const text=$('seaPdfText');
     if(!file || !text || !admin()) return;
     text.textContent='Extrayendo texto en el navegador…';
-    if(file.type!=='application/pdf' || file.size>12*1024*1024){
-      text.textContent='Selecciona un PDF de hasta 12 MB.'; return;
-    }
     try{
-      const pdfjs=await import('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.min.mjs');
-      pdfjs.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.worker.min.mjs';
-      const doc=await pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;
-      const lines=[];
-      for(let page=1;page<=Math.min(doc.numPages,20);page++){
-        const items=(await (await doc.getPage(page)).getTextContent()).items;
-        lines.push('--- Página '+page+' ---');
-        lines.push(items.map(item=>String(item.str||'')).join(' '));
-      }
-      text.textContent=lines.join('\n').slice(0,60000);
+      const reader=window.IBTInvoiceReader;
+      if(!reader?.previewText)throw Error('Lector PDF común no disponible');
+      const extracted=await reader.previewText(file);
+      if(token!==previewNo || !admin() || $('seaPdfInput')?.files?.[0]!==file)return;
+      text.textContent=extracted;
       status('Texto disponible solo para revisión local. Copia manualmente los precios contrastados; no se ha enviado el PDF ni se han activado ofertas.');
-    }catch(error){text.textContent='No se ha podido leer el PDF localmente: '+error.message;}
+    }catch(error){
+      if(token!==previewNo || !admin())return;
+      text.textContent='No se ha podido leer el PDF localmente: '+error.message;
+    }
   }
   function mount(){
     if(mounted || !$('settingsView')) return;
