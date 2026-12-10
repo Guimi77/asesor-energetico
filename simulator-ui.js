@@ -207,7 +207,11 @@
      const integrity=window.EBTSimulatorInvoiceAdapter?.validateStoredDetailTotals?.(items,a.data,b.data);
      if(!integrity?.ok){msg(integrity?.reason||'Totales del histórico no comprobables.');return;}
      const days=ranges.days;
+     const annualVerified=ranges.continuous && (days===365||days===366) &&
+       items.every(inv=>number(inv.consumption_kwh)!==null);
+     const annualKwh=annualVerified ? items.reduce((sum,inv)=>sum+number(inv.consumption_kwh),0) : null;
      $('simMode').value='compare';modeChange();set('simDays',days);
+     set('simAnnual',annualKwh);
      const cautions=[];
      function fill(kind,list,count){
        for(let i=0;i<count;i++){
@@ -229,7 +233,9 @@
        }
      }
      fill('power',b.data,np);fill('energy',a.data,ne);
-     text('simInvoiceStatus','Precargados '+items.length+' documentos, '+days+' días. Campos sin dato = pendientes, nunca cero. '+cautions.join(' '));
+     text('simInvoiceStatus','Precargados '+items.length+' documentos, '+days+' días. '+
+       (annualVerified?'Consumo anual completo y acreditado: '+annualKwh+' kWh.':'Consumo anual pendiente: no hay 365/366 días consecutivos comprobables.')+
+       ' Campos sin dato = pendientes, nunca cero. '+cautions.join(' '));
      invalidate();
      dataOrigin={type:'historic_invoice_detail',invoices:items.map(i=>({id:i.id,number:i.invoice_number,from:i.billing_start,to:i.billing_end})),userModified:false};
    }catch(error){msg('Precarga rechazada: '+error.message);}
