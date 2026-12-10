@@ -33,7 +33,7 @@
      if(!data?.ok)throw Error(data?.reason||'Identidad pendiente de revisión');
      const action={
        link_existing_supply:'Vincular al suministro existente, sin modificarlo',
-       create_supply:'Crear o asociar suministro a la ficha correspondiente',
+       create_supply:'Crear un suministro prospectivo inactivo, sin contrato confirmado',
        link_or_create_client_only:'Vincular o crear ficha con suministro pendiente'
      }[data.action]||'Revisión adicional';
      approved={simulationId,fields};
