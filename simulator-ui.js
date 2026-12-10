@@ -191,9 +191,8 @@
    const startRevision=calcRevision;
    const items=invoices.filter(inv=>selected.includes(inv.id));
    if(items.length!==selected.length){msg('Se ha perdido alguna selección.');return;}
-   const ranges=items.map(v=>({start:v.billing_start,end:v.billing_end,days:v.billing_days})).sort((a,b)=>a.start?.localeCompare(b.start)||0);
-   if(ranges.some(r=>!r.start||!r.end||!Number.isInteger(r.days)||r.days<=0||r.start>r.end)){msg('Facturas sin periodo/días completos.');return;}
-   if(ranges.some((r,i)=>i>0&&r.start<ranges[i-1].end)){msg('Periodos solapados: operación detenida.');return;}
+   const ranges=window.EBTSimulatorInvoiceAdapter?.validateStoredInvoiceRanges?.(items);
+   if(!ranges?.ok){msg(ranges?.reason||'Periodos no validados; operación detenida.');return;}
    const access=$('simAccess').value,[np,ne]=core().periods[access];
    if(items.some(v=>v.tariff&&v.tariff!==access)){msg('Las facturas seleccionadas no pertenecen a la misma tarifa.');return;}
    try{
@@ -205,8 +204,7 @@
      ]);
      if(a.error||b.error)throw a.error||b.error;
      if(token!==invoiceToken || supply?.supplyId!==targetSupplyId || startRevision!==calcRevision || !roleOK())return;
-     const days=items.reduce((x,v)=>x+v.billing_days,0);
-     if(days<=0||days>1096)throw Error('Días no admisibles para precarga.');
+     const days=ranges.days;
      $('simMode').value='compare';modeChange();set('simDays',days);
      const cautions=[];
      function fill(kind,list,count){
