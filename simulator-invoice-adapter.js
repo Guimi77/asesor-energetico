@@ -44,6 +44,33 @@
    if(span<0 || (days!==span && days!==span+1))return null;
    return {start:start.iso,end:end.iso,days,startMs:start.epoch,endExclusiveMs:end.epoch+(days===span+1?MS:0)};
  }
+ function validateStoredInvoiceRanges(entries){
+   if(!Array.isArray(entries)||!entries.length||entries.length>150)
+     return {ok:false,reason:'Selecciona entre 1 y 150 facturas.'};
+   const seenIds=new Set(),seenNumbers=new Set(),parsed=[];
+   for(const inv of entries){
+     if(!inv || typeof inv!=='object')return {ok:false,reason:'Factura incompleta.'};
+     const key=String(inv.id||'').trim();
+     const invoiceNumber=String(inv.invoice_number||'').trim().toUpperCase();
+     if(!key || seenIds.has(key) || (invoiceNumber && seenNumbers.has(invoiceNumber)))
+       return {ok:false,reason:'Facturas duplicadas; no se pueden sumar.'};
+     seenIds.add(key);
+     if(invoiceNumber)seenNumbers.add(invoiceNumber);
+     const period=sourcePeriod({
+       billingStart:inv.billing_start,
+       billingEnd:inv.billing_end,
+       billingDays:inv.billing_days
+     });
+     if(!period)return {ok:false,reason:'Una factura contiene fechas o días incoherentes.'};
+     parsed.push({...period,id:key});
+   }
+   parsed.sort((a,b)=>a.startMs-b.startMs);
+   if(parsed.some((row,i)=>i>0&&row.startMs<parsed[i-1].endExclusiveMs))
+     return {ok:false,reason:'Periodos solapados: operación detenida.'};
+   const days=parsed.reduce((sum,row)=>sum+row.days,0);
+   if(days>1096)return {ok:false,reason:'Más de 1096 días; periodo no admisible.'};
+   return {ok:true,days,from:parsed[0].start,to:parsed[parsed.length-1].end};
+ }
  function validSource(row){
    return !!row&&typeof row==='object'&&row.readOk===true&&row.unsupported!==true&&
      row.balanced!==false&&row.superseded!==true&&row.ocrFallback!==true &&
@@ -183,5 +210,5 @@
        energy.every(x=>x.quantity!==null&&x.currentCost!==null)
    }};
  }
- return Object.freeze({fromParser,aggregate,normalizeCups,cupsKey});
+ return Object.freeze({fromParser,aggregate,validateStoredInvoiceRanges,normalizeCups,cupsKey});
 });
