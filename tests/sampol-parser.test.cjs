@@ -19,16 +19,18 @@ const fail=(input,code)=>{
 
 test('synthetic fixture uses invented identifiers and hand-checked financial expectations',()=>{
   assert.equal(fixture.synthetic,true);
+  // Check decoded fixture text too; JSON escapes must not hide identifiers.
+  assert.deepEqual(require('../tools/scan-test-pii.js').scanText(text(fixture)),[]);
   const r=parser.parse(data(),{name:'synthetic-sampol.pdf'},{parserVersion:'test'});
   assert.equal(r.readOk,true,JSON.stringify(r.issues));
   assert.equal(r.balanced,true);
-  assert.equal(r.invoiceNumber,'SYN-SAMPOL-001');
+  assert.equal(r.invoiceNumber,'TEST2025001');
   assert.equal(r.company,'EMPRESA SINTETICA DE PRUEBA SL');
   assert.equal(r.taxId,'B00000000');
-  assert.equal(r.cups,'ES0099999999999999AA');
-  assert.equal(r.contract,'9900000001');
-  assert.equal(r.accessContract,'9901');
-  assert.equal(r.meterNumber,'9999999999');
+  assert.equal(r.cups,'ES0000000000000001AA');
+  assert.equal(r.contract,'600000001');
+  assert.equal(r.accessContract,'600000002');
+  assert.equal(r.meterNumber,'300000001');
   assert.equal(r.supplyCity,'Localidad Ficticia');
   assert.equal(r.supplyProvince,'Provincia Ficticia');
   assert.equal(r.billingStart,'2025-04-01');
@@ -87,10 +89,10 @@ test('recipient spelling does not overwrite contractual holder',()=>{
 
 test('20 and 22 character CUPS are supported without inventing suffixes',()=>{
   const short=parser.parse(data());
-  const long=parser.parse(replace('ES0099999999999999AA','ES0099999999999999AA0F'));
+  const long=parser.parse(replace('ES0000000000000001AA','ES0000000000000001AA0F'));
   assert.equal(short.readOk,true);assert.equal(short.cups.length,20);
   assert.equal(long.readOk,true);assert.equal(long.cups.length,22);
-  assert.equal(long.cups,'ES0099999999999999AA0F');
+  assert.equal(long.cups,'ES0000000000000001AA0F');
 });
 
 test('another retailer with SAMPOL only as distributor is not claimed',()=>{
@@ -180,7 +182,7 @@ test('a zero monthly maximum remains an explicit zero and invalid max dates are 
 
 test('multiple invoices or supplies cannot masquerade as one',()=>{
   fail(text(data())+'\nDatos de su factura','ambiguous_section');
-  fail(text(data())+'\nCUPS: ES0099999999999998AA','ambiguous_section');
+  fail(text(data())+'\nCUPS: ES0000000000000002AA','ambiguous_section');
 });
 
 test('rectifications and self-consumption variants fail closed',()=>{
