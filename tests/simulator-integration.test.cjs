@@ -108,6 +108,13 @@ test('late historic invoice and contractual FEE preloads never overwrite a revie
  assert.match(ui, /const id=next\?\.supplyId,token=invoiceToken,startRevision=calcRevision/);
  assert.match(ui, /hasPdf=false;\s*invoiceToken\+\+;\s*invalidate\(\);\s*dataOrigin=\{type:'local_pdf_common_parsers'/);
 });
+test('historic preload rejects tariff header totals that disagree with period details', () => {
+ assert.match(ui, /validateStoredDetailTotals/);
+ assert.match(ui, /consumption_kwh,energy_cost_eur,power_cost_eur/);
+ assert.match(ui, /if\(!integrity\?\.ok\)/);
+ assert.match(invoiceAdapter, /El coste de potencia por periodos no coincide/);
+ assert.match(invoiceAdapter, /El consumo por periodos no coincide/);
+});
 test('tariff and simulation migrations fail closed with private tables and role RPCs', () => {
  for(const [text,table] of [
    [tariff,'sea_tariff_versions'],[simulations,'ebt_simulations'],[possible,'ebt_possible_clients']
