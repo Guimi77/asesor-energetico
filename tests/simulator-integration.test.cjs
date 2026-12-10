@@ -113,7 +113,8 @@ test('historic preload rejects tariff header totals that disagree with period de
  assert.match(ui, /consumption_kwh,energy_cost_eur,power_cost_eur/);
  assert.match(ui, /if\(!integrity\?\.ok\)/);
  assert.match(invoiceAdapter, /El coste de potencia por periodos no coincide/);
- assert.match(invoiceAdapter, /El consumo por periodos no coincide/);
+ assert.match(invoiceAdapter, /\['consumption_kwh','consumption_kwh','consumo',0\.15\]/);
+ assert.match(invoiceAdapter, /'El '\+unit\+' por periodos no coincide/);
 });
 test('tariff and simulation migrations fail closed with private tables and role RPCs', () => {
  for(const [text,table] of [
