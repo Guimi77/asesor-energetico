@@ -39,7 +39,8 @@ test('supply and invoice read adapter refuses stale, overlapping and invalid inv
  assert.match(ui, /\.is\('superseded_by',null\)/);
  assert.match(ui, /\.eq\('supply_id',id\)/);
  assert.match(ui, /if\(token!==invoiceToken/);
- assert.match(ui, /Periodos solapados/);
+ assert.match(ui, /validateStoredInvoiceRanges/);
+ assert.match(invoiceAdapter, /Periodos solapados/);
  assert.match(ui, /['"]?invoice_power_periods['"]?/);
  assert.match(ui, /['"]?invoice_energy_periods['"]?/);
 });
