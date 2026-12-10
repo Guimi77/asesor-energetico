@@ -71,6 +71,52 @@
    if(days>1096)return {ok:false,reason:'Más de 1096 días; periodo no admisible.'};
    return {ok:true,days,from:parsed[0].start,to:parsed[parsed.length-1].end};
  }
+ function validateStoredDetailTotals(invoices,energyRows,powerRows){
+   if(!Array.isArray(invoices)||!Array.isArray(energyRows)||!Array.isArray(powerRows))
+     return {ok:false,reason:'Detalle de facturas no disponible.'};
+   const numeric=value=>{
+     if(typeof value==='number')return Number.isFinite(value)&&value>=0?value:null;
+     if(typeof value==='string' && /^\d+(?:\.\d+)?$/.test(value.trim())){
+       const n=Number(value);
+       return Number.isFinite(n)&&n>=0?n:null;
+     }
+     return null;
+   };
+   for(const inv of invoices){
+     if(!inv?.id) return {ok:false,reason:'Factura sin identificador.'};
+     const access=String(inv.tariff||'').trim();
+     const shape=SHAPES[access];
+     if(!shape)return {ok:false,reason:'Tarifa de factura no soportada.'};
+     const [np,ne]=shape;
+     const energy=energyRows.filter(r=>r.invoice_id===inv.id);
+     const power=powerRows.filter(r=>r.invoice_id===inv.id);
+     // Only compare documented period totals when all corresponding periods exist.
+     // A missing breakdown remains pending; it is not interpreted as zero.
+     const validPeriods=(values,count)=>values.length===count &&
+       new Set(values.map(r=>Number(r.period))).size===count &&
+       values.every(r=>Number.isInteger(Number(r.period))&&Number(r.period)>=1&&Number(r.period)<=count);
+     if(validPeriods(energy,ne)){
+       for(const [key,total,unit,limit] of [
+         ['consumption_kwh','consumption_kwh','consumo',0.15],
+         ['energy_cost_eur','energy_cost_eur','coste de energía',0.06]
+       ]){
+         const components=energy.map(r=>numeric(r[key]));
+         const expected=numeric(inv[total]);
+         if(expected!==null&&components.every(x=>x!==null) &&
+           Math.abs(components.reduce((sum,n)=>sum+n,0)-expected)>limit)
+           return {ok:false,reason:'El '+unit+' por periodos no coincide con la factura '+(inv.invoice_number||inv.id)+'.'};
+       }
+     }
+     if(validPeriods(power,np)){
+       const costs=power.map(r=>numeric(r.billed_power_eur));
+       const header=numeric(inv.power_cost_eur);
+       if(header!==null&&costs.every(x=>x!==null) &&
+         Math.abs(costs.reduce((sum,n)=>sum+n,0)-header)>0.06)
+         return {ok:false,reason:'El coste de potencia por periodos no coincide con la factura '+(inv.invoice_number||inv.id)+'.'};
+     }
+   }
+   return {ok:true};
+ }
  function validSource(row){
    return !!row&&typeof row==='object'&&row.readOk===true&&row.unsupported!==true&&
      row.balanced!==false&&row.superseded!==true&&row.ocrFallback!==true &&
@@ -210,5 +256,5 @@
        energy.every(x=>x.quantity!==null&&x.currentCost!==null)
    }};
  }
- return Object.freeze({fromParser,aggregate,validateStoredInvoiceRanges,normalizeCups,cupsKey});
+ return Object.freeze({fromParser,aggregate,validateStoredInvoiceRanges,validateStoredDetailTotals,normalizeCups,cupsKey});
 });
