@@ -24,6 +24,8 @@ test('a validated PDF becomes a periodized draft without guessing annual energy'
  assert.deepEqual(r.draft.power,[{quantity:4,currentCost:10},{quantity:5,currentCost:12}]);
  assert.equal(r.draft.complete,true);
  assert.equal(Object.hasOwn(r.draft,'annualConsumption'),false);
+ assert.deepEqual(r.draft.sourceInvoices,[{invoiceNumber:'PRUEBA-001',from:'2026-10-01',to:'2026-11-01',parser:'synthetic',parserRevision:'test-1'}]);
+ assert.equal(Object.hasOwn(r.draft.sourceInvoices[0],'file'),false);
 });
 test('CUPS canonical 20 and suffix 0F match; another supply is rejected',()=>{
  assert.equal(adapter.cupsKey(CUPS),CUPS.slice(0,20));
