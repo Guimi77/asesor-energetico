@@ -48,6 +48,12 @@ test('simulator does not write master or invoices, no persistence before explici
  assert.match(candidates,/\.rpc\('register_ebt_possible_client'/);
  assert.match(candidates,/window\.confirm/);
 });
+test('contractual FEE is read-only and converted before editable simulation', () => {
+ assert.match(ui, /get_internal_supply_commercial_fee/);
+ assert.match(ui, /\['energy',shape\[1\],1000\]/);
+ assert.match(ui, /\['power',shape\[0\],365\]/);
+ assert.doesNotMatch(ui, /set_internal_supply_commercial_fee/);
+});
 test('tariff and simulation migrations fail closed with private tables and role RPCs', () => {
  for(const [text,table] of [
    [tariff,'sea_tariff_versions'],[simulations,'ebt_simulations'],[possible,'ebt_possible_clients']
