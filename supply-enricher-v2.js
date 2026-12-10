@@ -261,6 +261,15 @@ function parseSomEnergiaSupply(data,file){
   const powers={};for(let p=1;p<=6;p++)if(Object.prototype.hasOwnProperty.call(row.contracted||{},`P${p}`))powers[`p${p}`]=row.contracted[`P${p}`];
   return{company:row.company,taxId:row.taxId||'',cups:row.cups,tariff:row.tariff,contract,address,city:clean(row.supplyCity),province:clean(row.supplyProvince),distributor,retailer:row.retailer||'Som Energia, SCCL',accessContract,supplyName:address,invoiceNumber:row.invoiceNumber,periodEnd,contractType:row.contractType||'',renewalDate,...powers};
 }
+function parseSampolSupply(data,file){
+  const parser=window.IBTSampolParser;
+  const row=parser?.parse?.(data,file,{parserVersion:window.IBT_PARSER_VERSION||parser?.revision||'SAMPOL',readingClassifier:window.IBTReadingStatus?.classify});
+  if(!row||row.unsupported||!row.readOk||!row.balanced||!row.cups)return{};
+  const address=clean(row.supplyAddress),contract=clean(row.contract||row.contractNumber),accessContract=clean(row.accessContract),distributor=clean(row.distributor),renewalDate=clean(row.renewalDate);
+  const periodEnd=(String(row.period||'').match(/-\s*(\d{2}\/\d{2}\/\d{4})/)||[])[1]||'';
+  const powers={};for(let p=1;p<=6;p++)if(Object.prototype.hasOwnProperty.call(row.contracted||{},`P${p}`))powers[`p${p}`]=row.contracted[`P${p}`];
+  return{company:row.company,taxId:row.taxId||'',cups:row.cups,tariff:row.tariff,contract,address,city:clean(row.supplyCity),province:clean(row.supplyProvince),distributor,retailer:row.retailer||'SAMPOL ENERGIA',accessContract,supplyName:address,invoiceNumber:row.invoiceNumber,periodEnd,contractType:row.contractType||'',renewalDate,...powers};
+}
 
 async function waitForMaster() {
   for (let attempt = 0; attempt < 100; attempt += 1) {
@@ -286,10 +295,11 @@ async function inspect(file) {
   let pdfData={pages,rawPages,text:pages.flat().join('\n')};
   pdfData=window.IBTPdfTextNormalizer?.normalizeData?.(pdfData)??pdfData;
   const allLines=pdfData.pages.flat(),text=pdfData.text,uenergia=window.IBTUenergiaParser,iberdrola=window.IBTIberdrolaParser,repsol=window.IBTRepsolParser,naturgy=window.IBTNaturgyParser,sea=window.IBTSeaParser,som=window.IBTSomEnergiaParser,formats=window.IBTInvoiceFormats;
+  const isSampol=/SAMPOL\s+INGENIER[IÍ]A\s+Y\s+OBRAS\s*,?\s*S\.?\s*A\.?/i.test(text);
   const isUenergia=!!uenergia?.detect?.(pdfData),isIberdrola=!!iberdrola?.detect?.(pdfData),isRepsol=!!repsol?.detect?.(pdfData),isNaturgy=!!naturgy?.detect?.(pdfData),isSea=!!sea?.detect?.(pdfData),isSom=!!som?.detect?.(pdfData);
-  if(!isUenergia&&!isIberdrola&&!isRepsol&&!isNaturgy&&!isSea&&!isSom&&!formats?.detect)return{read:false,changed:false,data:{},reason:'Detector de formato no disponible'};
-  const format=isUenergia?'uenergia':isIberdrola?'iberdrola':isRepsol?'repsol':isNaturgy?'naturgy':isSea?'sea':isSom?'som-energia':formats.detect(text);
-  const data=format==='uenergia'?parseUenergiaSupply(pdfData,file):format==='iberdrola'?parseIberdrolaSupply(pdfData,file):format==='repsol'?parseRepsolSupply(pdfData,file):format==='naturgy'?parseNaturgySupply(pdfData,file):format==='sea'?parseSeaSupply(pdfData,file):format==='som-energia'?parseSomEnergiaSupply(pdfData,file):format==='fenie'?parseSupply(allLines):format==='endesa'?parseEndesaSupply(pdfData.pages,file):{};
+  if(!isSampol&&!isUenergia&&!isIberdrola&&!isRepsol&&!isNaturgy&&!isSea&&!isSom&&!formats?.detect)return{read:false,changed:false,data:{},reason:'Detector de formato no disponible'};
+  const format=isSampol?'sampol':isUenergia?'uenergia':isIberdrola?'iberdrola':isRepsol?'repsol':isNaturgy?'naturgy':isSea?'sea':isSom?'som-energia':formats.detect(text);
+  const data=format==='sampol'?parseSampolSupply(pdfData,file):format==='uenergia'?parseUenergiaSupply(pdfData,file):format==='iberdrola'?parseIberdrolaSupply(pdfData,file):format==='repsol'?parseRepsolSupply(pdfData,file):format==='naturgy'?parseNaturgySupply(pdfData,file):format==='sea'?parseSeaSupply(pdfData,file):format==='som-energia'?parseSomEnergiaSupply(pdfData,file):format==='fenie'?parseSupply(allLines):format==='endesa'?parseEndesaSupply(pdfData.pages,file):{};
   if (!data.cups) return { read: false, changed: false, data, reason:format==='unknown'?'Formato no compatible todavía':'CUPS no identificado' };
   const master = await waitForMaster();
   const result = master.learnInvoice(data);
