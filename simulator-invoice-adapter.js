@@ -69,7 +69,8 @@
      return {ok:false,reason:'Periodos solapados: operación detenida.'};
    const days=parsed.reduce((sum,row)=>sum+row.days,0);
    if(days>1096)return {ok:false,reason:'Más de 1096 días; periodo no admisible.'};
-   return {ok:true,days,from:parsed[0].start,to:parsed[parsed.length-1].end};
+   return {ok:true,days,from:parsed[0].start,to:parsed[parsed.length-1].end,
+     continuous:parsed.every((row,i)=>i===0||row.startMs===parsed[i-1].endExclusiveMs)};
  }
  function validateStoredDetailTotals(invoices,energyRows,powerRows){
    if(!Array.isArray(invoices)||!Array.isArray(energyRows)||!Array.isArray(powerRows))
