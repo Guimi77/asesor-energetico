@@ -178,7 +178,7 @@
    }
    return {ok:true,issues,sources,draft:{
      cups,access,days:sumDays,from:sorted[0].start,to:sorted[sorted.length-1].end,
-     power,energy,source:'shared-invoice-parsers',complete:
+     power,energy,source:'shared-invoice-parsers',sourceInvoices:sources.map(({invoiceNumber,from,to,parser,parserRevision})=>({invoiceNumber,from,to,parser,parserRevision})),complete:
        power.every(x=>x.quantity!==null&&x.currentCost!==null)&&
        energy.every(x=>x.quantity!==null&&x.currentCost!==null)
    }};
