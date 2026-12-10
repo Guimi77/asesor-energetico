@@ -44,3 +44,11 @@ test('fail closed for missing data, invalid dates and unavailable indexed compon
  assert.throws(()=>calculate(input,{...tariff,active:false}),/Pendiente de tarifario/);
  assert.equal(calculate({...input,newSupply:true},tariff).current,null);
 });
+
+test('ABF 1P requires unique base energy price and linked fee for P1-P3',()=>{
+ const t={...tariff,offer:'ABF 1P 15',energy:[.11,.11,.11]};
+ const i={...input,offer:'ABF 1P 15'};
+ assert.doesNotThrow(()=>calculate(i,t));
+ assert.throws(()=>calculate({...i,energy:[...i.energy.slice(0,2),row(300,6,60)]},t),/FEE de energía ABF 1P/);
+ assert.throws(()=>calculate(i,{...t,energy:[.11,.12,.11]}),/Precio base ABF 1P/);
+});
