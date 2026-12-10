@@ -4,11 +4,23 @@ on:
     branches: [feat/simulador-ebt]
     paths:
       - 'simulator-core.js'
+      - 'simulator-ui.js'
+      - 'simulator-invoice-adapter.js'
+      - 'simulator-pdf-ui.js'
+      - 'simulator-candidate-ui.js'
+      - 'simulator-tariff-ui.js'
+      - 'app.js'
       - 'tests/simulator-*.test.cjs'
       - '.github/workflows/simulator-ebt-regression.yml'
   pull_request:
     paths:
       - 'simulator-core.js'
+      - 'simulator-ui.js'
+      - 'simulator-invoice-adapter.js'
+      - 'simulator-pdf-ui.js'
+      - 'simulator-candidate-ui.js'
+      - 'simulator-tariff-ui.js'
+      - 'app.js'
       - 'tests/simulator-*.test.cjs'
       - '.github/workflows/simulator-ebt-regression.yml'
 jobs:
@@ -21,7 +33,9 @@ jobs:
           node-version: '22'
       - run: node --check simulator-core.js
       - run: node --check simulator-ui.js
+      - run: node --check simulator-invoice-adapter.js
+      - run: node --check simulator-pdf-ui.js
       - run: node --check simulator-tariff-ui.js
       - run: node --check simulator-candidate-ui.js
       - run: node --check master-v2.js
-      - run: node --test tests/simulator-core.test.cjs tests/simulator-sea-units.test.cjs tests/simulator-integration.test.cjs
+      - run: node --test tests/simulator-core.test.cjs tests/simulator-sea-units.test.cjs tests/simulator-integration.test.cjs tests/simulator-pdf-adapter.test.cjs
