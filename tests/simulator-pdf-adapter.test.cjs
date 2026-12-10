@@ -154,3 +154,29 @@ test('historic stored invoices fail closed on duplicate IDs, numbers and incoher
   assert.equal(adapter.validateStoredInvoiceRanges(invalid).ok,false);
  }
 });
+
+test('historic invoice breakdown matches documented totals before preload',()=>{
+ const invoice={id:'synthetic-inv-1',invoice_number:'SYN-TOT',tariff:'2.0TD',
+  consumption_kwh:600,energy_cost_eur:60,power_cost_eur:20};
+ const energy=[
+  {invoice_id:invoice.id,period:1,consumption_kwh:100,energy_cost_eur:10},
+  {invoice_id:invoice.id,period:2,consumption_kwh:200,energy_cost_eur:20},
+  {invoice_id:invoice.id,period:3,consumption_kwh:300,energy_cost_eur:30}
+ ];
+ const power=[
+  {invoice_id:invoice.id,period:1,billed_power_eur:5},
+  {invoice_id:invoice.id,period:2,billed_power_eur:15}
+ ];
+ assert.equal(adapter.validateStoredDetailTotals([invoice],energy,power).ok,true);
+ const wrongKwh={...invoice,consumption_kwh:650};
+ assert.match(adapter.validateStoredDetailTotals([wrongKwh],energy,power).reason,/consumo/);
+ const wrongEnergy={...invoice,energy_cost_eur:95};
+ assert.match(adapter.validateStoredDetailTotals([wrongEnergy],energy,power).reason,/coste de energía/);
+ const wrongPower={...invoice,power_cost_eur:99};
+ assert.match(adapter.validateStoredDetailTotals([wrongPower],energy,power).reason,/coste de potencia/);
+ const missing=[energy[0],energy[1]];
+ assert.equal(adapter.validateStoredDetailTotals([invoice],missing,power).ok,true);
+ assert.equal(adapter.validateStoredDetailTotals([invoice],energy.map((x,i)=>i===1?{...x,consumption_kwh:null}:x),power).ok,true);
+ assert.equal(adapter.validateStoredDetailTotals([invoice],[...energy,{...energy[0]}],power).ok,true);
+ assert.equal(adapter.validateStoredDetailTotals([invoice],energy,power.map(x=>({...x,billed_power_eur:null}))).ok,true);
+});
