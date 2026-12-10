@@ -182,6 +182,20 @@ begin
       v_client_id<>nullif(v_write->>'client_id','')::uuid then
       raise exception 'candidate_master_identity_mismatch' using errcode='23514';
    end if;
+   -- A lead is not an active supply contract. Only a genuinely new CUPS may
+   -- enter this path; if a concurrent master write created it, roll back and
+   -- require an explicit identity review rather than enriching it silently.
+   if v_write->>'mode' is distinct from 'inserted' then
+      raise exception 'candidate_supply_race_requires_review' using errcode='23514';
+   end if;
+   update public.supplies
+     set status='inactive',
+         notes='Posible suministro desde Simulador EBT; pendiente de contratación',
+         updated_at=now()
+     where id=v_supply_id and status='active';
+   if not found then
+      raise exception 'candidate_supply_not_marked_pending' using errcode='23514';
+   end if;
    v_client_id:=nullif(v_write->>'client_id','')::uuid;
    v_created:=coalesce((v_write->>'client_created')::boolean,false);
  else
