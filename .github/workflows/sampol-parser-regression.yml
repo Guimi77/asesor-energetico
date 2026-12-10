@@ -1,0 +1,30 @@
+name: SAMPOL parser regression
+on:
+  push:
+    paths:
+      - 'sampol-parser.js'
+      - 'tests/sampol-parser.test.cjs'
+      - 'tests/fixtures/sampol-20td-synthetic.json'
+      - '.github/workflows/sampol-parser-regression.yml'
+  pull_request:
+    paths:
+      - 'sampol-parser.js'
+      - 'tests/sampol-parser.test.cjs'
+      - 'tests/fixtures/sampol-20td-synthetic.json'
+      - '.github/workflows/sampol-parser-regression.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sampol-parser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Syntax and synthetic regression tests
+        run: |
+          node --check sampol-parser.js
+          node --test tests/sampol-parser.test.cjs
