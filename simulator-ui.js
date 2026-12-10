@@ -188,6 +188,7 @@
  }
  async function preload(){
    if(!roleOK()||!supply?.supplyId||!selected.length)return;
+   const startRevision=calcRevision;
    const items=invoices.filter(inv=>selected.includes(inv.id));
    if(items.length!==selected.length){msg('Se ha perdido alguna selección.');return;}
    const ranges=items.map(v=>({start:v.billing_start,end:v.billing_end,days:v.billing_days})).sort((a,b)=>a.start?.localeCompare(b.start)||0);
@@ -203,7 +204,7 @@
        db.from('invoice_power_periods').select('invoice_id,period,contracted_kw,billed_power_eur').in('invoice_id',ids)
      ]);
      if(a.error||b.error)throw a.error||b.error;
-     if(token!==invoiceToken || supply?.supplyId!==targetSupplyId) return;
+     if(token!==invoiceToken || supply?.supplyId!==targetSupplyId || startRevision!==calcRevision || !roleOK())return;
      const days=items.reduce((x,v)=>x+v.billing_days,0);
      if(days<=0||days>1096)throw Error('Días no admisibles para precarga.');
      $('simMode').value='compare';modeChange();set('simDays',days);
@@ -234,12 +235,12 @@
    }catch(error){msg('Precarga rechazada: '+error.message);}
  }
  async function prefillSupplyFees(next){
-   const id=next?.supplyId,token=invoiceToken;
+   const id=next?.supplyId,token=invoiceToken,startRevision=calcRevision;
    if(!id || !roleOK() || !window.ibtSupabase)return;
    try{
      const {data,error}=await window.ibtSupabase.rpc('get_internal_supply_commercial_fee',{p_supply_id:id});
      if(error)throw error;
-     if(!data?.ok || token!==invoiceToken || supply?.supplyId!==id || !roleOK())return;
+     if(!data?.ok || token!==invoiceToken || supply?.supplyId!==id || startRevision!==calcRevision || !roleOK())return;
      const shape=core().periods[$('simAccess')?.value];
      if(!shape)return;
      // Supply fee units: energy €/kWh, power €/kW/day.
@@ -333,6 +334,7 @@
      });
    }
    hasPdf=false;
+   invoiceToken++;
    invalidate();
    dataOrigin={type:'local_pdf_common_parsers',invoices:Array.isArray(draft.sourceInvoices)?structuredClone(draft.sourceInvoices):[],userModified:false};
    msg('Datos de facturas revisados y aplicados en memoria, del '+draft.from+' al '+draft.to+
