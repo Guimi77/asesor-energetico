@@ -101,6 +101,12 @@ test('reviewed PDF CUPS stays locked until a fresh manual simulation', () => {
 test('WOLF manual export includes the reviewed CUPS when no master supply is linked', () => {
  assert.match(ui, /'CUPS: '\+\(supply\?\.cups\|\|\$\('simCups'\)\?\.value\.trim\(\)\|\|'pendiente'\)/);
 });
+test('late historic invoice and contractual FEE preloads never overwrite a reviewed PDF', () => {
+ assert.match(ui, /const startRevision=calcRevision/);
+ assert.match(ui, /startRevision!==calcRevision/);
+ assert.match(ui, /const id=next\?\.supplyId,token=invoiceToken,startRevision=calcRevision/);
+ assert.match(ui, /hasPdf=false;\s*invoiceToken\+\+;\s*invalidate\(\);\s*dataOrigin=\{type:'local_pdf_common_parsers'/);
+});
 test('tariff and simulation migrations fail closed with private tables and role RPCs', () => {
  for(const [text,table] of [
    [tariff,'sea_tariff_versions'],[simulations,'ebt_simulations'],[possible,'ebt_possible_clients']
