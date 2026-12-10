@@ -102,17 +102,47 @@ async function parseInvoiceFile(file,{recordDiagnostics=true,allowOcr=true,maxPa
 }
 // Shared parser entry point for the simulator. No application invoice rows, no OCR,
  // no diagnostics mutation and no persistence; failed/unknown formats stay unsupported.
+ const internalReaderAllowed=()=>{
+   const p=window.ibtCurrentProfile;
+   return !!p && p.active!==false && ['admin','staff'].includes(p.role);
+ };
+ const adminTariffReaderAllowed=()=>{
+   const p=window.ibtCurrentProfile;
+   return !!p && p.active!==false && p.role==='admin';
+ };
  window.IBTInvoiceReader=Object.freeze({
   readOnly:async(file)=>{
-   const profile=window.ibtCurrentProfile;
-   if(!profile || profile.active===false || !['admin','staff'].includes(profile.role))
-     throw Error('Acceso interno requerido');
+   if(!internalReaderAllowed())throw Error('Acceso interno requerido');
    if(!file || typeof file.arrayBuffer!=='function' || !/\.pdf$/i.test(file.name||'') ||
       !Number.isSafeInteger(file.size) || file.size<1 || file.size>15*1024*1024)
      throw Error('PDF no válido o demasiado grande (máximo 15 MB)');
    const row=await parseInvoiceFile(file,{recordDiagnostics:false,allowOcr:false,maxPages:25});
+   if(!internalReaderAllowed())throw Error('Sesión interna finalizada durante la lectura');
    if(!row || typeof row!=='object')throw Error('Parser sin resultado');
    return structuredClone(row);
+  },
+  // Private tariff PDF preview: reuse the already loaded PDF.js runtime;
+  // no second external import, no OCR, and always destroy the PDF task.
+  previewText:async(file)=>{
+   if(!adminTariffReaderAllowed())throw Error('Se requiere rol administrador');
+   if(!file || typeof file.arrayBuffer!=='function' || !/\.pdf$/i.test(file.name||'') ||
+      !Number.isSafeInteger(file.size) || file.size<1 || file.size>12*1024*1024)
+     throw Error('PDF no válido o demasiado grande (máximo 12 MB)');
+   const task=pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer())});
+   try{
+     const doc=await task.promise;
+     if(doc.numPages>20)throw Error('Tarifario de más de 20 páginas: revisar por separado');
+     const lines=[];
+     for(let page=1;page<=doc.numPages;page++){
+       const items=(await (await doc.getPage(page)).getTextContent()).items;
+       lines.push('--- Página '+page+' ---');
+       lines.push(items.map(item=>String(item?.str||'')).join(' '));
+     }
+     if(!adminTariffReaderAllowed())throw Error('Sesión de administrador finalizada durante la lectura');
+     return lines.join('\n').slice(0,60000);
+   }finally{
+     await task.destroy();
+   }
   },
  });
  async function process(files){for(const file of [...files]){if(!file.name.toLowerCase().endsWith('.pdf'))continue;try{const r=await parseInvoiceFile(file);finalizePdfJsDiagnostic(file.name,r);const k=cleanKey(r.invoiceNumber);if(!(k&&k!==cleanKey('Por identificar')&&rows.some(x=>cleanKey(x.invoiceNumber)===k)))rows.push(r);window.IBTInvoiceSupersession?.reconcile?.(rows)}catch(e){console.warn('Error leyendo',file.name,e)}render()}}
