@@ -182,6 +182,7 @@
      const days=items.reduce((x,v)=>x+v.billing_days,0);
      if(days<=0||days>1096)throw Error('Días no admisibles para precarga.');
      $('simMode').value='compare';modeChange();set('simDays',days);
+     const cautions=[];
      function fill(kind,list,count){
        for(let i=0;i<count;i++){
          const groups=ids.map(id=>(list||[]).filter(v=>v.invoice_id===id&&Number(v.period)===i+1));
@@ -189,9 +190,11 @@
          if(groups.every(g=>g.length===1)){
            const rows=groups.map(g=>g[0]),qfield=kind==='power'?'contracted_kw':'consumption_kwh',cfield=kind==='power'?'billed_power_eur':'energy_cost_eur';
            if(rows.every(r=>number(r[qfield])!==null)){
-             qty=kind==='power'
-              ?rows.reduce((sum,r,j)=>sum+number(r[qfield])*items.find(v=>v.id===r.invoice_id).billing_days,0)/days
-              :rows.reduce((sum,r)=>sum+number(r[qfield]),0);
+             if(kind==='power'){
+               const contracted=rows.map(r=>number(r[qfield]));
+               if(contracted.every(v=>Math.abs(v-contracted[0])<0.0001))qty=contracted[0];
+               else cautions.push('Potencia P'+(i+1)+' distinta en el histórico: no se calcula una media.');
+             }else qty=rows.reduce((sum,r)=>sum+number(r[qfield]),0);
            }
            if(rows.every(r=>number(r[cfield])!==null))cost=rows.reduce((sum,r)=>sum+number(r[cfield]),0);
          }
@@ -200,7 +203,7 @@
        }
      }
      fill('power',b.data,np);fill('energy',a.data,ne);
-     text('simInvoiceStatus','Precargados '+items.length+' documentos, '+days+' días. Campos sin dato = pendientes, nunca cero.');
+     text('simInvoiceStatus','Precargados '+items.length+' documentos, '+days+' días. Campos sin dato = pendientes, nunca cero. '+cautions.join(' '));
      invalidate();
    }catch(error){msg('Precarga rechazada: '+error.message);}
  }
