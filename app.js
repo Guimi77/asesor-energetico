@@ -53,12 +53,13 @@ const semanticPdfText=value=>window.IBTPdfTextNormalizer?.repair?.(value)??Strin
 const normalizePdfData=data=>window.IBTPdfTextNormalizer?.normalizeData?.(data)??data;
 function rawLines(items){const p=items.filter(i=>i.str?.trim()).map(i=>({s:i.str.trim(),x:i.transform[4],y:i.transform[5]})).sort((a,b)=>b.y-a.y||a.x-b.x),g=[];for(const q of p){let z=g.find(v=>Math.abs(v.y-q.y)<=2.2);if(!z)g.push(z={y:q.y,a:[]});z.a.push(q)}return g.sort((a,b)=>b.y-a.y).map(z=>z.a.sort((a,b)=>a.x-b.x).map(v=>v.s).join(' ').replace(/\s+/g,' ').trim())}
 function lines(items){return rawLines(items).map(semanticPdfText)}
-async function pdfData(file,{recordDiagnostics=true}={}){
+async function pdfData(file,{recordDiagnostics=true,maxPages=Infinity}={}){
  if(recordDiagnostics)clearPdfJsDiagnostic(file?.name||'');
  const task=pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer())});
  const pages=[],rawPages=[];
  try{
   const pdf=await task.promise;
+  if(pdf.numPages>maxPages)throw Error('Demasiadas páginas para la revisión local');
   for(let i=1;i<=pdf.numPages;i++){
    const p=await pdf.getPage(i),c=await p.getTextContent(),viewport=p.getViewport({scale:1});
    if(recordDiagnostics)capturePdfJsPage(file,i,c.items,viewport);
@@ -79,8 +80,8 @@ function unsupportedFallback(file){return{unsupported:true,file:file?.name||'',i
 function isSampolInvoice(d){return /SAMPOL\s+INGENIER[IÍ]A\s+Y\s+OBRAS\s*,?\s*S\.?\s*A\.?/i.test(d?.text||'')}
 function parseSampolInvoice(d,file){const parser=window.IBTSampolParser;if(parser?.detect?.(d)){const row=parser.parse(d,file,{parserVersion:PARSER_VERSION,readingClassifier:window.IBTReadingStatus?.classify});if(row)return row;}const row=unsupportedFallback(file);row.sourceFormat='sampol';row.retailer='SAMPOL ENERGIA';row.readMessage='Variante SAMPOL no compatible o parser no disponible';row.opportunity=row.readMessage;return row;}
 function parseInvoice(d,file){d=normalizePdfData(d);if(isSampolInvoice(d))return parseSampolInvoice(d,file);const uenergia=window.IBTUenergiaParser;if(uenergia?.detect?.(d))return uenergia.parse(d,file,{parserVersion:PARSER_VERSION,readingClassifier:window.IBTReadingStatus?.classify});const iberdrola=window.IBTIberdrolaParser;if(iberdrola?.detect?.(d))return iberdrola.parse(d,file,{parserVersion:PARSER_VERSION,readingClassifier:window.IBTReadingStatus?.classify});const repsol=window.IBTRepsolParser;if(repsol?.detect?.(d))return repsol.parse(d,file,{parserVersion:PARSER_VERSION,readingClassifier:window.IBTReadingStatus?.classify});const naturgy=window.IBTNaturgyParser;if(naturgy?.detect?.(d))return naturgy.parse(d,file,{parserVersion:PARSER_VERSION,readingClassifier:window.IBTReadingStatus?.classify});const sea=window.IBTSeaParser;if(sea?.detect?.(d))return sea.parse(d,file,{parserVersion:PARSER_VERSION,readingClassifier:window.IBTReadingStatus?.classify});const som=window.IBTSomEnergiaParser;if(som?.detect?.(d))return som.parse(d,file,{parserVersion:PARSER_VERSION,readingClassifier:window.IBTReadingStatus?.classify});const fenie=window.IBTFenieParser;if(fenie?.detect?.(d))return fenie.parse(d,file,{parserVersion:PARSER_VERSION,readingClassifier:window.IBTReadingStatus?.classify});const formats=window.IBTInvoiceFormats;if(!formats?.detect){if(/Endesa\s+Energ[ií]a/i.test(d.text))return unsupportedFallback(file);return unsupportedFallback(file)}const format=formats.detect(d.text);if(format==='endesa')return formats.parseEndesa(d,file,{parserVersion:PARSER_VERSION,readingClassifier:window.IBTReadingStatus?.classify});return formats.unsupportedRow?.(file)||unsupportedFallback(file)}
-async function parseInvoiceFile(file,{recordDiagnostics=true,allowOcr=true}={}){
- const original=await pdfData(file,{recordDiagnostics});
+async function parseInvoiceFile(file,{recordDiagnostics=true,allowOcr=true,maxPages=Infinity}={}){
+ const original=await pdfData(file,{recordDiagnostics,maxPages});
  if(isSampolInvoice(original))return parseInvoice(original,file);
  if(window.IBTUenergiaParser?.detect?.(original))return parseInvoice(original,file);if(window.IBTIberdrolaParser?.detect?.(original)||window.IBTRepsolParser?.detect?.(original)||window.IBTNaturgyParser?.detect?.(original)||window.IBTSeaParser?.detect?.(original)||window.IBTSomEnergiaParser?.detect?.(original))return parseInvoice(original,file);
  if(!allowOcr)return parseInvoice(original,file);
@@ -109,7 +110,7 @@ async function parseInvoiceFile(file,{recordDiagnostics=true,allowOcr=true}={}){
    if(!file || typeof file.arrayBuffer!=='function' || !/\.pdf$/i.test(file.name||'') ||
       !Number.isSafeInteger(file.size) || file.size<1 || file.size>15*1024*1024)
      throw Error('PDF no válido o demasiado grande (máximo 15 MB)');
-   const row=await parseInvoiceFile(file,{recordDiagnostics:false,allowOcr:false});
+   const row=await parseInvoiceFile(file,{recordDiagnostics:false,allowOcr:false,maxPages:25});
    if(!row || typeof row!=='object')throw Error('Parser sin resultado');
    return structuredClone(row);
   },
