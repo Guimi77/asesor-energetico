@@ -9,8 +9,9 @@
  const number=v=>v==null||v===''?null:Number.isFinite(Number(v))?Number(v):null;
  const parse=el=>{const s=String(el?.value??'').trim().replace(',','.');if(!s)return null;if(!/^\d+(?:\.\d{1,8})?$/.test(s)||Number(s)>1e9)throw Error('Valor no válido en '+el.getAttribute('aria-label'));return Number(s)};
  const eur=n=>Number(n).toLocaleString('es-ES',{style:'currency',currency:'EUR'});
- let supply=null,invoices=[],selected=[],calculation=null,chosenTariff=null,hasPdf=false,previewUrl=null,mounted=false,invoiceToken=0,lastInput=null,saveKey=null,navigatingFromSupply=false;
+ let supply=null,invoices=[],selected=[],calculation=null,chosenTariff=null,hasPdf=false,previewUrl=null,mounted=false,invoiceToken=0,lastInput=null,saveKey=null,navigatingFromSupply=false,dataOrigin=null;
  const msg=t=>{if($('simMessage'))$('simMessage').textContent=t};
+ const markEdited=()=>{if(dataOrigin)dataOrigin.userModified=true;};
  const set=(id,v)=>{if($(id))$(id).value=v==null?'':String(v)};
  const text=(id,v)=>{if($(id))$(id).textContent=v};
  function invalidate(){
@@ -35,7 +36,7 @@
      });
      for(let i=1;i<3;i++){$('sim-energy-'+i+'-fee').readOnly=true;$('sim-energy-'+i+'-fee').title='Fee único de energía';}
    }
-   $('simRows').querySelectorAll('input').forEach(el=>el.addEventListener('input',invalidate));
+   $('simRows').querySelectorAll('input').forEach(el=>el.addEventListener('input',()=>{markEdited();invalidate();}));
    modeChange();
  }
  function offerChange(){
@@ -60,7 +61,9 @@
    }));
    const days=parse($('simDays'));
    if(!Number.isInteger(days)||days<=0)throw Error('Indica los días reales del periodo.');
-   return {access,offer,date:$('simDate').value,days,newSupply:fresh,annualConsumption:parse($('simAnnual')),power:build('power',np),energy:build('energy',ne)};
+   const data={access,offer,date:$('simDate').value,days,newSupply:fresh,annualConsumption:parse($('simAnnual')),power:build('power',np),energy:build('energy',ne)};
+   if(dataOrigin)data.sourceProvenance=structuredClone(dataOrigin);
+   return data;
  }
  async function calculate(){
    if(!roleOK())return;invalidate();
@@ -205,6 +208,7 @@
      fill('power',b.data,np);fill('energy',a.data,ne);
      text('simInvoiceStatus','Precargados '+items.length+' documentos, '+days+' días. Campos sin dato = pendientes, nunca cero. '+cautions.join(' '));
      invalidate();
+     dataOrigin={type:'historic_invoice_detail',invoices:items.map(i=>({id:i.id,number:i.invoice_number,from:i.billing_start,to:i.billing_end})),userModified:false};
    }catch(error){msg('Precarga rechazada: '+error.message);}
  }
  async function prefillSupplyFees(next){
@@ -239,7 +243,7 @@
  }
  function setSupply(next){
    if(!roleOK()||!next?.cups)return;
-   supply=next;invalidate();hasPdf=false;
+   dataOrigin=null;supply=next;invalidate();hasPdf=false;
    if($('simPdf'))$('simPdf').value='';
    text('simPdfStatus','');text('simSavedList','');
    set('simAnnual','');set('simDays','');set('simCups',next.cups);
@@ -306,6 +310,7 @@
    }
    hasPdf=false;
    invalidate();
+   dataOrigin={type:'local_pdf_common_parsers',invoices:Array.isArray(draft.sourceInvoices)?structuredClone(draft.sourceInvoices):[],userModified:false};
    msg('Datos de facturas revisados y aplicados en memoria, del '+draft.from+' al '+draft.to+
      '. Completa los campos pendientes; ni el maestro ni el histórico se han modificado.');
    return {ok:true,complete:!!draft.complete};
@@ -344,11 +349,11 @@
     '#simulatorMount .sim-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}#simulatorMount .sim-fields label{display:grid;gap:5px}#simulatorMount .sim-table{width:100%;min-width:610px;border-collapse:collapse}#simulatorMount .sim-table th,#simulatorMount .sim-table td{padding:7px;border-bottom:1px solid #d5e0df;text-align:center}#simulatorMount .sim-amount{width:100%;min-width:80px;max-width:140px}#simulatorMount .sim-documents{padding:12px;border:1px solid #d6e3e1;border-radius:8px;margin:12px 0}#simulatorMount .sim-actions{display:flex;gap:12px;flex-wrap:wrap;margin:15px 0}#simulatorMount .sim-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px}#simulatorMount .sim-kpis>div{border:1px solid #d6e3e1;padding:12px;border-radius:8px;display:grid;gap:8px}';
    document.head.append(style);
    set('simDate',today());offerChange();
-   $('simAccess').addEventListener('change',()=>{offerChange();invalidate();});
-   $('simCups').addEventListener('input',invalidate);
-   $('simOffer').addEventListener('change',periodRows);
-   $('simMode').addEventListener('change',modeChange);
-   for(const id of ['simDate','simDays','simAnnual'])$(id).addEventListener('input',invalidate);
+   $('simAccess').addEventListener('change',()=>{markEdited();offerChange();invalidate();});
+   $('simCups').addEventListener('input',()=>{markEdited();invalidate();});
+   $('simOffer').addEventListener('change',()=>{markEdited();periodRows();});
+   $('simMode').addEventListener('change',()=>{markEdited();modeChange();});
+   for(const id of ['simDate','simDays','simAnnual'])$(id).addEventListener('input',()=>{markEdited();invalidate();});
    $('simCalculate').addEventListener('click',()=>void calculate());
    $('simCopy').addEventListener('click',()=>void copyWolf());
    $('simSave').addEventListener('click',()=>void saveSimulation());
@@ -369,7 +374,7 @@
    if(!mounted)mount();
    $('simuladorNav')?.classList.toggle('hidden',!roleOK());
    if(!roleOK()){
-     supply=null;invoices=[];selected=[];calculation=null;chosenTariff=null;lastInput=null;saveKey=null;hasPdf=false;invoiceToken++;
+     supply=null;invoices=[];selected=[];calculation=null;chosenTariff=null;lastInput=null;saveKey=null;dataOrigin=null;hasPdf=false;invoiceToken++;
      window.dispatchEvent(new Event('ibt-simulation-invalidated'));
      if(previewUrl)URL.revokeObjectURL(previewUrl);previewUrl=null;
      if($('simulatorMount'))$('simulatorMount').replaceChildren();
@@ -379,7 +384,7 @@
  }
  function openManual(){
    if(!roleOK() || navigatingFromSupply || !mounted)return;
-   supply=null;invoiceToken++;invoices=[];selected=[];hasPdf=false;
+   supply=null;invoiceToken++;invoices=[];selected=[];dataOrigin=null;hasPdf=false;
    for(const id of ['simCups','simDays','simAnnual'])set(id,'');
    text('simFeeHint','');
    if($('simCups'))$('simCups').readOnly=false;
