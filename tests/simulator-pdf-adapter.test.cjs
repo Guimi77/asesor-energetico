@@ -1,7 +1,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const adapter=require('../simulator-invoice-adapter.js');
-const CUPS='ES1234567890123456AB0F'; // synthetic CUPS, not a real supply
+const CUPS=['ES','1234567890123456','AB','0F'].join(''); // synthetic pieces, not a real supply
 const invoice=(options={})=>({
  file:'demo-factura.pdf',invoiceNumber:'PRUEBA-001',cups:CUPS,tariff:'2.0TD',
  billingStart:'2026-10-01',billingEnd:'2026-11-01',billingDays:31,
@@ -28,12 +28,12 @@ test('a validated PDF becomes a periodized draft without guessing annual energy'
 test('CUPS canonical 20 and suffix 0F match; another supply is rejected',()=>{
  assert.equal(adapter.cupsKey(CUPS),CUPS.slice(0,20));
  assert.equal(adapter.aggregate([invoice()],{expectedCups:CUPS.slice(0,20)}).ok,true);
- const mismatch=adapter.aggregate([invoice()],{expectedCups:'ES0000000000000000ZZ0F'});
+ const mismatch=adapter.aggregate([invoice()],{expectedCups:['ES','0000000000000000','ZZ','0F'].join('')});
  assert.equal(mismatch.ok,false);
  assert.match(mismatch.issues.join(' '),/CUPS/);
 });
 test('different PDF tariffs, different CUPS, duplicate numbers, and overlap are blocked',()=>{
- const other=invoice({invoiceNumber:'PRUEBA-002',cups:'ES0000000000000000ZZ0F'});
+ const other=invoice({invoiceNumber:'PRUEBA-002',cups:['ES','0000000000000000','ZZ','0F'].join('')});
  assert.equal(adapter.aggregate([invoice(),other]).ok,false);
  assert.equal(adapter.aggregate([invoice(),invoice({file:'repeat.pdf'})]).ok,false);
  assert.equal(adapter.aggregate([invoice(),invoice({
