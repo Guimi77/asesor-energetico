@@ -140,8 +140,11 @@
  }
  async function savedHistory(){
    if(!roleOK()||!window.ibtSupabase)return;
+   const request=++historyRequest;
+   const selectedSupplyId=supply?.supplyId||null;
    try{
-     const {data,error}=await window.ibtSupabase.rpc('get_ebt_simulations',{p_supply_id:supply?.supplyId||null});
+     const {data,error}=await window.ibtSupabase.rpc('get_ebt_simulations',{p_supply_id:selectedSupplyId});
+     if(!roleOK() || request!==historyRequest || selectedSupplyId!==(supply?.supplyId||null))return;
      if(error)throw error;
      if(!Array.isArray(data))throw Error('Respuesta inesperada');
      const node=$('simSavedList');node.replaceChildren();
@@ -152,7 +155,10 @@
        node.append(item);
      }
      if(!node.hasChildNodes())node.textContent='Sin simulaciones guardadas.';
-   }catch(error){msg('No se pudo consultar las simulaciones: '+error.message);}
+   }catch(error){
+     if(roleOK() && request===historyRequest)
+       msg('No se pudo consultar las simulaciones: '+error.message);
+   }
  }
  function clearInvoices(){invoices=[];selected=[];const box=$('simInvoiceList');if(box)box.textContent=supply?'Consultando histórico…':'Sin CUPS seleccionado.';}
  async function loadInvoices(){
@@ -259,7 +265,7 @@
  }
  function setSupply(next){
    if(!roleOK()||!next?.cups)return;
-   dataOrigin=null;supply=next;invalidate();hasPdf=false;
+   historyRequest++;dataOrigin=null;supply=next;invalidate();hasPdf=false;
    if($('simPdf'))$('simPdf').value='';
    text('simPdfStatus','');text('simSavedList','');
    set('simAnnual','');set('simDays','');set('simCups',next.cups);
@@ -401,7 +407,7 @@
  }
  function openManual(){
    if(!roleOK() || navigatingFromSupply || !mounted)return;
-   supply=null;invoiceToken++;invoices=[];selected=[];dataOrigin=null;hasPdf=false;
+   historyRequest++;supply=null;invoiceToken++;invoices=[];selected=[];dataOrigin=null;hasPdf=false;
    for(const id of ['simCups','simDays','simAnnual'])set(id,'');
    text('simFeeHint','');
    if($('simCups'))$('simCups').readOnly=false;
