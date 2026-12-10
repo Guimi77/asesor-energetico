@@ -100,7 +100,7 @@
    if(!roleOK()||!calculation||!chosenTariff)return;
    try{
      const data=collect();
-     const lines=['ENERGÍA BT · Datos para WOLF','CUPS: '+(supply?.cups||'pendiente'),
+     const lines=['ENERGÍA BT · Datos para WOLF','CUPS: '+(supply?.cups||$('simCups')?.value.trim()||'pendiente'),
        'Tarifa: '+data.access,'Oferta: '+data.offer,'Versión SEA: '+calculation.version,
        'Fecha: '+data.date,'Días: '+data.days,
        'Consumo anual: '+(data.annualConsumption===null?'pendiente':data.annualConsumption+' kWh')];
