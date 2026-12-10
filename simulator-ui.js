@@ -15,6 +15,7 @@
  const text=(id,v)=>{if($(id))$(id).textContent=v};
  function invalidate(){
    calculation=null;chosenTariff=null;lastInput=null;saveKey=null;
+   window.dispatchEvent(new Event('ibt-simulation-invalidated'));
    if($('simSave'))$('simSave').disabled=true;
    if($('simResults'))$('simResults').hidden=true;
    if($('simCopy'))$('simCopy').disabled=true;
@@ -114,6 +115,7 @@
      });
      if(error)throw error;
      if(data?.ok!==true)throw Error(data?.reason||'Guardado rechazado');
+     window.dispatchEvent(new CustomEvent('ibt-simulation-saved',{detail:{id:data.id}}));
      msg('Simulación '+(data.created?'guardada':'ya guardada')+' como registro comercial independiente · pendiente de revisión. ID '+data.id+'.');
    }catch(error){button.disabled=false;msg('No se pudo guardar la simulación: '+error.message);}
  }
@@ -282,6 +284,7 @@
    $('simuladorNav')?.classList.toggle('hidden',!roleOK());
    if(!roleOK()){
      supply=null;invoices=[];selected=[];calculation=null;chosenTariff=null;lastInput=null;saveKey=null;hasPdf=false;invoiceToken++;
+     window.dispatchEvent(new Event('ibt-simulation-invalidated'));
      if(previewUrl)URL.revokeObjectURL(previewUrl);previewUrl=null;
      if($('simulatorMount'))$('simulatorMount').replaceChildren();
      if($('simuladorView'))$('simuladorView').classList.add('hidden');
