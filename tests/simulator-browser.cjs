@@ -86,12 +86,49 @@ check('fixed offer calculates, copies and saves only after explicit action', asy
   assert.equal(await page.evaluate(() => window.qa.calls.filter(c => c.name === 'save_ebt_simulation').length), 0);
   await page.click('#simCopy');
   assert.match(await page.evaluate(() => window.qa.clipboard), /T\u00e9rminos propuestos 149.00 EUR/);
+  assert.match(await page.evaluate(() => window.qa.clipboard), /P1 anual: pendiente/);
+  assert.match(await page.evaluate(() => window.qa.clipboard), /consumo del periodo 100 kWh/);
+  assert.match(await page.evaluate(() => window.qa.clipboard), /Comisi\u00f3n del periodo simulado 39.00 EUR/);
   await page.click('#simSave');
   await page.waitForFunction(() => document.getElementById('simMessage').textContent.includes('independiente'));
   const calls = await page.evaluate(() => window.qa.calls.filter(c => c.name === 'save_ebt_simulation'));
   assert.equal(calls.length, 1);
   assert.equal(calls[0].args.p_result.proposed, 149);
   assert.equal(await page.isDisabled('#simSave'), true);
+});
+check('WOLF annual breakdown needs accredited full-year detail and unchanged measured quantities', async page => {
+  await page.evaluate(() => {
+    const id='synthetic-invoice';
+    const tables={
+      invoices:[{id,invoice_number:'TEST-ANNUAL',billing_start:'2025-12-10',billing_end:'2026-12-10',
+        billing_days:365,tariff:'2.0TD',validation_status:'valid',consumption_kwh:600,energy_cost_eur:120,power_cost_eur:50}],
+      invoice_energy_periods:[100,200,300].map((quantity,i)=>({invoice_id:id,period:i+1,consumption_kwh:quantity,energy_cost_eur:20*(i+1)})),
+      invoice_power_periods:[20,30].map((cost,i)=>({invoice_id:id,period:i+1,contracted_kw:4,billed_power_eur:cost}))
+    };
+    window.ibtSupabase.from=name=>{
+      const chain={then:resolve=>Promise.resolve({data:tables[name],error:null}).then(resolve)};
+      for(const method of ['select','eq','is','order','in','limit'])chain[method]=()=>chain;
+      return chain;
+    };
+    window.IBTSimulator.openForSupply({cups:'ES0000000000000001AA0F',supplyId:'synthetic-supply',tariff:'2.0TD'});
+  });
+  await page.locator('#simInvoiceList').evaluate(el=>{el.closest('details').open=true;});
+  await page.locator('#simInvoiceList input').check();
+  await page.click('#simPreload');
+  await page.waitForFunction(()=>document.getElementById('simAnnual').value==='600');
+  await page.selectOption('#simOffer','ABF 3P 15');
+  await page.fill('#simDate','2026-12-10');
+  for(const [kind,count] of [['power',2],['energy',3]])for(let i=0;i<count;i++)await page.fill('#sim-'+kind+'-'+i+'-fee','1');
+  await page.click('#simCalculate');
+  await page.waitForFunction(()=>!document.getElementById('simResults').hidden);
+  await page.click('#simCopy');
+  assert.match(await page.evaluate(()=>window.qa.clipboard),/P1 anual: 100 kWh/);
+  assert.match(await page.evaluate(()=>window.qa.clipboard),/P3 anual: 300 kWh/);
+  await page.fill('#sim-energy-0-quantity','101');
+  await page.click('#simCalculate');
+  await page.waitForFunction(()=>!document.getElementById('simResults').hidden);
+  await page.click('#simCopy');
+  assert.match(await page.evaluate(()=>window.qa.clipboard),/P1 anual: pendiente/);
 });
 check('late tariff response never calculates over edited inputs', async page => {
   await fill(page);

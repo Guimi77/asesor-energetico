@@ -115,20 +115,35 @@
  async function copyWolf(){
    if(!roleOK()||!calculation||!chosenTariff)return;
    try{
-     const data=collect();
-     const lines=['ENERGÍA BT · Datos para WOLF','CUPS: '+(supply?.cups||$('simCups')?.value.trim()||'pendiente'),
-       'Tarifa: '+data.access,'Oferta: '+data.offer,'Versión SEA: '+calculation.version,
-       'Fecha: '+data.date,'Días: '+data.days,
-       'Consumo anual: '+(data.annualConsumption===null?'pendiente':data.annualConsumption+' kWh')];
+     const data=collect(),proof=data.sourceProvenance?.annualBreakdown;
+     // WOLF asks for annual consumption by period, not the simulated billing kWh.
+     // Preserve accredited annual detail only while the measured inputs still match.
+     const annualKnown=proof && [365,366].includes(proof.days) && data.days===proof.days &&
+       Array.isArray(proof.energy) && proof.energy.length===data.energy.length &&
+       proof.energy.every((value,i)=>typeof value==='number' && Number.isFinite(value) &&
+         value>=0 && value===data.energy[i].quantity) && data.annualConsumption!==null &&
+       Math.abs(proof.energy.reduce((sum,value)=>sum+value,0)-data.annualConsumption)<0.000001;
+     const lines=['ENERG\u00cdA BT \u00b7 Datos para transcripci\u00f3n manual en WOLF',
+       'No es una importaci\u00f3n autom\u00e1tica ni tramita contratos.',
+       'CUPS: '+(supply?.cups||$('simCups')?.value.trim()||'pendiente'),
+       'Tarifa de acceso: '+data.access,'Oferta: '+data.offer,'Versi\u00f3n SEA: '+calculation.version,
+       'Fecha de simulaci\u00f3n (no fecha de firma): '+data.date,'D\u00edas del periodo: '+data.days,
+       'Consumo anual total indicado: '+(data.annualConsumption===null?'pendiente':data.annualConsumption+' kWh'),
+       'CONSUMO ANUAL POR PERIODO PARA WOLF'];
+     data.energy.forEach((row,i)=>lines.push('P'+(i+1)+' anual: '+
+       (annualKnown?proof.energy[i]+' kWh':'pendiente; no inferir del periodo facturado')));
+     lines.push('DESGLOSE DEL PERIODO SIMULADO (NO ANUALIZADO)');
      for(const kind of ['power','energy']){
-       lines.push(kind==='power'?'POTENCIA base €/kW/día · fee €/kW/año':'ENERGÍA base €/kWh · fee €/MWh');
-       calculation[kind].forEach(r=>lines.push('P'+r.period+': cantidad '+r.quantity+', base '+r.base+', fee '+r.fee+', coste '+r.proposed.toFixed(5)));
+       lines.push(kind==='power'?'POTENCIA base \u20ac/kW/d\u00eda \u00b7 fee \u20ac/kW/a\u00f1o':'ENERG\u00cdA base \u20ac/kWh \u00b7 fee \u20ac/MWh');
+       calculation[kind].forEach(r=>lines.push('P'+r.period+': '+
+         (kind==='power'?'potencia '+r.quantity+' kW':'consumo del periodo '+r.quantity+' kWh')+
+         ', base '+r.base+', fee '+r.fee+', coste del periodo '+r.proposed.toFixed(5)));
      }
-     lines.push('Términos propuestos '+calculation.proposed.toFixed(2)+' EUR');
-     lines.push('Comisión '+calculation.commission.toFixed(2)+' EUR');
-     if(calculation.authorizationRequired)lines.push('Más de 30.000 kWh/año. Solicitar autorización a SEA.');
+     lines.push('T\u00e9rminos propuestos '+calculation.proposed.toFixed(2)+' EUR (periodo simulado)');
+     lines.push('Comisi\u00f3n del periodo simulado '+calculation.commission.toFixed(2)+' EUR; no es una comisi\u00f3n anual estimada.');
+     if(calculation.authorizationRequired)lines.push('M\u00e1s de 30.000 kWh/a\u00f1o. Solicitar autorizaci\u00f3n a SEA.');
      await navigator.clipboard.writeText(lines.join('\n'));
-     msg('Datos copiados para WOLF.');
+     msg('Datos copiados para transcripci\u00f3n manual en WOLF. Revisa los campos anuales pendientes.');
    }catch(error){msg('No se pudo copiar: '+error.message);}
  }
  async function saveSimulation(){
@@ -253,7 +268,8 @@
        (annualVerified?'Consumo anual completo y acreditado: '+annualKwh+' kWh.':'Consumo anual pendiente: no hay 365/366 días consecutivos comprobables.')+
        ' Campos sin dato = pendientes, nunca cero. '+cautions.join(' '));
      invalidate();
-     dataOrigin={type:'historic_invoice_detail',invoices:items.map(i=>({id:i.id,number:i.invoice_number,from:i.billing_start,to:i.billing_end})),userModified:false};
+     dataOrigin={type:'historic_invoice_detail',invoices:items.map(i=>({id:i.id,number:i.invoice_number,from:i.billing_start,to:i.billing_end})),
+       annualBreakdown:annualVerified?{days,energy:Array.from({length:ne},(_,i)=>number($('sim-energy-'+i+'-quantity').value))}:null,userModified:false};
    }catch(error){msg('Precarga rechazada: '+error.message);}
  }
  async function prefillSupplyFees(next){

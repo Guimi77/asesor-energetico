@@ -97,6 +97,18 @@ const register = (id = savedId, cups = '') => rpc('register_ebt_possible_client'
         }
       }
     });
+    await check('database invariant blocks concurrent-style activation of another draft for the same start date', async () => {
+      await actor('admin');
+      const draft=await rpc('create_sea_tariff_draft',['2.0TD','ABF 3P 15','SYNTHETIC-CONFLICT',
+        '2026-01-01',null,'Synthetic conflict fixture',null,tariff.power,tariff.energy]);
+      assert.equal(draft.ok,true);
+      assert.equal((await rpc('activate_sea_tariff',[draft.id])).reason,'active_date_conflict');
+      await db.query('reset role');
+      await db.query('savepoint concurrent_activation');
+      await assert.rejects(()=>db.query("update private.sea_tariff_versions set state='active' where id=$1",[draft.id]),
+        error=>error.code==='23505');
+      await db.query('rollback to savepoint concurrent_activation');
+    });
     await check('staff cannot activate tariffs or create drafts', async () => {
       await actor('staff');
       await denied(() => rpc('activate_sea_tariff',[tariffId]));

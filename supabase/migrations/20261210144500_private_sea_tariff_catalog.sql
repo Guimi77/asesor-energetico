@@ -23,6 +23,11 @@ create table if not exists private.sea_tariff_versions (
 comment on table private.sea_tariff_versions is 'SEA tariff versions. Real base prices are private; no direct API grants.';
 alter table private.sea_tariff_versions enable row level security;
 revoke all on private.sea_tariff_versions from public, anon, authenticated;
+-- Enforce the one-active-version-per-start-date invariant under concurrent RPCs.
+-- Row locks on different drafts alone cannot protect this cross-row condition.
+create unique index if not exists sea_tariff_active_start_unique
+  on private.sea_tariff_versions(access_tariff,offer,effective_from)
+  where state='active';
 
 create table if not exists private.sea_tariff_events (
   id bigint generated always as identity primary key,
@@ -156,6 +161,8 @@ begin
  insert into private.sea_tariff_events(tariff_id,action,actor)
  values(t.id,'activated',v_actor);
  return jsonb_build_object('ok',true,'changed',true);
+exception when unique_violation then
+ return jsonb_build_object('ok',false,'reason','active_date_conflict');
 end;
 $fn$;
 
