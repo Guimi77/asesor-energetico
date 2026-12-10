@@ -1,0 +1,75 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const root = path.join(__dirname, '..');
+const read = f => fs.readFileSync(path.join(root,f),'utf8');
+const index = read('index.html');
+const master = read('master-v2.js');
+const ui = read('simulator-ui.js');
+const candidates = read('simulator-candidate-ui.js');
+const tariffUI = read('simulator-tariff-ui.js');
+const tariff = read('supabase/migrations/20261210144500_private_sea_tariff_catalog.sql');
+const simulations = read('supabase/migrations/20261210150500_private_ebt_simulations.sql');
+const possible = read('supabase/migrations/20261210153500_private_ebt_possible_clients.sql');
+const blobHash = contents => {
+ const bytes = Buffer.from(contents);
+ return crypto.createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex').slice(0,12);
+};
+test('real native navigation keeps Análisis then Simulador and renders one simulator', () => {
+ assert.match(index, /data-view="analisis"[^>]*>[^<]*Análisis<\/a><a id="simuladorNav" data-view="simulador"/);
+ assert.match(index, /id="simuladorView" class="app-view hidden"/);
+ assert.match(master, /simulador:\s*\[/);
+ assert.match(master, /sim-supply/);
+ assert.match(master, /IBTSimulator\?\.openForSupply/);
+ assert.match(index, /id="simSupplyFromEditor"/);
+});
+test('all simulator script cache versions match actual Git blob content', () => {
+ for(const file of ['simulator-core.js','simulator-ui.js','simulator-tariff-ui.js','simulator-candidate-ui.js','master-v2.js']) {
+   const expected = file+'?v='+blobHash(read(file));
+   assert.ok(index.includes(expected), 'Missing current cache hash: '+expected);
+ }
+});
+test('supply and invoice read adapter refuses stale, overlapping and invalid invoices', () => {
+ assert.match(ui, /validation_status==='valid'/);
+ assert.match(ui, /\.is\('superseded_by',null\)/);
+ assert.match(ui, /\.eq\('supply_id',id\)/);
+ assert.match(ui, /if\(token!==invoiceToken/);
+ assert.match(ui, /Periodos solapados/);
+ assert.match(ui, /['"]?invoice_power_periods['"]?/);
+ assert.match(ui, /['"]?invoice_energy_periods['"]?/);
+});
+test('simulator does not write master or invoices, no persistence before explicit save', () => {
+ assert.doesNotMatch(ui,/\.from\(['"](?:clients|supplies|invoices)['"]\)\s*\.\s*(?:insert|upsert|update|delete)\s*\(/);
+ assert.match(ui,/function saveSimulation\(\)/);
+ assert.match(ui,/\.rpc\('save_ebt_simulation'/);
+ assert.match(candidates,/\.rpc\('preview_ebt_possible_client'/);
+ assert.match(candidates,/\.rpc\('register_ebt_possible_client'/);
+ assert.match(candidates,/window\.confirm/);
+});
+test('tariff and simulation migrations fail closed with private tables and role RPCs', () => {
+ for(const [text,table] of [
+   [tariff,'sea_tariff_versions'],[simulations,'ebt_simulations'],[possible,'ebt_possible_clients']
+ ]) {
+   assert.ok(text.includes('private.'+table));
+   assert.ok(text.includes('alter table private.'+table+' enable row level security;'));
+   assert.ok(text.includes('revoke all on private.'+table+' from public'));
+ }
+ assert.match(tariff,/indexed_formula_unverified/);
+ assert.match(tariff,/incomplete_or_invalid_prices/);
+ assert.match(simulations,/pending_review/);
+ assert.match(simulations,/idempotency_conflict/);
+ assert.match(possible,/cups_belongs_to_other_client/);
+ assert.match(possible,/contradictory_client_identity/);
+});
+test('role and private PDF controls are present without automatic Drive sync', () => {
+ assert.match(tariffUI,/window\.ibtCurrentProfile\?\.role === 'admin'/);
+ assert.match(tariffUI,/get_sea_tariff_catalog/);
+ assert.match(tariffUI,/create_sea_tariff_draft/);
+ assert.match(tariffUI,/activate_sea_tariff/);
+ assert.match(tariffUI,/file\.arrayBuffer\(\)/);
+ assert.doesNotMatch(tariffUI,/(?:drive\.google\.com|synchronizeDrive|syncDriveTariff)/i);
+ assert.match(ui,/Fórmula indexada sin todos los componentes reales/);
+ assert.match(ui,/Más de 30\.000 kWh\/año/);
+});
