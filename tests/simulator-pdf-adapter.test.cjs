@@ -1,0 +1,117 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const adapter=require('../simulator-invoice-adapter.js');
+const CUPS='ES1234567890123456AB0F'; // synthetic CUPS, not a real supply
+const invoice=(options={})=>({
+ file:'demo-factura.pdf',invoiceNumber:'PRUEBA-001',cups:CUPS,tariff:'2.0TD',
+ billingStart:'2026-10-01',billingEnd:'2026-11-01',billingDays:31,
+ readOk:true,balanced:true,unsupported:false,sourceFormat:'synthetic',
+ parserRevision:'test-1',kwh:600,energy:80,power:22,
+ periods:{P1:{consumption:100,cost:20},P2:{consumption:200,cost:30},P3:{consumption:300,cost:30}},
+ contracted:{P1:4,P2:5},
+ powerDetail:{reliable:true,entries:[
+  {period:1,contractedKw:4,amount:10},{period:2,contractedKw:5,amount:12}
+ ]},
+ validation:{consumptionPeriods:true,energyCost:true,power:true,economicBalance:true},
+ ...options
+});
+test('a validated PDF becomes a periodized draft without guessing annual energy',()=>{
+ const r=adapter.aggregate([invoice()],{expectedCups:CUPS.slice(0,20),expectedTariff:'2.0TD'});
+ assert.equal(r.ok,true);
+ assert.equal(r.draft.cups,CUPS);
+ assert.equal(r.draft.days,31);
+ assert.deepEqual(r.draft.energy,[{quantity:100,currentCost:20},{quantity:200,currentCost:30},{quantity:300,currentCost:30}]);
+ assert.deepEqual(r.draft.power,[{quantity:4,currentCost:10},{quantity:5,currentCost:12}]);
+ assert.equal(r.draft.complete,true);
+ assert.equal(Object.hasOwn(r.draft,'annualConsumption'),false);
+});
+test('CUPS canonical 20 and suffix 0F match; another supply is rejected',()=>{
+ assert.equal(adapter.cupsKey(CUPS),CUPS.slice(0,20));
+ assert.equal(adapter.aggregate([invoice()],{expectedCups:CUPS.slice(0,20)}).ok,true);
+ const mismatch=adapter.aggregate([invoice()],{expectedCups:'ES0000000000000000ZZ0F'});
+ assert.equal(mismatch.ok,false);
+ assert.match(mismatch.issues.join(' '),/CUPS/);
+});
+test('different PDF tariffs, different CUPS, duplicate numbers, and overlap are blocked',()=>{
+ const other=invoice({invoiceNumber:'PRUEBA-002',cups:'ES0000000000000000ZZ0F'});
+ assert.equal(adapter.aggregate([invoice(),other]).ok,false);
+ assert.equal(adapter.aggregate([invoice(),invoice({file:'repeat.pdf'})]).ok,false);
+ assert.equal(adapter.aggregate([invoice(),invoice({
+   invoiceNumber:'PRUEBA-002',billingStart:'2026-10-15',billingEnd:'2026-11-15',billingDays:31
+ })]).ok,false);
+ assert.equal(adapter.aggregate([invoice()],{expectedTariff:'3.0TD'}).ok,false);
+});
+test('adjacent billing ranges sum real days and energy, without averaging power',()=>{
+ const next=invoice({
+   file:'demo2.pdf',invoiceNumber:'PRUEBA-002',
+   billingStart:'2026-11-01',billingEnd:'2026-12-01',billingDays:30,
+   kwh:600,energy:80,power:22,
+   contracted:{P1:5,P2:5},
+   powerDetail:{reliable:true,entries:[
+     {period:1,contractedKw:5,amount:10},{period:2,contractedKw:5,amount:12}
+   ]}
+ });
+ const result=adapter.aggregate([invoice(),next]);
+ assert.equal(result.ok,true);
+ assert.equal(result.draft.days,61);
+ assert.equal(result.draft.energy[0].quantity,200);
+ assert.equal(result.draft.power[0].quantity,null);
+ assert.equal(result.draft.power[0].currentCost,20);
+ assert.equal(result.draft.power[1].quantity,5);
+ assert.equal(result.draft.complete,false);
+ assert.match(result.issues.join(' '),/Potencia P1 distinta/);
+});
+test('absence of energy cost is not zero or evenly allocated',()=>{
+ const row=invoice({
+   periods:{P1:{consumption:100,cost:null},P2:{consumption:200,cost:null},P3:{consumption:300,cost:null}},
+   validation:{consumptionPeriods:true,energyCost:false,power:true,economicBalance:true}
+ });
+ const r=adapter.aggregate([row]);
+ assert.equal(r.ok,true);
+ assert.deepEqual(r.draft.energy.map(x=>x.currentCost),[null,null,null]);
+ assert.equal(r.draft.complete,false);
+ assert.equal(r.issues.some(x=>x.includes('no se distribuye el total')),true);
+});
+test('unknown power billing cost stays null even if contracted power exists',()=>{
+ const row=invoice({powerDetail:{entries:[],reliable:false}});
+ const r=adapter.aggregate([row]);
+ assert.equal(r.ok,true);
+ assert.deepEqual(r.draft.power,[{quantity:4,currentCost:null},{quantity:5,currentCost:null}]);
+});
+test('legacy FENIE period text and ordered unlabelled power entries are supported',()=>{
+ const row=invoice({
+   billingStart:undefined,billingEnd:undefined,billingDays:undefined,
+   period:'01/10/2026 - 01/11/2026 (31 días)',
+   powerDetail:{reliable:true,entries:[{contractedKw:4,amount:10},{contractedKw:5,amount:12}]}
+ });
+ const r=adapter.aggregate([row]);
+ assert.equal(r.ok,true);
+ assert.equal(r.draft.days,31);
+ assert.equal(r.draft.power[0].currentCost,10);
+});
+test('invalid or unknown PDF is fail-closed and cannot be treated as zero',()=>{
+ for(const bad of [
+   invoice({readOk:false}),
+   invoice({unsupported:true}),
+   invoice({ocrFallback:true}),
+   invoice({validation:{consumptionPeriods:false}}),
+   invoice({billingDays:33}),
+   invoice({billingStart:'2026-02-30'}),
+   invoice({cups:'sin CUPS'}),
+   invoice({invoiceNumber:'Por identificar'}),
+   invoice({kwh:900})
+ ]){
+   const result=adapter.aggregate([bad]);
+   assert.equal(result.ok,false,JSON.stringify(bad));
+   assert.equal(result.draft,null);
+ }
+});
+test('explicit source zero reading remains numeric zero, not missing',()=>{
+ const row=invoice({kwh:300,energy:50,periods:{
+   P1:{consumption:100,cost:20},P2:{consumption:200,cost:30},P3:{consumption:0,cost:0}
+ }});
+ const r=adapter.aggregate([row]);
+ assert.equal(r.ok,true);
+ assert.equal(r.draft.energy[2].quantity,0);
+ assert.equal(r.draft.energy[2].currentCost,0);
+});
