@@ -166,7 +166,7 @@
    if(!roleOK()||!id||!window.ibtSupabase){msg('Suministro sin identificador central, no se puede precargar histórico.');return;}
    try{
      const {data,error}=await window.ibtSupabase.from('invoices')
-       .select('id,invoice_number,billing_start,billing_end,billing_days,tariff,validation_status,superseded_by')
+       .select('id,invoice_number,billing_start,billing_end,billing_days,tariff,validation_status,superseded_by,consumption_kwh,energy_cost_eur,power_cost_eur')
        .eq('supply_id',id).is('superseded_by',null).order('billing_end',{ascending:false}).limit(150);
      if(error)throw error;
      if(token!==invoiceToken||supply?.supplyId!==id)return;
@@ -204,6 +204,8 @@
      ]);
      if(a.error||b.error)throw a.error||b.error;
      if(token!==invoiceToken || supply?.supplyId!==targetSupplyId || startRevision!==calcRevision || !roleOK())return;
+     const integrity=window.EBTSimulatorInvoiceAdapter?.validateStoredDetailTotals?.(items,a.data,b.data);
+     if(!integrity?.ok){msg(integrity?.reason||'Totales del histórico no comprobables.');return;}
      const days=ranges.days;
      $('simMode').value='compare';modeChange();set('simDays',days);
      const cautions=[];
