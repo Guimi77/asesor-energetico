@@ -93,6 +93,11 @@ test('async calculation, persistence and history discard stale sessions and CUPS
  assert.match(ui, /request!==historyRequest/);
  assert.match(ui, /selectedSupplyId!==\(supply\?\.supplyId\|\|null\)/);
 });
+test('reviewed PDF CUPS stays locked until a fresh manual simulation', () => {
+ assert.match(ui, /\$\('simCups'\)\.readOnly=true;/);
+ assert.match(ui, /const canonical=adapter\.cupsKey\(draft\.cups\)/);
+ assert.match(ui, /if\(\$\('simCups'\)\)\$\('simCups'\)\.readOnly=false/);
+});
 test('tariff and simulation migrations fail closed with private tables and role RPCs', () => {
  for(const [text,table] of [
    [tariff,'sea_tariff_versions'],[simulations,'ebt_simulations'],[possible,'ebt_possible_clients']
