@@ -319,7 +319,9 @@
    $('simAccess').value=access;
    offerChange();
    $('simCups').value=supply?.cups||draft.cups;
-   if(!supply)$('simCups').readOnly=false;
+   // The CUPS imported from a PDF is immutable for this draft. A new CUPS requires
+   // a fresh manual simulation, otherwise provenance could point to a different supply.
+   $('simCups').readOnly=true;
    set('simDays',draft.days);
    // Annual consumption is never inferred from partial invoice coverage.
    set('simAnnual','');
