@@ -76,6 +76,23 @@ test('historical prefill does not invent an average contracted power',()=>{
  assert.match(ui,/Potencia P.*distinta en el histórico/);
  assert.doesNotMatch(ui,/contracted_kw\)\*.*billing_days/);
 });
+test('tariff PDF preview reuses shared PDF.js and destroys its worker', () => {
+ assert.match(app, /previewText:async\(file\)=>/);
+ assert.match(app, /if\(doc.numPages>20\)throw Error/);
+ assert.match(app, /await task.destroy\(\)/);
+ assert.match(app, /adminTariffReaderAllowed\(\)/);
+ assert.match(tariffUI, /reader\.previewText\(file\)/);
+ assert.match(tariffUI, /token!==previewNo/);
+ assert.doesNotMatch(tariffUI, /await import\('https:\/\/cdnjs\.cloudflare\.com\/ajax\/libs\/pdf\.js/);
+});
+test('async calculation, persistence and history discard stale sessions and CUPS', () => {
+ assert.match(ui, /calcRevision\+\+/);
+ assert.match(ui, /if\(revision!==calcRevision \|\| !roleOK\(\)\)return/);
+ assert.match(ui, /p_input:structuredClone\(lastInput\),p_result:structuredClone\(calculation\)/);
+ assert.match(ui, /if\(!roleOK\(\) \|\| revision!==calcRevision\)return/);
+ assert.match(ui, /request!==historyRequest/);
+ assert.match(ui, /selectedSupplyId!==\(supply\?\.supplyId\|\|null\)/);
+});
 test('tariff and simulation migrations fail closed with private tables and role RPCs', () => {
  for(const [text,table] of [
    [tariff,'sea_tariff_versions'],[simulations,'ebt_simulations'],[possible,'ebt_possible_clients']
