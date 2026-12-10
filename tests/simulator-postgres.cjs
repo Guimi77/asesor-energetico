@@ -113,9 +113,9 @@ const register = (id = savedId, cups = '') => rpc('register_ebt_possible_client'
     });
     await check('same request is idempotent and a different manual CUPS is a conflict', async () => {
       await actor('admin'); const id = randomUUID();
-      const a = await save(id, 'ES0000000000000091AA'); assert.equal(a.created,true);
-      const b = await save(id, 'ES0000000000000091AA'); assert.equal(b.id,a.id); assert.equal(b.created,false);
-      const c = await save(id, 'ES0000000000000092AA'); assert.equal(c.reason,'idempotency_conflict');
+      const a = await save(id, 'ES0000000000000007AA'); assert.equal(a.created,true);
+      const b = await save(id, 'ES0000000000000007AA'); assert.equal(b.id,a.id); assert.equal(b.created,false);
+      const c = await save(id, 'ES0000000000000008AA'); assert.equal(c.reason,'idempotency_conflict');
     });
     await check('20/22 character CUPS both link to a stored supply with 0F suffix', async () => {
       await actor('admin');
@@ -127,7 +127,7 @@ const register = (id = savedId, cups = '') => rpc('register_ebt_possible_client'
       }
     });
     await check('candidate uses canonical master writer and remains inactive without duplicate identity', async () => {
-      await actor('admin'); const cups='ES0000000000000093AA0F';
+      await actor('admin'); const cups='ES0000000000000009AA0F';
       const sim=await save(randomUUID(),cups); assert.equal(sim.ok,true);
       const a=await register(sim.id,cups); assert.equal(a.ok,true); assert.equal(a.client_created,true);
       const b=await register(sim.id,cups.slice(0,20)); assert.equal(b.ok,true); assert.equal(b.supply_id,a.supply_id);
