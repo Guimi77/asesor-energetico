@@ -23,6 +23,7 @@
     if ($('seaTariffHistory')) $('seaTariffHistory').replaceChildren();
     if ($('seaPdfText')) $('seaPdfText').textContent='';
     if ($('seaPdfInput')) $('seaPdfInput').value='';
+    if ($('seaTariffForm')) { $('seaTariffForm').reset(); fillOffers(); }
     status('');
   }
   async function refresh(){
