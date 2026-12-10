@@ -10,6 +10,9 @@ const master = read('master-v2.js');
 const ui = read('simulator-ui.js');
 const candidates = read('simulator-candidate-ui.js');
 const tariffUI = read('simulator-tariff-ui.js');
+const invoiceAdapter = read('simulator-invoice-adapter.js');
+const pdfUI = read('simulator-pdf-ui.js');
+const app = read('app.js');
 const tariff = read('supabase/migrations/20261210144500_private_sea_tariff_catalog.sql');
 const simulations = read('supabase/migrations/20261210150500_private_ebt_simulations.sql');
 const possible = read('supabase/migrations/20261210153500_private_ebt_possible_clients.sql');
@@ -26,7 +29,7 @@ test('real native navigation keeps Análisis then Simulador and renders one simu
  assert.match(index, /id="simSupplyFromEditor"/);
 });
 test('all simulator script cache versions match actual Git blob content', () => {
- for(const file of ['simulator-core.js','simulator-ui.js','simulator-tariff-ui.js','simulator-candidate-ui.js','master-v2.js']) {
+ for(const file of ['simulator-core.js','simulator-ui.js','simulator-invoice-adapter.js','simulator-pdf-ui.js','simulator-tariff-ui.js','simulator-candidate-ui.js','master-v2.js','app.js']) {
    const expected = file+'?v='+blobHash(read(file));
    assert.ok(index.includes(expected), 'Missing current cache hash: '+expected);
  }
@@ -53,6 +56,25 @@ test('contractual FEE is read-only and converted before editable simulation', ()
  assert.match(ui, /\['energy',shape\[1\],1000\]/);
  assert.match(ui, /\['power',shape\[0\],365\]/);
  assert.doesNotMatch(ui, /set_internal_supply_commercial_fee/);
+});
+test('PDF reading uses shared parsers without enabling OCR or mutating invoice diagnostics',()=>{
+ assert.match(app,/IBTInvoiceReader=Object.freeze/);
+ assert.match(app,/parseInvoiceFile\(file,\{recordDiagnostics:false,allowOcr:false,maxPages:25\}\)/);
+ assert.match(app,/if\(recordDiagnostics\)capturePdfJsPage/);
+ assert.match(app,/if\(!allowOcr\)return parseInvoice\(original,file\)/);
+ assert.match(pdfUI,/reader\.readOnly\(file\)/);
+ assert.match(pdfUI,/adapter\.aggregate\(rows/);
+ assert.match(pdfUI,/applyPdfDraft\(review\.draft\)/);
+ assert.match(pdfUI,/simPdfApply/);
+ assert.doesNotMatch(pdfUI,/\.(?:insert|upsert|update|delete|upload|rpc)\(/);
+ assert.match(invoiceAdapter,/no se distribuye el total/i);
+ assert.match(invoiceAdapter,/Hay periodos facturados solapados/);
+ assert.doesNotMatch(invoiceAdapter,/\blocalStorage\b/);
+ assert.doesNotMatch(invoiceAdapter,/\bfetch\s*\(/);
+});
+test('historical prefill does not invent an average contracted power',()=>{
+ assert.match(ui,/Potencia P.*distinta en el histórico/);
+ assert.doesNotMatch(ui,/contracted_kw\)\*.*billing_days/);
 });
 test('tariff and simulation migrations fail closed with private tables and role RPCs', () => {
  for(const [text,table] of [
