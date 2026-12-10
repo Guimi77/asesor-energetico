@@ -118,7 +118,8 @@ test('role and private PDF controls are present without automatic Drive sync', (
  assert.match(tariffUI,/get_sea_tariff_catalog/);
  assert.match(tariffUI,/create_sea_tariff_draft/);
  assert.match(tariffUI,/activate_sea_tariff/);
- assert.match(tariffUI,/file\.arrayBuffer\(\)/);
+ assert.match(app,/file\.arrayBuffer\(\)/);
+ assert.match(tariffUI,/reader\.previewText\(file\)/);
  assert.doesNotMatch(tariffUI,/(?:drive\.google\.com|synchronizeDrive|syncDriveTariff)/i);
  assert.match(ui,/Fórmula indexada sin todos los componentes reales/);
  assert.match(ui,/Más de 30\.000 kWh\/año/);
