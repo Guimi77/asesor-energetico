@@ -298,6 +298,7 @@ async function inspect(file) {
   const isSampol=/SAMPOL\s+INGENIER[IÍ]A\s+Y\s+OBRAS\s*,?\s*S\.?\s*A\.?/i.test(text);
   const isUenergia=!!uenergia?.detect?.(pdfData),isIberdrola=!!iberdrola?.detect?.(pdfData),isRepsol=!!repsol?.detect?.(pdfData),isNaturgy=!!naturgy?.detect?.(pdfData),isSea=!!sea?.detect?.(pdfData),isSom=!!som?.detect?.(pdfData);
   if(!isSampol&&!isUenergia&&!isIberdrola&&!isRepsol&&!isNaturgy&&!isSea&&!isSom&&!formats?.detect)return{read:false,changed:false,data:{},reason:'Detector de formato no disponible'};
+  if(isSampol)return{read:false,changed:false,data:{},reason:'SAMPOL en modo de prueba: guardado desactivado'};
   const format=isSampol?'sampol':isUenergia?'uenergia':isIberdrola?'iberdrola':isRepsol?'repsol':isNaturgy?'naturgy':isSea?'sea':isSom?'som-energia':formats.detect(text);
   const data=format==='sampol'?parseSampolSupply(pdfData,file):format==='uenergia'?parseUenergiaSupply(pdfData,file):format==='iberdrola'?parseIberdrolaSupply(pdfData,file):format==='repsol'?parseRepsolSupply(pdfData,file):format==='naturgy'?parseNaturgySupply(pdfData,file):format==='sea'?parseSeaSupply(pdfData,file):format==='som-energia'?parseSomEnergiaSupply(pdfData,file):format==='fenie'?parseSupply(allLines):format==='endesa'?parseEndesaSupply(pdfData.pages,file):{};
   if (!data.cups) return { read: false, changed: false, data, reason:format==='unknown'?'Formato no compatible todavía':'CUPS no identificado' };
