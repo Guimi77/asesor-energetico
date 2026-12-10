@@ -98,6 +98,9 @@ test('reviewed PDF CUPS stays locked until a fresh manual simulation', () => {
  assert.match(ui, /const canonical=adapter\.cupsKey\(draft\.cups\)/);
  assert.match(ui, /if\(\$\('simCups'\)\)\$\('simCups'\)\.readOnly=false/);
 });
+test('WOLF manual export includes the reviewed CUPS when no master supply is linked', () => {
+ assert.match(ui, /'CUPS: '\+\(supply\?\.cups\|\|\$\('simCups'\)\?\.value\.trim\(\)\|\|'pendiente'\)/);
+});
 test('tariff and simulation migrations fail closed with private tables and role RPCs', () => {
  for(const [text,table] of [
    [tariff,'sea_tariff_versions'],[simulations,'ebt_simulations'],[possible,'ebt_possible_clients']
