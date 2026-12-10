@@ -1,0 +1,187 @@
+/* Portable invoice-read adapter for EBT simulations.
+   Accepts only results from the common invoice parsers. Never reads the DOM or persists.
+   Absence is null, not zero. No estimation or allocation between periods. */
+(function(root,factory){
+ 'use strict';
+ const api=factory();
+ if(typeof module!=='undefined'&&module.exports)module.exports=api;
+ else root.EBTSimulatorInvoiceAdapter=api;
+})(typeof globalThis!=='undefined'?globalThis:this,function(){
+ 'use strict';
+ const SHAPES=Object.freeze({'2.0TD':[2,3],'3.0TD':[6,6],'6.1TD':[6,6]});
+ const MS=86400000;
+ const decimal=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0?v:null;
+ const euro=v=>Math.round((v+Number.EPSILON)*100)/100;
+ const normalizeCups=value=>{
+   const full=String(value||'').trim().toUpperCase().replace(/[^A-Z0-9]/g,'');
+   return /^ES[A-Z0-9]{18}(?:[A-Z0-9]{2})?$/.test(full)?full:'';
+ };
+ const cupsKey=value=>normalizeCups(value).slice(0,20);
+ function date(value){
+   const s=String(value||'').trim();
+   let iso=s;
+   const d=s.match(/^(\d{1,2})[./](\d{1,2})[./](\d{4})$/);
+   if(d)iso=d[3]+'-'+d[2].padStart(2,'0')+'-'+d[1].padStart(2,'0');
+   if(!/^\d{4}-\d{2}-\d{2}$/.test(iso))return null;
+   const epoch=Date.parse(iso+'T00:00:00Z');
+   if(!Number.isFinite(epoch)||new Date(epoch).toISOString().slice(0,10)!==iso)return null;
+   return {iso,epoch};
+ }
+ function sourcePeriod(row){
+   let start=date(row.billingStart),end=date(row.billingEnd);
+   let days=decimal(row.billingDays);
+   const label=String(row.period||'');
+   if(!start||!end){
+     const m=label.match(/(\d{1,2}[./]\d{1,2}[./]\d{4})\s*-\s*(\d{1,2}[./]\d{1,2}[./]\d{4})/);
+     if(m){start=start||date(m[1]);end=end||date(m[2]);}
+   }
+   if(days===null){
+     const m=label.match(/\(\s*(\d{1,4})\s*d[ií]as?\s*\)/i);
+     if(m)days=Number(m[1]);
+   }
+   if(!start||!end||!Number.isInteger(days)||days<=0||days>1096)return null;
+   const span=(end.epoch-start.epoch)/MS;
+   if(span<0 || (days!==span && days!==span+1))return null;
+   return {start:start.iso,end:end.iso,days,startMs:start.epoch,endExclusiveMs:end.epoch+(days===span+1?MS:0)};
+ }
+ function validSource(row){
+   return !!row&&typeof row==='object'&&row.readOk===true&&row.unsupported!==true&&
+     row.balanced!==false&&row.superseded!==true&&row.ocrFallback!==true &&
+     row.validation?.consumptionPeriods!==false && row.validation?.economicBalance!==false;
+ }
+ function fromParser(row,index=0){
+   const issues=[];
+   const label=String(row?.file||'PDF '+(index+1));
+   if(!validSource(row))return {ok:false,issues:[label+': factura no validada o formato incompatible.']};
+   const cups=normalizeCups(row.cups);
+   if(!cups)return {ok:false,issues:[label+': CUPS ausente o incompatible.']};
+   const access=String(row.tariff||'').toUpperCase().replace(/\s/g,'');
+   const shape=SHAPES[access];
+   if(!shape)return {ok:false,issues:[label+': tarifa de acceso no soportada.']};
+   const period=sourcePeriod(row);
+   if(!period)return {ok:false,issues:[label+': fechas o días de facturación no comprobables.']};
+   const invoice=String(row.invoiceNumber||'').trim();
+   if(!invoice||invoice==='—'||/por identificar/i.test(invoice))
+     return {ok:false,issues:[label+': falta número de factura.']};
+   const [np,ne]=shape,energy=[];
+   const srcPeriods=row.periods||{};
+   for(let p=1;p<=ne;p++){
+     const item=srcPeriods['P'+p]||{};
+     energy.push({quantity:decimal(item.consumption),currentCost:decimal(item.cost)});
+   }
+   if(energy.every(p=>p.quantity!==null) && decimal(row.kwh)!==null){
+     const total=energy.reduce((n,p)=>n+p.quantity,0);
+     if(Math.abs(total-row.kwh)>0.15)
+       return {ok:false,issues:[label+': los consumos por periodos no cuadran con el total impreso.']};
+   }
+   const reportedEnergy=decimal(row.energy);
+   if(row.validation?.energyCost===false||reportedEnergy===null ||
+     energy.some(p=>p.currentCost===null) ||
+     Math.abs(energy.reduce((n,p)=>n+p.currentCost,0)-reportedEnergy)>0.06){
+     for(const item of energy)item.currentCost=null;
+     issues.push(label+': costes energéticos P1-P'+ne+' pendientes de comprobación (no se distribuye el total).');
+   }
+   const power=Array.from({length:np},(_,i)=>({
+     quantity:decimal(row.contracted?.['P'+(i+1)]),currentCost:null
+   }));
+   const detail=row.powerDetail||{};
+   if(detail.reliable===true && Array.isArray(detail.entries)){
+     const mapped=new Map(),fallback=detail.entries.length===np &&
+       detail.entries.every(e=>e?.period==null);
+     for(const [i,entry] of detail.entries.entries()){
+       const p=fallback?i+1:Number(entry?.period);
+       if(!Number.isInteger(p)||p<1||p>np){issues.push(label+': detalle de potencia sin periodo inequívoco.');continue;}
+       if(!mapped.has(p))mapped.set(p,[]);
+       mapped.get(p).push(entry);
+     }
+     for(let p=1;p<=np;p++){
+       const entries=mapped.get(p)||[];
+       if(!entries.length)continue;
+       const q=entries.map(e=>decimal(e.contractedKw));
+       if(q.every(n=>n!==null)&&q.every(n=>Math.abs(n-q[0])<0.0001)){
+         if(power[p-1].quantity!==null&&Math.abs(power[p-1].quantity-q[0])>0.0001)
+           issues.push(label+': potencias contradictorias en P'+p+'.');
+         else power[p-1].quantity=q[0];
+       }
+       const costs=entries.map(e=>decimal(e.amount));
+       if(costs.every(n=>n!==null))power[p-1].currentCost=euro(costs.reduce((sum,n)=>sum+n,0));
+     }
+     if(decimal(row.power)===null||power.some(p=>p.currentCost===null) ||
+       Math.abs(power.reduce((sum,p)=>sum+p.currentCost,0)-row.power)>0.06){
+       power.forEach(p=>p.currentCost=null);
+       issues.push(label+': coste de potencia por periodos pendiente de revisión.');
+     }
+   } else issues.push(label+': desglose fiable del coste de potencia no disponible.');
+   // If the parser detected contradictory contracted power, it cannot be used.
+   if(issues.some(t=>t.includes('potencias contradictorias')))
+     return {ok:false,issues};
+   return {ok:true,issues,invoice,cups,access,...period,power,energy,source:{
+     file:label,invoiceNumber:invoice,from:period.start,to:period.end,
+     parser:row.sourceFormat||'unknown',parserRevision:row.parserRevision||row.parserVersion||'',
+     consumptionKwh:decimal(row.kwh)
+   }};
+ }
+ function aggregate(entries,{expectedCups='',expectedTariff=''}={}){
+   const issues=[],sources=[];
+   if(!Array.isArray(entries)||!entries.length||entries.length>40)
+     return {ok:false,issues:['Selecciona entre 1 y 40 facturas para revisar.'],draft:null,sources};
+   const parsed=[];
+   for(const [index,row] of entries.entries()){
+     const result=fromParser(row,index);
+     issues.push(...result.issues);
+     if(!result.ok)continue;
+     parsed.push(result);
+     sources.push(result.source);
+   }
+   if(parsed.length!==entries.length)return {ok:false,issues,draft:null,sources};
+   const access=parsed[0].access,cups=parsed[0].cups,key=cupsKey(cups);
+   if(parsed.some(p=>p.access!==access))issues.push('Las facturas pertenecen a distintas tarifas de acceso.');
+   if(parsed.some(p=>cupsKey(p.cups)!==key))issues.push('Las facturas pertenecen a CUPS diferentes.');
+   if(expectedCups && cupsKey(expectedCups)!==key)issues.push('El CUPS del PDF no coincide con el suministro seleccionado.');
+   if(expectedTariff && expectedTariff!==access)issues.push('La tarifa del PDF no coincide con la del suministro seleccionado.');
+   const seen=new Set(),sorted=parsed.slice().sort((a,b)=>a.startMs-b.startMs);
+   for(const [index,p] of sorted.entries()){
+     const id=p.invoice.toUpperCase();
+     if(seen.has(id))issues.push('Factura duplicada: '+p.invoice+'.');
+     seen.add(id);
+     if(index && p.startMs<sorted[index-1].endExclusiveMs)
+       issues.push('Hay periodos facturados solapados; no se suman.');
+   }
+   const critical=issues.some(x=>/distintas tarifas|CUPS diferentes|no coincide|duplicada|solapados/i.test(x));
+   if(critical)return {ok:false,issues,draft:null,sources};
+   const [np,ne]=SHAPES[access];
+   const sumDays=parsed.reduce((sum,r)=>sum+r.days,0);
+   if(sumDays>1096)return {ok:false,issues:['Más de 1096 días; periodo no admisible.'],draft:null,sources};
+   const energy=Array.from({length:ne},(_,i)=>{
+     const values=parsed.map(row=>row.energy[i]);
+     return {
+       quantity:values.every(x=>x.quantity!==null)?values.reduce((sum,x)=>sum+x.quantity,0):null,
+       currentCost:values.every(x=>x.currentCost!==null)?euro(values.reduce((sum,x)=>sum+x.currentCost,0)):null
+     };
+   });
+   const power=Array.from({length:np},(_,i)=>{
+     const values=parsed.map(row=>row.power[i]);
+     const quantities=values.map(v=>v.quantity);
+     const consistent=quantities.every(x=>x!==null) &&
+       quantities.every(x=>Math.abs(x-quantities[0])<=0.0001);
+     if(!consistent)issues.push('Potencia P'+(i+1)+' distinta o incompleta entre facturas: revisar manualmente.');
+     return {
+       quantity:consistent?quantities[0]:null,
+       currentCost:values.every(v=>v.currentCost!==null)?euro(values.reduce((sum,x)=>sum+x.currentCost,0)):null
+     };
+   });
+   for(const [kind,values] of [['Energía',energy],['Potencia',power]]){
+     values.forEach((v,i)=>{
+       if(v.quantity===null)issues.push(kind+' P'+(i+1)+': cantidad pendiente.');
+       if(v.currentCost===null)issues.push(kind+' P'+(i+1)+': coste actual pendiente.');
+     });
+   }
+   return {ok:true,issues,sources,draft:{
+     cups,access,days:sumDays,from:sorted[0].start,to:sorted[sorted.length-1].end,
+     power,energy,source:'shared-invoice-parsers',complete:
+       power.every(x=>x.quantity!==null&&x.currentCost!==null)&&
+       energy.every(x=>x.quantity!==null&&x.currentCost!==null)
+   }};
+ }
+ return Object.freeze({fromParser,aggregate,normalizeCups,cupsKey});
+});
