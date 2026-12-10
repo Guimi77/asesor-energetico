@@ -1,0 +1,23 @@
+name: Simulator EBT domain regression
+on:
+  push:
+    branches: [feat/simulador-ebt]
+    paths:
+      - 'simulator-core.js'
+      - 'tests/simulator-*.test.cjs'
+      - '.github/workflows/simulator-ebt-regression.yml'
+  pull_request:
+    paths:
+      - 'simulator-core.js'
+      - 'tests/simulator-*.test.cjs'
+      - '.github/workflows/simulator-ebt-regression.yml'
+jobs:
+  domain-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check simulator-core.js
+      - run: node --test tests/simulator-core.test.cjs tests/simulator-sea-units.test.cjs
