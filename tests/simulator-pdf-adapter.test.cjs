@@ -128,6 +128,7 @@ test('historic stored invoices respect inclusive and exclusive billing date sema
  assert.equal(valid.ok,true);
  assert.equal(valid.days,61);
  assert.equal(valid.from,'2026-10-01');
+ assert.equal(valid.continuous,true);
  const overlap=[
    invoiceRow('syn-3','FACT-S3','2026-10-01','2026-10-31',31),
    invoiceRow('syn-4','FACT-S4','2026-10-31','2026-11-29',30)
@@ -179,4 +180,26 @@ test('historic invoice breakdown matches documented totals before preload',()=>{
  assert.equal(adapter.validateStoredDetailTotals([invoice],energy.map((x,i)=>i===1?{...x,consumption_kwh:null}:x),power).ok,true);
  assert.equal(adapter.validateStoredDetailTotals([invoice],[...energy,{...energy[0]}],power).ok,true);
  assert.equal(adapter.validateStoredDetailTotals([invoice],energy,power.map(x=>({...x,billed_power_eur:null}))).ok,true);
+});
+
+test('historic annual coverage requires a complete continuous measured year',()=>{
+ const make=(id,start,end,days)=>({id,invoice_number:'SYN-'+id,billing_start:start,billing_end:end,billing_days:days});
+ const year=adapter.validateStoredInvoiceRanges([
+   make('annual','2026-01-01','2027-01-01',365)
+ ]);
+ assert.equal(year.ok,true);
+ assert.equal(year.days,365);
+ assert.equal(year.continuous,true);
+ const leap=adapter.validateStoredInvoiceRanges([
+   make('leap','2024-01-01','2025-01-01',366)
+ ]);
+ assert.equal(leap.ok,true);
+ assert.equal(leap.continuous,true);
+ const gap=adapter.validateStoredInvoiceRanges([
+   make('gap1','2026-01-01','2026-07-01',181),
+   make('gap2','2026-07-03','2027-01-03',184)
+ ]);
+ assert.equal(gap.ok,true);
+ assert.equal(gap.days,365);
+ assert.equal(gap.continuous,false);
 });
