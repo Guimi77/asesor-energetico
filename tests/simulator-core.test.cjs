@@ -1,0 +1,18 @@
+const assert=require('node:assert/strict');
+const {calculate}=require('../simulator-core.js');
+const tariff={access:'2.0TD',offer:'ABF',version:'synthetic-v1',verified:true,from:'2026-01-01',until:'2026-12-31',power:[36.5,36.5],energy:[.1,.1,.1]};
+const row=(quantity,fee,currentCost)=>({quantity,fee,currentCost});
+const input={access:'2.0TD',offer:'ABF',date:'2026-12-10',days:30,annualConsumption:30001,power:[row(4,0,12),row(4,0,12)],energy:[row(100,5,20),row(200,5,40),row(300,5,60)]};
+const result=calculate(input,tariff);
+assert.equal(result.authorizationRequired,true);
+assert.equal(result.version,'synthetic-v1');
+assert.ok(Math.abs(result.proposed-87)<1e-9);
+assert.equal(result.current,144);
+assert.ok(Math.abs(result.commission-3)<1e-9);
+assert.equal(calculate({...input,annualConsumption:30000},tariff).authorizationRequired,false);
+assert.throws(()=>calculate(input,null),/Pendiente de tarifario/);
+assert.throws(()=>calculate(input,{...tariff,verified:false}),/Pendiente de tarifario/);
+assert.throws(()=>calculate({...input,date:'2027-01-01'},tariff),/Pendiente de tarifario/);
+assert.throws(()=>calculate({...input,energy:[row(null,5,20),...input.energy.slice(1)]},tariff),/Datos pendientes/);
+assert.equal(calculate({...input,newSupply:true},tariff).current,null);
+console.log('Simulator core regression cases passed');
