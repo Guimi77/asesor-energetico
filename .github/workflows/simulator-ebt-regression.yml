@@ -22,5 +22,6 @@ jobs:
       - run: node --check simulator-core.js
       - run: node --check simulator-ui.js
       - run: node --check simulator-tariff-ui.js
+      - run: node --check simulator-candidate-ui.js
       - run: node --check master-v2.js
-      - run: node --test tests/simulator-core.test.cjs tests/simulator-sea-units.test.cjs
+      - run: node --test tests/simulator-core.test.cjs tests/simulator-sea-units.test.cjs tests/simulator-integration.test.cjs
