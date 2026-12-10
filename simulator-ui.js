@@ -9,12 +9,13 @@
  const number=v=>v==null||v===''?null:Number.isFinite(Number(v))?Number(v):null;
  const parse=el=>{const s=String(el?.value??'').trim().replace(',','.');if(!s)return null;if(!/^\d+(?:\.\d{1,8})?$/.test(s)||Number(s)>1e9)throw Error('Valor no válido en '+el.getAttribute('aria-label'));return Number(s)};
  const eur=n=>Number(n).toLocaleString('es-ES',{style:'currency',currency:'EUR'});
- let supply=null,invoices=[],selected=[],calculation=null,chosenTariff=null,hasPdf=false,previewUrl=null,mounted=false,invoiceToken=0;
+ let supply=null,invoices=[],selected=[],calculation=null,chosenTariff=null,hasPdf=false,previewUrl=null,mounted=false,invoiceToken=0,lastInput=null,saveKey=null;
  const msg=t=>{if($('simMessage'))$('simMessage').textContent=t};
  const set=(id,v)=>{if($(id))$(id).value=v==null?'':String(v)};
  const text=(id,v)=>{if($(id))$(id).textContent=v};
  function invalidate(){
-   calculation=null;chosenTariff=null;
+   calculation=null;chosenTariff=null;lastInput=null;saveKey=null;
+   if($('simSave'))$('simSave').disabled=true;
    if($('simResults'))$('simResults').hidden=true;
    if($('simCopy'))$('simCopy').disabled=true;
    const val=number($('simAnnual')?.value);
@@ -70,6 +71,8 @@
      chosenTariff=window.IBTSeaTariffs.selectTariff(data.access,data.offer,data.date);
      if(!chosenTariff)throw Error('Pendiente de tarifario SEA vigente, validado y activado.');
      calculation=core().calculate(data,chosenTariff);
+     lastInput=data;saveKey=crypto.randomUUID();
+     if($('simSave'))$('simSave').disabled=false;
      text('simVersionUsed','Tarifario '+calculation.version+' (vigente desde '+chosenTariff.from+').');
      text('simCurrent',calculation.current===null?'No procede':eur(calculation.current));
      text('simProposed',eur(calculation.proposed));
@@ -99,6 +102,36 @@
      await navigator.clipboard.writeText(lines.join('\n'));
      msg('Datos copiados para WOLF.');
    }catch(error){msg('No se pudo copiar: '+error.message);}
+ }
+ async function saveSimulation(){
+   if(!roleOK()||!calculation||!chosenTariff?.id||!lastInput||!saveKey)return;
+   const button=$('simSave');button.disabled=true;
+   try{
+     const {data,error}=await window.ibtSupabase.rpc('save_ebt_simulation',{
+       p_request_id:saveKey,p_supply_id:supply?.supplyId||null,
+       p_cups:supply?.cups||null,p_tariff_id:chosenTariff.id,
+       p_input:lastInput,p_result:calculation
+     });
+     if(error)throw error;
+     if(data?.ok!==true)throw Error(data?.reason||'Guardado rechazado');
+     msg('Simulación '+(data.created?'guardada':'ya guardada')+' como registro comercial independiente · pendiente de revisión. ID '+data.id+'.');
+   }catch(error){button.disabled=false;msg('No se pudo guardar la simulación: '+error.message);}
+ }
+ async function savedHistory(){
+   if(!roleOK()||!window.ibtSupabase)return;
+   try{
+     const {data,error}=await window.ibtSupabase.rpc('get_ebt_simulations',{p_supply_id:supply?.supplyId||null});
+     if(error)throw error;
+     if(!Array.isArray(data))throw Error('Respuesta inesperada');
+     const node=$('simSavedList');node.replaceChildren();
+     for(const record of data.slice(0,30)){
+       const item=document.createElement('p');
+       item.textContent=[record.created_at,record.cups_hint||'Sin CUPS',record.tariff_snapshot?.offer||'',
+          record.tariff_snapshot?.version||'',record.validation_state||''].join(' · ');
+       node.append(item);
+     }
+     if(!node.hasChildNodes())node.textContent='Sin simulaciones guardadas.';
+   }catch(error){msg('No se pudo consultar las simulaciones: '+error.message);}
  }
  function clearInvoices(){invoices=[];selected=[];const box=$('simInvoiceList');if(box)box.textContent=supply?'Consultando histórico…':'Sin CUPS seleccionado.';}
  async function loadInvoices(){
@@ -203,7 +236,7 @@
     +'<details class="sim-documents"><summary>PDF y capturas (revisión local)</summary><label>Facturas PDF<input id="simPdf" type="file" accept=".pdf" multiple></label><p id="simPdfStatus"></p>'
     +'<label>Captura<input id="simScreenshot" type="file" accept="image/*"></label><img id="simScreenshotPreview" hidden alt="Captura de consumo para transcripción manual" style="max-width:100%;max-height:300px;object-fit:contain">'
     +'<p>También puedes pegar una captura aquí. Los PDF que todavía no se han leído no se calculan.</p></details>'
-    +'<div id="simRows"></div><div class="sim-actions"><button class="primary" id="simCalculate" type="button">Calcular</button><button class="secondary" id="simCopy" disabled type="button">Copiar para WOLF</button></div>'
+    +'<div id="simRows"></div><div class="sim-actions"><button class="primary" id="simCalculate" type="button">Calcular</button><button class="secondary" id="simCopy" disabled type="button">Copiar para WOLF</button><button class="secondary" id="simSave" disabled type="button">Guardar simulación</button><button class="secondary" id="simSaved" type="button">Consultar simulaciones guardadas</button></div><div id="simSavedList"></div>'
     +'<p id="simWarning" hidden style="font-weight:700;color:#9e3b24">Más de 30.000 kWh/año. Solicitar autorización a SEA.</p>'
     +'<p id="simMessage" role="status" aria-live="polite">Pendiente de tarifario. Revisa antes de calcular.</p>'
     +'<section id="simResults" hidden><h3>Comparativa de términos de energía y potencia</h3><p id="simVersionUsed"></p><div class="sim-kpis">'
@@ -220,6 +253,8 @@
    for(const id of ['simDate','simDays','simAnnual'])$(id).addEventListener('input',invalidate);
    $('simCalculate').addEventListener('click',()=>void calculate());
    $('simCopy').addEventListener('click',()=>void copyWolf());
+   $('simSave').addEventListener('click',()=>void saveSimulation());
+   $('simSaved').addEventListener('click',()=>void savedHistory());
    $('simPreload').addEventListener('click',()=>void preload());
    $('simPdf').addEventListener('change',()=>{
       hasPdf=$('simPdf').files.length>0;
@@ -236,7 +271,7 @@
    if(!mounted)mount();
    $('simuladorNav')?.classList.toggle('hidden',!roleOK());
    if(!roleOK()){
-     supply=null;invoices=[];selected=[];calculation=null;chosenTariff=null;hasPdf=false;invoiceToken++;
+     supply=null;invoices=[];selected=[];calculation=null;chosenTariff=null;lastInput=null;saveKey=null;hasPdf=false;invoiceToken++;
      if(previewUrl)URL.revokeObjectURL(previewUrl);previewUrl=null;
      if($('simulatorMount'))$('simulatorMount').replaceChildren();
      if($('simuladorView'))$('simuladorView').classList.add('hidden');
