@@ -47,6 +47,12 @@ function calculate(input, tariff) {
      if (!input.newSupply) result.current+=currentCost;
    });
  }
+ if (input.access==="2.0TD" && /^ABF 1P (15|10|4)$/.test(input.offer)) {
+   if (result.energy.some(row=>row.fee!==result.energy[0].fee))
+     throw Error("FEE de energía ABF 1P debe ser único para P1-P3");
+   if (tariff.energy.some(price=>price!==tariff.energy[0]))
+     throw Error("Precio base ABF 1P debe ser único para P1-P3");
+ }
  result.difference=result.current===null?null:result.current-result.proposed;
  result.authorizationRequired=["2.0TD","3.0TD"].includes(input.access)&&valid(input.annualConsumption)&&input.annualConsumption>30000;
  return result;
