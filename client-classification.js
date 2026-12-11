@@ -32,21 +32,35 @@
     const grid = $('#companyGrid');
     if(!grid) return;
     grid.querySelectorAll('.private-client-classification').forEach(node => node.remove());
+    grid.querySelectorAll('.client-classification-name-cell').forEach(node => node.classList.remove('client-classification-name-cell'));
     grid.querySelectorAll('[data-private-classifications]').forEach(node => delete node.dataset.privateClassifications);
     if(internal() && loaded) {
       const byId = new Map(supplies().filter(s => s.clientId).map(s => [s.clientId,s]));
       grid.querySelectorAll('.company-card-tree').forEach(card => {
         const ids = cardIds(card);
+        // The compact hierarchy hides the duplicate client heading. Render in
+        // the actual first-column name cell, not that hidden heading or a link.
+        const labelledIds = new Set();
+        card.querySelectorAll('.holder-folder').forEach(folder => {
+          const holderIds = cardIds(folder);
+          const cell = folder.querySelector(':scope > summary .holder-title-wrap');
+          if(!cell || holderIds.length !== 1) return;
+          const value = classifications.get(holderIds[0]);
+          if(!value) return;
+          cell.classList.add('client-classification-name-cell');
+          cell.appendChild(badge(value));
+          labelledIds.add(holderIds[0]);
+        });
         const members = [...card.querySelectorAll('.client-group-member')];
         if(members.length) {
           for(const member of members) {
             // Names only resolve a member within its own stable-ID card; ambiguity is rejected.
             const matches = ids.filter(id => normalize(byId.get(id)?.client) === normalize(member.dataset.clientName));
             const value = matches.length === 1 ? classifications.get(matches[0]) : '';
-            if(value) member.querySelector('strong')?.after(badge(value));
+            if(value && !labelledIds.has(matches[0])) member.querySelector('strong')?.after(badge(value));
             member.dataset.privateClassifications = value || '';
           }
-        } else if(ids.length === 1) {
+        } else if(ids.length === 1 && !labelledIds.has(ids[0])) {
           const value = classifications.get(ids[0]);
           if(value) card.querySelector('.client-group-heading')?.appendChild(badge(value));
         }
