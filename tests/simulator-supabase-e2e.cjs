@@ -286,12 +286,17 @@ async function snapshot() {
       for(let i=0;i<rows.length;i++)for(const [j,key] of ['quantity','currentPrice','fee'].entries())
         await page.fill('#sim-'+kind+'-'+i+'-'+key,String(rows[i][j]));
     }
-    await calculate(page);await page.click('#simSave');
+    await page.click('#simCalculate');
+    await page.waitForFunction(()=>!document.getElementById('simResults').hidden&&!document.getElementById('simSave').disabled);
+    assert.equal(await page.textContent('#simProposed'),'114,17\u00a0\u20ac');
+    assert.equal(await page.textContent('#simProposedAnnual'),'1370,00\u00a0\u20ac');
+    await page.click('#simSave');
     await page.waitForFunction(()=>document.getElementById('simMessage').textContent.includes('independiente'));
     const annual=(await db.query("select input_snapshot,result_snapshot from private.ebt_simulations where created_by=$1 order by created_at desc limit 1",[actors.staff.id])).rows[0];
     assert.equal(annual.input_snapshot.consumptionBasis,'annual');assert.equal(annual.input_snapshot.days,365);
     assert.equal(annual.input_snapshot.annualConsumption,7200);assert.equal(annual.input_snapshot.energy[0].currentCost,240);
     assert.equal(annual.input_snapshot.energy[0].quantity,1200);assert.equal(annual.result_snapshot.current,1283.9);
+    assert.equal(annual.result_snapshot.proposed,1370);
     assert.match(await page.textContent('#simCoverageNote'),/declarados/);
     console.log('PASS real staff annual comparison saves declared origin and original yearly costs, not monthly display');scenarios++;
     for(const role of ['client','inactive']){
