@@ -11,7 +11,7 @@
 .client-classification-editor select{min-width:180px;padding:8px}
 .client-classification-editor small{flex-basis:100%}
 .client-classification-editor[hidden],.client-classification-filter[hidden]{display:none!important}
-#companyGrid [data-classification-filtered="true"]{display:none!important}
+body #clientesView #companyGrid [data-classification-filtered="true"]{display:none!important}
 @media print{.private-client-classification,.client-classification-editor,.client-classification-filter{display:none!important}}
 
 /* Keep the label at the right edge of the real names column. The inner title
@@ -29,4 +29,72 @@ body #companyGrid .client-classification-name-cell .holder-profile-link{
 body #companyGrid .client-classification-name-cell > .private-client-classification{
   justify-self:end;align-self:center;margin:0;font-size:11px;font-weight:800;
   line-height:1.2;color:var(--classification-ink);text-align:center;
+}
+
+/* Search stays separate; the three multi-select controls align to the right. */
+body #clientesView .client-filter-card .section-head.client-multifilter-toolbar{
+  display:grid!important;grid-template-columns:minmax(0,1fr) auto;
+  align-items:center!important;gap:20px!important;overflow:visible;
+}
+body #clientesView .client-multifilter-toolbar > .client-search-group{
+  display:flex;align-items:center;justify-content:center;gap:18px;
+  width:100%;min-width:0;max-width:900px;margin-inline:auto;
+}
+body #clientesView .client-search-group > div{flex:0 1 235px;min-width:150px}
+body #clientesView .client-search-group #clientSearch{flex:1 1 420px;min-width:120px!important;width:100%!important}
+body #clientesView .client-multifilter-toolbar > #clientClassificationFilterWrap{
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;
+  gap:8px;justify-self:end;width:540px;min-width:0;max-width:100%;margin-left:auto;
+}
+body #clientesView .client-multifilter{
+  position:relative;min-width:0;margin:0;padding:0;border:0;background:transparent;
+}
+body #clientesView .client-multifilter > summary{
+  display:block;position:relative;list-style:none;padding:7px 24px 7px 10px;
+  border:1px solid #b5ceca;border-radius:7px;cursor:pointer;background:#fff;
+  color:#254f4b;font:inherit;min-width:0;line-height:1.35;
+}
+body #clientesView .client-multifilter > summary::-webkit-details-marker{display:none}
+body #clientesView .client-multifilter > summary::after{content:'\25be';position:absolute;right:9px;top:50%;transform:translateY(-50%)}
+body #clientesView .client-multifilter.has-selection > summary{border-color:#008b82;background:#e9f7f4}
+body #clientesView .client-multifilter > summary:focus-visible{outline:2px solid #008b82;outline-offset:2px}
+body #clientesView .client-filter-title{display:block;font-size:11px;font-weight:700}
+body #clientesView .client-filter-value{display:block;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body #clientesView .client-multifilter[open]{z-index:90}
+body #clientesView .client-filter-options{
+  position:absolute;right:0;top:calc(100% + 6px);z-index:91;
+  box-sizing:border-box;width:245px;max-width:calc(100vw - 40px);
+  max-height:55vh;overflow:auto;overscroll-behavior:contain;
+  margin:0;padding:8px;border:1px solid #b5ceca;border-radius:8px;
+  background:#fff;box-shadow:0 8px 24px rgba(20,54,51,.18);
+}
+body #clientesView .client-filter-options legend{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+body #clientesView .client-filter-options label{
+  display:flex;align-items:center;gap:9px;padding:8px 6px;
+  font-size:12px;font-weight:600;cursor:pointer;color:#254f4b;
+}
+body #clientesView .client-filter-options label:hover{background:#edf8f5;border-radius:4px}
+body #clientesView .client-filter-options input[type="checkbox"]{
+  width:16px!important;height:16px!important;min-width:16px!important;
+  padding:0!important;margin:0;accent-color:#008b82;flex:0 0 16px;
+}
+body #clientesView .client-filter-options button{margin-top:5px;width:100%;font-size:12px}
+body #clientesView #clientFiltersClear{grid-column:1 / -1;justify-self:end;font-size:12px;padding:5px 9px}
+body #clientesView #clientFiltersClear[hidden],body #clientesView #clientClassificationFilterWrap[hidden]{display:none!important}
+body #clientesView #clientClassificationLoadStatus{grid-column:1 / -1;font-size:12px;line-height:1.35;color:#874b26}
+body #clientesView #clientClassificationLoadStatus:empty{display:none}
+@media(max-width:1300px){
+  body #clientesView .client-filter-card .section-head.client-multifilter-toolbar{grid-template-columns:minmax(0,1fr);gap:12px!important}
+  body #clientesView .client-multifilter-toolbar > .client-search-group{max-width:none}
+}
+@media(max-width:600px){
+  body #clientesView .client-multifilter-toolbar > #clientClassificationFilterWrap{width:100%;gap:5px}
+  body #clientesView .client-multifilter-toolbar > .client-search-group{flex-wrap:wrap;gap:8px}
+  body #clientesView .client-search-group > div{flex:1 1 100%;min-width:0}
+  body #clientesView .client-multifilter > summary{padding:7px 17px 7px 6px}
+  body #clientesView .client-multifilter > summary::after{right:5px}
+  body #clientesView .client-filter-title{font-size:10px;overflow-wrap:anywhere}
+  body #clientesView .client-filter-value{font-size:11px}
+  body #clientesView #clientClassificationFilter .client-filter-options{left:0;right:auto}
+  body #clientesView #clientTariffFilter .client-filter-options{left:50%;right:auto;transform:translateX(-50%)}
 }

@@ -13,7 +13,7 @@ const styles = [...index.matchAll(/<link[^>]+href="([^"?]+)[^"]*"/g)]
 const html = index.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
   .replace(/<link\b[^>]*>/gi, '').replace(/<img\b[^>]*>/gi, '')
   + '<style>' + styles + '</style><style>#authGate{display:none!important}</style>';
-const modules = ['master-v2.js', 'client-search.js', 'client-classification.js', 'client-archive-integrated.js', 'ui-compact.js'];
+const modules = ['retailer-brand.js', 'client-list-filters.js', 'master-v2.js', 'client-search.js', 'client-classification.js', 'client-archive-integrated.js', 'ui-compact.js'];
 function bootstrap() {
   history.replaceState = () => {};
   history.pushState = () => {};
@@ -72,7 +72,7 @@ function bootstrap() {
     await page.evaluate(bootstrap);
     for (const file of modules) await page.addScriptTag({ content: source(file) });
     await page.click('.sidebar [data-view="clientes"]');
-    await page.waitForFunction(() => document.getElementById('clientClassificationFilter')?.disabled === false);
+    await page.waitForFunction(() => document.getElementById('clientClassificationFilterOptions')?.disabled === false);
     await settle();
     check(await page.locator('.no-client-alias > .client-tree-title:visible').count(), 0, 'native duplicate heading is actually hidden');
     for (const [id, label, border, ink] of [
@@ -117,10 +117,12 @@ function bootstrap() {
     await page.evaluate(() => window.EnergyMaster.refresh()); await settle();
     check(await badge('b').isVisible(), true, 'central rerender preserves visible badge');
     check(await page.locator('.private-client-classification').count(), 4, 'rerender has no duplicate badges');
-    await page.selectOption('#clientClassificationFilter', 'NEUTRAL'); await settle();
+    await page.locator('#clientClassificationFilter summary').click();
+    await page.locator('#clientClassificationFilter input[value="NEUTRAL"]').check();
+    await page.locator('#clientClassificationFilter summary').press('Escape'); await settle();
     check(await badge('c').isVisible(), true, 'group member matching classification remains visible');
     check(await badge('d').isVisible(), false, 'other group member is filtered out');
-    await page.selectOption('#clientClassificationFilter', '');
+    await page.click('#clientFiltersClear');
     await page.fill('#clientSearch', 'TITULAR SINTETICO c'); await settle();
     check(await badge('c').isVisible(), true, 'name search keeps label visible');
     check(await badge('d').isVisible(), false, 'name search excludes other holder');

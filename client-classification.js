@@ -5,6 +5,11 @@
   const classifications = new Map();
   const editors = new Map();
   const pending = new Set();
+  const filterGroups = new Map();
+  const selectedFilters = {classification: [], tariff: [], retailer: []};
+  let retryTimer = null;
+  let retryAttempt = 0;
+  const retryDelays = [1000, 3000, 8000];
   const $ = (selector) => document.querySelector(selector);
   const supplies = () => window.EnergyMaster?.all?.() || [];
   const normalize = value => String(value ?? '').trim().toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
@@ -70,25 +75,79 @@
     applyFilter();
   }
   function applyFilter() {
-    const value = internal() && loaded ? $('#clientClassificationFilter')?.value || '' : '';
+    const enabled = internal();
+    const active = enabled && Object.values(selectedFilters).some(values => values.length);
     const grid = $('#companyGrid');
     const searching = Boolean($('#clientSearch')?.value.trim());
-    const visibleMatch = row => row.dataset.classificationFiltered === 'false' && (!searching || (!row.hidden && !row.closest('.holder-folder')?.hidden));
+    const all = supplies();
+    const byId = new Map(all.filter(s => s.supplyId).map(s => [s.supplyId, s]));
+    const byCups = new Map(all.filter(s => s.cups).map(s => [cupsKey(s.cups), s]));
+    const searchVisible = row => !searching || (!row.hidden && !row.closest('.holder-folder')?.hidden);
+    const visibleMatch = row => row.dataset.classificationFiltered !== 'true' && searchVisible(row);
     grid?.querySelectorAll('[data-classification-filtered]').forEach(node => delete node.dataset.classificationFiltered);
-    if(value) grid?.querySelectorAll('.company-card-tree').forEach(card => {
+    if(active) grid?.querySelectorAll('.company-card-tree').forEach(card => {
       const rows = [...card.querySelectorAll('.holder-supply-row')];
-      for(const row of rows) row.dataset.classificationFiltered = String(classifications.get(row.dataset.historyClientId) !== value);
+      for(const row of rows) {
+        const supply = byId.get(row.dataset.historySupplyId) || byCups.get(cupsKey(row.dataset.cups));
+        const clientId = row.dataset.historyClientId || supply?.clientId;
+        const match = window.IBTClientListFilters?.matches(supply, classifications.get(clientId), selectedFilters, loaded) === true;
+        row.dataset.classificationFiltered = String(!match);
+      }
       card.querySelectorAll('.holder-folder').forEach(folder => {
         folder.dataset.classificationFiltered = String(![...folder.querySelectorAll('.holder-supply-row')].some(visibleMatch));
       });
+      // Member headings follow the matching supplies, not a match in a different member.
       card.querySelectorAll('.client-group-member').forEach(member => {
-        member.dataset.classificationFiltered = String(member.dataset.privateClassifications !== value);
+        member.dataset.classificationFiltered = String(!rows.some(row => {
+          const supply = byId.get(row.dataset.historySupplyId) || byCups.get(cupsKey(row.dataset.cups)) ||
+            all.find(s => s.clientId === row.dataset.historyClientId);
+          return normalize(supply?.client) === normalize(member.dataset.clientName) && visibleMatch(row);
+        }));
       });
       card.dataset.classificationFiltered = String(!rows.some(visibleMatch));
     });
     const empty = $('#clientSearchEmptyMessage');
-    if(empty) empty.hidden = !(value || searching) || [...grid?.querySelectorAll('.company-card-tree') || []].some(card => !card.hidden && card.dataset.classificationFiltered !== 'true');
+    if(empty) {
+      const unknown = enabled && selectedFilters.classification.length && !loaded;
+      const message = unknown ? 'Clasificaciones no disponibles. No se pueden confirmar las coincidencias.' :
+        'No hay clientes o suministros que coincidan con la b\u00fasqueda y los filtros.';
+      if(empty.textContent !== message) empty.textContent = message;
+      empty.hidden = !(active || searching) || [...grid?.querySelectorAll('.company-card-tree') || []]
+        .some(card => !card.hidden && card.dataset.classificationFiltered !== 'true');
+    }
     window.dispatchEvent(new Event('ibt-client-classification-filter-changed'));
+  }
+  function updateFilterLabels() {
+    for(const [kind, group] of filterGroups) {
+      const values = selectedFilters[kind];
+      const text = !values.length ? 'Todas' : values.length === 1 ? group.labels.get(values[0]) : values.length + ' seleccionadas';
+      if(group.caption.textContent !== text) group.caption.textContent = text;
+      group.summary.title = group.title + ': ' + (values.length ? values.map(value => group.labels.get(value)).join(', ') : 'Todas');
+      group.root.classList.toggle('has-selection', values.length > 0);
+      for(const input of group.inputs) input.checked = values.includes(input.value);
+    }
+    const clear = $('#clientFiltersClear');
+    if(clear) clear.hidden = !Object.values(selectedFilters).some(values => values.length);
+  }
+  function clearFilters() {
+    for(const kind of Object.keys(selectedFilters)) selectedFilters[kind] = [];
+    updateFilterLabels();applyFilter();
+  }
+  function cancelRetry() {
+    if(retryTimer !== null) clearTimeout(retryTimer);
+    retryTimer = null;
+  }
+  function scheduleRetry() {
+    if(!internal() || retryTimer !== null || retryAttempt >= retryDelays.length) return;
+    const epoch = generation;
+    retryTimer = setTimeout(() => {
+      retryTimer = null;
+      if(epoch === generation && internal()) load();
+    }, retryDelays[retryAttempt++]);
+  }
+  function recoverClassification() {
+    if(!internal() || loaded || loading || pending.size) return;
+    cancelRetry();retryAttempt = 0;load();
   }
   function scheduleRender() {
     if(refreshScheduled) return;
@@ -99,15 +158,18 @@
     const enabled = internal();
     const wrapper = $('#clientClassificationFilterWrap');
     if(wrapper) wrapper.hidden = !enabled;
-    const filter = $('#clientClassificationFilter');
-    if(filter) filter.disabled = !enabled || !loaded;
+    for(const [kind, group] of filterGroups) {
+      group.fields.disabled = !enabled || (kind === 'classification' && !loaded);
+      group.root.setAttribute('aria-busy', String(kind === 'classification' && loading));
+      if(!enabled) group.root.open = false;
+    }
     for(const editor of editors.values()) {
       editor.field.hidden = !enabled;
       editor.select.disabled = !enabled || !loaded || !editor.clientId || pending.has(editor.clientId);
       editor.button.disabled = editor.select.disabled;
     }
     if(!enabled) {
-      if(filter) filter.value = '';
+      clearFilters();
       for(const editor of editors.values()) {
         editor.clientId = '';
         editor.revision++;
@@ -139,7 +201,8 @@
     syncControls();
   }
   async function load() {
-    if(!internal() || !window.ibtSupabase || pending.size) return;
+    if(!internal() || !window.ibtSupabase || pending.size || loading) return;
+    cancelRetry();
     const epoch = generation, token = ++request;
     loading = true;
     loaded = false;
@@ -161,12 +224,15 @@
         if(data.length < 200) break;
       }
       next.forEach((value,id) => classifications.set(id,value));
-      loaded = true;
+      loaded = true;retryAttempt = 0;
       if(status) status.textContent = '';
     } catch(error) {
       if(epoch !== generation || token !== request) return;
       classifications.clear();
-      if(status) status.textContent = 'No se pudieron cargar las clasificaciones. Pulsa Recargar.';
+      if(status) status.textContent = retryAttempt < retryDelays.length
+        ? 'No se pudieron cargar las clasificaciones. Reintentando autom\u00e1ticamente...'
+        : 'Clasificaciones no disponibles. Se reintentar\u00e1 al volver a la ventana o abrir un filtro.';
+      scheduleRetry();
     } finally {
       if(epoch === generation && token === request) {
         loading = false;
@@ -200,8 +266,9 @@
       if(epoch !== generation || !internal()) return;
       loaded = false;
       classifications.clear();
-      if(editor.revision === revision) editor.note.textContent = 'No se pudo confirmar el guardado. Recarga antes de reintentar.';
-      if($('#clientClassificationLoadStatus')) $('#clientClassificationLoadStatus').textContent = 'Guardado sin confirmar. Pulsa Recargar.';
+      if(editor.revision === revision) editor.note.textContent = 'No se pudo confirmar el guardado. Comprobando el estado autom\u00e1ticamente...';
+      if($('#clientClassificationLoadStatus')) $('#clientClassificationLoadStatus').textContent = 'Guardado sin confirmar. Comprobando el estado autom\u00e1ticamente...';
+      retryAttempt = 0;scheduleRetry();
       scheduleRender();
     } finally {
       if(epoch === generation) {pending.delete(selectionId);syncControls();}
@@ -246,28 +313,73 @@
     profile = next || null;
     generation++;request++;
     loaded = false;loading = false;
+    cancelRetry();retryAttempt = 0;
     classifications.clear();pending.clear();
-    if($('#clientClassificationFilter')) $('#clientClassificationFilter').value = '';
+    clearFilters();
     for(const editor of editors.values()) {editor.clientId='';editor.revision++;editor.select.value='';editor.note.textContent='';}
     syncControls();renderBadges();
     if(internal()) load();
   }
-  function init() {
-    const filters = $('#clientSearch')?.parentElement;
-    if(filters) {
-      const wrapper = document.createElement('div');
-      wrapper.id = 'clientClassificationFilterWrap';wrapper.className='client-classification-filter';wrapper.hidden=true;
-      const label = document.createElement('label');label.textContent='Clasificaci\u00f3n interna ';
-      const select = document.createElement('select');select.id='clientClassificationFilter';
-      select.setAttribute('aria-label','Filtrar por clasificaci\u00f3n interna');
-      select.add(new Option('Todas las clasificaciones',''));
-      VALUES.forEach(value => select.add(new Option(value,value)));
-      select.addEventListener('change',applyFilter);label.appendChild(select);
-      const retry=document.createElement('button');retry.type='button';retry.className='secondary';retry.textContent='Recargar';retry.id='clientClassificationReload';
-      retry.addEventListener('click',() => {if(!loading) load();});
-      const status=document.createElement('small');status.id='clientClassificationLoadStatus';status.setAttribute('role','status');
-      wrapper.append(label,retry,status);filters.appendChild(wrapper);
+  function mountFilters() {
+    const input = $('#clientSearch'), toolbar = input?.parentElement;
+    if(!toolbar || $('#clientClassificationFilterWrap')) return;
+    toolbar.classList.add('client-multifilter-toolbar');
+    const searchGroup = document.createElement('div');searchGroup.className = 'client-search-group';
+    const heading = [...toolbar.children].find(node => node !== input);
+    toolbar.insertBefore(searchGroup, toolbar.firstChild);
+    if(heading) searchGroup.appendChild(heading);
+    searchGroup.appendChild(input);
+    const wrapper = document.createElement('div');
+    wrapper.id = 'clientClassificationFilterWrap';wrapper.className='client-classification-filter';wrapper.hidden=true;
+    const definitions = [
+      ['classification','clientClassificationFilter','Clasificaci\u00f3n',VALUES.map(value => [value,value]).concat([['UNCLASSIFIED','Sin clasificar']])],
+      ['tariff','clientTariffFilter','Tarifa',[['2.0','2.0'],['3.0','3.0'],['6.1','6.1']]],
+      ['retailer','clientRetailerFilter','Comercializadora',[['FENIE','Fen\u00ede'],['BT','Energ\u00eda BT'],['OTHER','Otras comercializadoras']]],
+    ];
+    for(const [kind,id,title,options] of definitions) {
+      const root = document.createElement('details');root.id=id;root.className='client-multifilter';
+      const summary = document.createElement('summary');summary.setAttribute('aria-controls',id+'Options');
+      const label = document.createElement('span');label.className='client-filter-title';label.textContent=title;
+      const caption = document.createElement('span');caption.className='client-filter-value';caption.textContent='Todas';
+      summary.append(label,caption);
+      const fields = document.createElement('fieldset');fields.id=id+'Options';fields.className='client-filter-options';
+      const legend=document.createElement('legend');legend.textContent=title+': selecci\u00f3n m\u00faltiple';fields.appendChild(legend);
+      const inputs=[];
+      for(const [value,text] of options) {
+        const option=document.createElement('label'),box=document.createElement('input'),name=document.createElement('span');
+        box.type='checkbox';box.value=value;box.dataset.clientFilter=kind;
+        name.textContent=text;option.append(box,name);fields.appendChild(option);inputs.push(box);
+        box.addEventListener('change',() => {
+          selectedFilters[kind]=inputs.filter(item => item.checked).map(item => item.value);
+          updateFilterLabels();applyFilter();recoverClassification();
+        });
+      }
+      const clear=document.createElement('button');clear.type='button';clear.className='secondary';clear.textContent='Quitar selecci\u00f3n';
+      clear.addEventListener('click',() => {selectedFilters[kind]=[];updateFilterLabels();applyFilter();});fields.appendChild(clear);
+      root.append(summary,fields);wrapper.appendChild(root);
+      filterGroups.set(kind,{root,summary,fields,caption,inputs,labels:new Map(options),title});
+      root.addEventListener('toggle',() => {
+        if(!root.open) return;
+        for(const other of filterGroups.values()) if(other.root!==root) other.root.open=false;
+        recoverClassification();
+      });
     }
+    const clear=document.createElement('button');clear.id='clientFiltersClear';clear.type='button';clear.className='secondary';
+    clear.textContent='Limpiar filtros';clear.hidden=true;clear.addEventListener('click',clearFilters);
+    const status=document.createElement('small');status.id='clientClassificationLoadStatus';status.setAttribute('role','status');status.setAttribute('aria-live','polite');
+    wrapper.append(clear,status);toolbar.appendChild(wrapper);
+    document.addEventListener('click',event => {
+      for(const group of filterGroups.values()) if(group.root.open && !group.root.contains(event.target)) group.root.open=false;
+    });
+    document.addEventListener('keydown',event => {
+      if(event.key!=='Escape') return;
+      for(const group of filterGroups.values()) if(group.root.open) {group.root.open=false;group.summary.focus();event.preventDefault();}
+    });
+    window.addEventListener('online',recoverClassification);
+    window.addEventListener('focus',recoverClassification);
+  }
+  function init() {
+    mountFilters();
     mountEditors();
     $('#clientSearch')?.addEventListener('input',applyFilter);
     // The holder editor is attached lazily. Observe direct additions only, not the whole UI subtree.

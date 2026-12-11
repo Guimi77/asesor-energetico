@@ -58,20 +58,29 @@ const fs = require('node:fs');
       window.drawGrid();
     });
     await page.addScriptTag({path:'client-search.js'});
+    await page.addScriptTag({path:'retailer-brand.js'});
+    await page.addScriptTag({path:'client-list-filters.js'});
     await page.addScriptTag({path:'client-classification.js'});
-    const ready=()=>page.waitForFunction(()=>!document.querySelector('#clientClassificationFilter').disabled);
+    const ready=()=>page.waitForFunction(()=>!document.querySelector('#clientClassificationFilterOptions').disabled);
     const flush=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    const chooseClassification=async value=>{
+      await page.evaluate(()=>document.querySelector('#clientClassificationFilter').open=true);
+      for(const checkbox of await page.locator('#clientClassificationFilter input:checked').all()) await checkbox.uncheck();
+      if(value) await page.locator('#clientClassificationFilter input[value="'+value+'"]').check();
+      await page.locator('#clientClassificationFilter summary').press('Escape');
+      await flush();
+    };
     await ready();await flush();
     check(await page.locator('.private-client-classification').allTextContents(),['FAMILIAR','AMIGO','NEUTRAL','ENEMIGO'],'badges and duplicate-name identity');
     const colors=await page.locator('.private-client-classification').evaluateAll(nodes=>nodes.map(n=>getComputedStyle(n).borderColor));
     check(colors,['rgb(185, 28, 28)','rgb(234, 88, 12)','rgb(202, 138, 4)','rgb(21, 128, 61)'],'requested colors');
-    await page.selectOption('#clientClassificationFilter','FAMILIAR');
+    await chooseClassification('FAMILIAR');
     check(await page.locator('.company-card-tree:visible').count(),1,'one matching group');
     check(await page.locator('.holder-supply-row:visible').allTextContents(),['Synthetic Supply a'],'other grouped client not included');
     await page.fill('#clientSearch','Supply b');
     check(await page.locator('.company-card-tree:visible').count(),0,'search AND classification intersect per client');
     check(await page.locator('#clientSearchEmptyMessage').isVisible(),true,'empty status reflects both filters');
-    await page.fill('#clientSearch','');await page.selectOption('#clientClassificationFilter','');
+    await page.fill('#clientSearch','');await chooseClassification('');
     check(await page.locator('.company-card-tree:visible').count(),4,'clear filters restores unclassified');
     await page.evaluate(()=>window.openSupply('a'));await flush();
     check(await page.inputValue('#clientClassificationSelect'),'FAMILIAR','editor initial value');
@@ -118,9 +127,9 @@ const fs = require('node:fs');
     check(await page.locator('#clientClassificationFilterWrap').isVisible(),true,'staff controls enabled');
     // Read failure is not presented as an empty successful load and can be retried.
     await page.evaluate(()=>{window.failRead=true;window.changeRole('staff','synthetic-failure');});await flush();
-    check(await page.locator('#clientClassificationFilter').isDisabled(),true,'read failure fail closed');
-    check((await page.locator('#clientClassificationLoadStatus').textContent()).includes('Recargar'),true,'retry feedback');
-    await page.click('#clientClassificationReload');await ready();
+    check(await page.locator('#clientClassificationFilterOptions input').first().isDisabled(),true,'read failure fail closed');
+    check((await page.locator('#clientClassificationLoadStatus').textContent()).includes('autom'),true,'automatic retry feedback');
+    await ready(); // Automatic recovery replaces the removed manual reload button.
     // Read all pages, not only the API default page.
     await page.evaluate(()=>{
       window.testStore=Object.fromEntries(Array.from({length:401},(_,i)=>['synthetic-extra-'+String(i).padStart(4,'0'),'NEUTRAL']));
@@ -131,9 +140,10 @@ const fs = require('node:fs');
     // Lost write response must not claim either success or that nothing changed.
     await page.evaluate(()=>{window.openSupply('z');window.failSave=true;});await flush();
     await page.selectOption('#clientClassificationSelect','FAMILIAR');await page.click('#clientClassificationSave');await flush();
-    check(await page.locator('#clientClassificationSave').isDisabled(),true,'unconfirmed write requires reload');
+    check(await page.locator('#clientClassificationSave').isDisabled(),true,'unconfirmed write disables save until automatic verification');
     check((await page.locator('#clientClassificationStatus').textContent()).includes('confirmar'),true,'truthful uncertain-write status');
-    await page.click('#clientClassificationReload');await ready();await flush();
+    await ready(); // Automatic recovery replaces the removed manual reload button.
+    await flush();
     check(await page.inputValue('#clientClassificationSelect'),'FAMILIAR','retry reads committed server truth');
     await page.emulateMedia({media:'print'});
     check(await page.locator('.private-client-classification:visible').count(),0,'private labels excluded from printing');
