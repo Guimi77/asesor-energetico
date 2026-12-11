@@ -18,4 +18,4 @@ jobs:
         with:
           node-version: '22'
       - run: node --check client-classification.js
-      - run: node --test tests/client-classification.test.cjs tests/auth-client-access.test.cjs tests/client-contact-details.test.cjs tests/client-alerts-pdf-report.test.cjs tests/client-report-export.test.cjs tests/privacy-scanner.test.cjs
+      - run: node --test tests/client-classification.test.cjs tests/auth-confirmation-redirect.test.cjs tests/client-contact-details.test.cjs tests/client-alerts-pdf-report.test.cjs tests/client-report-export.test.cjs tests/privacy-scanner.test.cjs
