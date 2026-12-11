@@ -1,0 +1,21 @@
+name: Private client classification regression
+on:
+  pull_request:
+    paths:
+      - 'client-classification.js'
+      - 'client-classification.css'
+      - 'index.html'
+      - 'tests/client-classification.test.cjs'
+      - 'supabase/migrations/20261211110000_private_client_relationship_classifications.sql'
+      - '.github/workflows/private-client-classification.yml'
+  workflow_dispatch:
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check client-classification.js
+      - run: node --test tests/client-classification.test.cjs tests/auth-client-access.test.cjs tests/client-contact-details.test.cjs tests/client-alerts-pdf-report.test.cjs tests/client-report-export.test.cjs tests/privacy-scanner.test.cjs
