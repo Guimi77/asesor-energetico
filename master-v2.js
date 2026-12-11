@@ -714,6 +714,12 @@
         window.IBTSupplyWork?.open?.(button.dataset.workSupplyId,button.dataset.workCups);
       };
     });
+    grid.querySelectorAll('.sim-supply').forEach((button) => {
+      button.onclick = (event) => {
+        event.preventDefault();event.stopPropagation();
+        window.IBTSimulator?.openForSupply?.(supplies.find(s => cupsKey(s.cups) === cupsKey(button.dataset.cups)));
+      };
+    });
     grid.querySelectorAll('.edit-supply-tree').forEach((button) => {
       button.onclick = () => editSupply(button.dataset.cups);
     });

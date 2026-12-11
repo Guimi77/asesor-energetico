@@ -449,6 +449,7 @@
       }
       const actions = [
         ['.edit-supply-tree','Editar suministro'],
+        ['.sim-supply','Simular precios'],
         ['.manage-supply-work','Nueva gestión'],
         ['.integrated-supply-archive','Archivar suministro'],
         ['.integrated-supply-purge','Eliminar suministro'],

@@ -5,10 +5,48 @@
  const $=id=>document.getElementById(id);
  const allowed=()=>['admin','staff'].includes(window.ibtCurrentProfile?.role) &&
    window.ibtCurrentProfile?.active!==false;
- let epoch=0,review=null;
+ let epoch=0,review=null,dropRead=null;
  const stamp=()=>JSON.stringify([...( $('simPdf')?.files||[])].map(f=>[f.name,f.size,f.lastModified]));
  const context=()=>JSON.stringify(window.IBTSimulator?.context?.()||null);
  const status=t=>{if($('simPdfReviewStatus'))$('simPdfReviewStatus').textContent=t};
+ function fileError(files){
+   if(!files.length)return 'Selecciona uno o varios PDF.';
+   if(files.length>12 || files.some(f=>!f.name.toLowerCase().endsWith('.pdf')||f.size<1||f.size>15*1024*1024) ||
+     files.reduce((total,f)=>total+f.size,0)>45*1024*1024)
+     return 'Selecciona como máximo 12 PDF, hasta 15 MB cada uno y 45 MB en total. No se ha cargado la selección.';
+   return '';
+ }
+ function bindDrop(){
+   const zone=$('simPdfDrop'),root=$('simulatorMount');
+   if(!zone||!root)return;
+   const expand=()=>{const details=$('simPdf')?.closest('details');if(details)details.open=true;};
+   zone.onclick=()=>{if(allowed()){expand();$('simPdf')?.click();}};
+   zone.onkeydown=event=>{if(['Enter',' '].includes(event.key)){event.preventDefault();zone.click();}};
+   const filesEvent=event=>Array.from(event.dataTransfer?.types||[]).includes('Files');
+   root.ondragenter=root.ondragover=event=>{
+     if(!allowed()||!filesEvent(event))return;
+     event.preventDefault();event.stopPropagation();
+     event.dataTransfer.dropEffect='copy';zone.classList.add('drag');
+   };
+   root.ondragleave=event=>{if(!root.contains(event.relatedTarget))zone.classList.remove('drag');};
+   root.ondrop=event=>{
+     if(!filesEvent(event))return;
+     event.preventDefault();event.stopPropagation();zone.classList.remove('drag');
+     if(!allowed())return;
+     expand();
+     const files=Array.from(event.dataTransfer.files||[]),error=fileError(files);
+     if(error){status(error);return;}
+     // Use the same input/change/review pipeline as the file picker. A drop
+     // starts local parsing, never applies data or writes to master/history.
+     try{
+       const transfer=new DataTransfer();files.forEach(file=>transfer.items.add(file));
+       $('simPdf').files=transfer.files;
+       $('simPdf').dispatchEvent(new Event('change',{bubbles:true}));
+       if($('simPdfRead').disabled)dropRead={files:stamp(),context:context()};
+       else void readFiles();
+     }catch(error){status('No se pudo cargar el arrastre. Usa el selector de archivos.');}
+   };
+ }
  function mount(){
    if(!allowed()||$('simPdfRead')||!$('simPdfStatus'))return;
    const box=document.createElement('section');
@@ -20,10 +58,11 @@
    $('simPdfStatus').after(box);
    $('simPdfRead').addEventListener('click',()=>void readFiles());
    $('simPdfApply').addEventListener('click',apply);
+   bindDrop();
  }
  function clear({notify=false}={}){
    epoch++;
-   review=null;
+   review=null;dropRead=null;
    if($('simPdfApply'))$('simPdfApply').disabled=true;
    if($('simPdfReviewList'))$('simPdfReviewList').replaceChildren();
    if(notify)status('PDF pendientes de lectura y revisión. Sin cambios en facturas ni histórico.');
@@ -80,11 +119,8 @@
    if(!readButton || readButton.disabled)return;
    clear();
    const token=epoch,files=[...($('simPdf')?.files||[])],fileStamp=stamp(),ctxStamp=context();
-   if(!files.length){status('Selecciona uno o varios PDF.');return;}
-   if(files.length>12 || files.some(f=>!f.name.toLowerCase().endsWith('.pdf')||f.size<1||f.size>15*1024*1024) ||
-     files.reduce((total,f)=>total+f.size,0)>45*1024*1024){
-     status('Selecciona como máximo 12 PDF, hasta 15 MB cada uno y 45 MB en total.');return;
-   }
+   const error=fileError(files);
+   if(error){status(error);return;}
    const reader=window.IBTInvoiceReader,adapter=window.EBTSimulatorInvoiceAdapter;
    if(!reader?.readOnly||!adapter?.aggregate){
      status('El lector común de facturas no está disponible. No se ha aplicado ningún dato.');return;
@@ -121,6 +157,8 @@
    }finally{
      // Selection changes invalidate the result, not this button's completion.
      if($('simPdfRead')===readButton)readButton.disabled=false;
+     const pending=dropRead;dropRead=null;
+     if(pending && allowed() && pending.files===stamp() && pending.context===context())void readFiles();
    }
  }
  function apply(){
