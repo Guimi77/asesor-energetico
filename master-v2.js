@@ -42,6 +42,7 @@
     cups: ['Suministros / CUPS', 'Consulta y edita todos los puntos de suministro de tus clientes.', 'Maestro energético'],
     historico: ['Histórico energético', 'Memoria de facturas, análisis, recomendaciones y actuaciones por cliente y CUPS.', 'Memoria energética'],
     settings: ['Configuración', 'Ajustes globales del Asesor Energético.', 'Administración'],
+    simulador: ['Simulador EBT', 'Comparativas comerciales privadas sin modificar los datos originales.', 'Herramientas comerciales'],
   };
 
   const norm = (value) => String(value ?? '').trim();
@@ -538,7 +539,7 @@
               `<span class="client-data-detail"><span class="client-data-label">${esc(label)}</span><span class="client-data-value">${esc(value)}</span></span>`
             ).join('');
             const workButton = internal && supply.supplyId ? `<button type="button" class="secondary manage-supply-work" data-work-supply-id="${esc(supply.supplyId)}" data-work-cups="${esc(supply.cups)}">Gestiones</button>` : '';
-            return `<div class="holder-supply-row ${supply.clientId && supply.supplyId ? 'holder-supply-history-link' : ''}" data-cups="${esc(supply.cups)}" ${supply.clientId && supply.supplyId ? `data-history-client-id="${esc(supply.clientId)}" data-history-supply-id="${esc(supply.supplyId)}" data-history-available="true"` : ''}><div><button type="button" class="supply-name-link" aria-label="Ver histórico de ${esc(title)}"><b>${esc(title)}</b></button><small>${esc(supply.cups)} · ${esc(city)} · ${esc(tariff)} · ${esc(contract)}</small><div class="supply-current-retailer"><span class="supply-current-retailer-label">Comercializadora:</span><strong class="supply-retailer-name ${retailerColorClass(retailer)}">${esc(retailer)}</strong>${manualTag}</div></div><div class="supply-data-column">${internal && supplyDetailHtml ? `<button type="button" class="supply-data-link" data-cups="${esc(supply.cups)}" title="Editar suministro" aria-label="Editar datos del suministro ${esc(title)}">${supplyDetailHtml}</button>` : supplyDetailHtml}</div><div class="supply-work-column">${workMark}</div><div class="supply-action-column">${workButton}<button class="secondary edit-supply-tree" data-cups="${esc(supply.cups)}">Editar</button></div></div>`;
+            return `<div class="holder-supply-row ${supply.clientId && supply.supplyId ? 'holder-supply-history-link' : ''}" data-cups="${esc(supply.cups)}" ${supply.clientId && supply.supplyId ? `data-history-client-id="${esc(supply.clientId)}" data-history-supply-id="${esc(supply.supplyId)}" data-history-available="true"` : ''}><div><button type="button" class="supply-name-link" aria-label="Ver histórico de ${esc(title)}"><b>${esc(title)}</b></button><small>${esc(supply.cups)} · ${esc(city)} · ${esc(tariff)} · ${esc(contract)}</small><div class="supply-current-retailer"><span class="supply-current-retailer-label">Comercializadora:</span><strong class="supply-retailer-name ${retailerColorClass(retailer)}">${esc(retailer)}</strong>${manualTag}</div></div><div class="supply-data-column">${internal && supplyDetailHtml ? `<button type="button" class="supply-data-link" data-cups="${esc(supply.cups)}" title="Editar suministro" aria-label="Editar datos del suministro ${esc(title)}">${supplyDetailHtml}</button>` : supplyDetailHtml}</div><div class="supply-work-column">${workMark}</div><div class="supply-action-column">${workButton}${internal ? `<button type="button" class="secondary sim-supply" data-cups="${esc(supply.cups)}">Simular precios</button>` : ""}<button class="secondary edit-supply-tree" data-cups="${esc(supply.cups)}">Editar</button></div></div>`;
           }).join('');
 
           const holderContactBits = internal ? [
@@ -732,11 +733,14 @@
     const list = supplies.filter((supply) => Object.values(supply).join(' ').toLowerCase().includes(needle));
 
     body.innerHTML = list.length
-      ? list.map((supply) => `<tr><td><span class="status ${String(supply.status).toUpperCase() === 'ACTIVO' ? 'ok' : 'review'}">${esc(supply.status)}</span></td><td><strong>${esc(supply.client)}</strong></td><td>${esc(supply.holder || '—')}</td><td>${esc(supply.cups)}</td><td>${esc(supply.address || (internal ? editableSupplyName(supply) : supply.name) || '—')}</td><td>${esc(displaySupplyCity(supply) || '—')}</td><td>${esc(supply.tariff || '—')}</td><td>${esc(supply.contract || '—')}</td><td><button class="secondary edit-supply" data-cups="${esc(supply.cups)}">Editar</button></td></tr>`).join('')
+      ? list.map((supply) => `<tr><td><span class="status ${String(supply.status).toUpperCase() === 'ACTIVO' ? 'ok' : 'review'}">${esc(supply.status)}</span></td><td><strong>${esc(supply.client)}</strong></td><td>${esc(supply.holder || '—')}</td><td>${esc(supply.cups)}</td><td>${esc(supply.address || (internal ? editableSupplyName(supply) : supply.name) || '—')}</td><td>${esc(displaySupplyCity(supply) || '—')}</td><td>${esc(supply.tariff || '—')}</td><td>${esc(supply.contract || '—')}</td><td><button class="secondary edit-supply" data-cups="${esc(supply.cups)}">Editar</button>${internal ? `<button type="button" class="secondary sim-supply" data-cups="${esc(supply.cups)}">Simular precios</button>` : ""}</td></tr>`).join('')
       : `<tr class="empty"><td colspan="9">${supplies.length ? 'No hay suministros que coincidan con la búsqueda.' : 'Añade un cliente o importa el maestro.'}</td></tr>`;
 
     body.querySelectorAll('.edit-supply').forEach((button) => {
       button.onclick = () => editSupply(button.dataset.cups);
+    });
+    body.querySelectorAll('.sim-supply').forEach((button) => {
+      button.onclick = () => window.IBTSimulator?.openForSupply?.(supplies.find(s => cupsKey(s.cups) === cupsKey(button.dataset.cups)));
     });
   }
 

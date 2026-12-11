@@ -1,0 +1,291 @@
+'use strict';
+// Real Auth + PostgREST + PostgreSQL + Chromium, in an unlinked local Supabase stack.
+// Real simulator modules, synthetic identities/prices only. No hosted credentials.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const http = require('node:http');
+const { randomUUID } = require('node:crypto');
+const { Client } = require('pg');
+const { createClient } = require('@supabase/supabase-js');
+const { chromium } = require('playwright');
+const { buildSync } = require('esbuild');
+const root = path.join(__dirname, '..');
+const config = JSON.parse(fs.readFileSync(process.env.EBT_LOCAL_STACK_CONFIG, 'utf8'));
+const api = new URL(config.API_URL), database = new URL(config.DB_URL);
+assert.ok(['localhost','127.0.0.1'].includes(api.hostname) && api.port === '54321', 'Local API only');
+assert.ok(['localhost','127.0.0.1'].includes(database.hostname) && database.port === '54322', 'Local DB only');
+assert.ok(config.ANON_KEY && config.SERVICE_ROLE_KEY, 'Local stack keys required');
+const adminApi = createClient(api.href, config.SERVICE_ROLE_KEY, { auth: { persistSession:false, autoRefreshToken:false } });
+const db = new Client({ connectionString: config.DB_URL });
+const password = 'Synthetic-QA-' + randomUUID();
+const actors = {};
+const migrations = [
+  'tests/master-supply-edit-fixture.sql',
+  'supabase/migrations/20260918123000_add_client_supply_aliases.sql',
+  'supabase/migrations/20260929093000_safe_holder_reassignment.sql',
+  'supabase/migrations/20260925094000_central_master_writes.sql',
+  'supabase/migrations/20261001071500_persist_client_type.sql',
+  'supabase/migrations/20261001104000_canonical_cups_identity.sql',
+  'supabase/migrations/20261117113606_add_private_client_contact_details.sql',
+  'supabase/migrations/20261117121000_holder_billing_profiles_inheritance.sql',
+  'supabase/migrations/20261117110000_manual_supply_retailer.sql',
+  'supabase/migrations/20261118113000_supply_portfolios.sql',
+  'supabase/migrations/20261119104956_holder_commercial_portfolio_assignment.sql',
+  'supabase/migrations/20261119114837_explicit_empty_supply_and_holder_fields.sql',
+  'supabase/migrations/20261210144500_private_sea_tariff_catalog.sql',
+  'supabase/migrations/20261210150500_private_ebt_simulations.sql',
+  'supabase/migrations/20261210153500_private_ebt_possible_clients.sql'
+];
+const scripts = ['simulator-core.js','simulator-invoice-adapter.js','simulator-tariff-ui.js',
+  'simulator-ui.js','simulator-pdf-ui.js','simulator-candidate-ui.js'];
+let browser, server;
+async function setup() {
+  await db.connect();
+  assert.equal((await db.query("select to_regclass('public.profiles') as existing")).rows[0].existing, null,
+    'Refusing to alter a stack that already contains application profiles');
+  for (const [i,name] of ['admin','staff','client','inactive'].entries()) {
+    const email = 'simulator-qa-' + name + '@example.com';
+    const { data,error } = await adminApi.auth.admin.createUser({ email,password,email_confirm:true });
+    if (error) throw error;
+    actors[name] = { id:data.user.id,email,fixture:'10000000-0000-4000-8000-00000000000'+(i+1) };
+  }
+  let fixture = fs.readFileSync(path.join(root,'tests/holder-portfolio-fixture.sql'),'utf8');
+  const remove = (expression) => {
+    assert.ok(expression.test(fixture), 'Expected auth-only fixture fragment is missing');
+    fixture=fixture.replace(expression,'');
+  };
+  // Retain every application table and invariant; use actual Auth tables/functions
+  // and actual users instead of the standalone SQL fixture's auth substitutes.
+  remove(/create schema auth;/);
+  remove(/create table auth\.users\(id uuid primary key\);/);
+  remove(/create function auth\.uid\(\)[\s\S]*?\$\$;/);
+  remove(/insert into auth\.users\(id\) values[\s\S]*?;/);
+  for (const actor of Object.values(actors)) fixture=fixture.replaceAll(actor.fixture,actor.id);
+  await db.query('begin');
+  try {
+    await db.query(fixture);
+    for (const file of migrations) await db.query(fs.readFileSync(path.join(root,file),'utf8'));
+    await db.query(`
+      alter table public.profiles enable row level security;
+      create policy qa_profile_self on public.profiles for select to authenticated using ((select auth.uid())=id);
+      grant select on public.profiles to authenticated;
+      alter table public.invoices add column invoice_number text, add column billing_days integer,
+        add column tariff text, add column consumption_kwh numeric,
+        add column energy_cost_eur numeric, add column power_cost_eur numeric;
+      alter table public.invoice_energy_periods add column consumption_kwh numeric, add column energy_cost_eur numeric;
+      create table public.invoice_power_periods(invoice_id uuid references public.invoices,
+        period integer, contracted_kw numeric, billed_power_eur numeric);
+      update public.invoices set invoice_number='TEST-SIM-1',billing_start='2026-11-01',billing_end='2026-12-01',
+        billing_days=30,tariff='2.0TD',consumption_kwh=600,energy_cost_eur=120,power_cost_eur=50
+        where id='50000000-0000-4000-8000-000000000001';
+      delete from public.invoice_energy_periods where invoice_id='50000000-0000-4000-8000-000000000001';
+      insert into public.invoice_energy_periods(invoice_id,period,consumption_kwh,energy_cost_eur) values
+        ('50000000-0000-4000-8000-000000000001','1',100,20),
+        ('50000000-0000-4000-8000-000000000001','2',200,40),
+        ('50000000-0000-4000-8000-000000000001','3',300,60);
+      insert into public.invoice_power_periods values
+        ('50000000-0000-4000-8000-000000000001',1,4,20),
+        ('50000000-0000-4000-8000-000000000001',2,4,30);
+      update public.supplies set current_tariff='2.0TD' where id='40000000-0000-4000-8000-000000000001';
+    `);
+    for (const table of ['invoices','invoice_energy_periods','invoice_power_periods']) {
+      await db.query(`alter table public.${table} enable row level security;
+        create policy qa_internal_read on public.${table} for select to authenticated
+        using (exists(select 1 from public.profiles where id=(select auth.uid()) and active and role in ('admin','staff')));
+        grant select on public.${table} to authenticated;`);
+    }
+    await db.query("notify pgrst, 'reload schema'; commit");
+  } catch (error) { await db.query('rollback'); throw error; }
+}
+function bootstrap(apiUrl, anonKey) {
+  // This small login harness implements the existing profile/event contract.
+  // It uses real password authentication and profile RLS, never mocked RPCs/JWTs.
+  window.ibtSupabase=window.qaCreateClient(apiUrl,anonKey);
+  window.ibtCurrentProfile=null;
+  window.qaErrors=[];
+  document.getElementById('simuladorNav').addEventListener('click',()=>{
+    if(['admin','staff'].includes(window.ibtCurrentProfile?.role) && window.ibtCurrentProfile?.active)
+      document.getElementById('simuladorView').classList.remove('hidden');
+  });
+  window.addEventListener('error',e=>window.qaErrors.push(e.message));
+  window.addEventListener('unhandledrejection',e=>window.qaErrors.push(String(e.reason)));
+  document.getElementById('qaLogin').onsubmit=async e=>{
+    e.preventDefault();
+    const db=window.ibtSupabase;
+    try {
+      const {error}=await db.auth.signInWithPassword({email:document.getElementById('qaEmail').value,password:document.getElementById('qaPassword').value});
+      if(error)throw error;
+      const verified=await db.auth.getUser();
+      if(verified.error)throw verified.error;
+      const {data,error:profileError}=await db.from('profiles').select('id,role,active').eq('id',verified.data.user.id).single();
+      if(profileError)throw profileError;
+      window.ibtCurrentProfile=data;
+      window.dispatchEvent(new Event('ibt-role-changed'));
+      document.getElementById('qaLoginStatus').textContent=data.role+(data.active?'':' inactive');
+    } catch(error) { document.getElementById('qaLoginStatus').textContent='Error: '+error.message; }
+  };
+  document.getElementById('qaLogout').onclick=async()=>{
+    await window.ibtSupabase.auth.signOut();
+    window.ibtCurrentProfile=null;
+    window.dispatchEvent(new Event('ibt-role-changed'));
+    document.getElementById('qaLoginStatus').textContent='signed-out';
+  };
+}
+async function serve() {
+  const bundle=buildSync({stdin:{contents:"import {createClient} from '@supabase/supabase-js';window.qaCreateClient=createClient;",
+    resolveDir:root},bundle:true,platform:'browser',format:'iife',write:false}).outputFiles[0].contents;
+  const html='<!doctype html><meta charset="utf-8"><style>.hidden,[hidden]{display:none!important}</style>'
+    +'<form id="qaLogin"><input id="qaEmail" type="email"><input id="qaPassword" type="password"><button>Login</button></form>'
+    +'<button id="qaLogout">Logout</button><p id="qaLoginStatus">signed-out</p>'
+    +'<button id="simuladorNav">Simulador</button><button id="settingsNav">Ajustes</button>'
+    +'<section id="simuladorView"><div id="simulatorMount"></div></section><div id="settingsView"></div>'
+    +'<script src="/sdk.js"></script><script>('+bootstrap.toString()+')('+JSON.stringify(api.href)+','+JSON.stringify(config.ANON_KEY)+')</script>'
+    +scripts.map(file=>'<script src="/'+file+'"></script>').join('');
+  const files=new Map([['/',Buffer.from(html)],['/sdk.js',bundle],
+    ...scripts.map(file=>['/'+file,fs.readFileSync(path.join(root,file))])]);
+  server=http.createServer((request,response)=>{
+    const pathname=new URL(request.url,'http://localhost').pathname;
+    if(!files.has(pathname)){response.writeHead(404);response.end();return;}
+    response.setHeader('content-type',pathname==='/'?'text/html; charset=utf-8':'application/javascript; charset=utf-8');
+    response.end(files.get(pathname));
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  return 'http://127.0.0.1:'+server.address().port;
+}
+async function login(page,name) {
+  await page.fill('#qaEmail',actors[name].email);
+  await page.fill('#qaPassword',password);
+  await page.click('#qaLogin button');
+  const role=name==='inactive'?'admin inactive':name;
+  await page.waitForFunction(role=>document.getElementById('qaLoginStatus').textContent===role,role);
+  if(['admin','staff'].includes(name))await page.click('#simuladorNav');
+}
+async function fill(page,{fresh=false}={}) {
+  await page.selectOption('#simOffer','ABF 3P 15');
+  if(fresh)await page.selectOption('#simMode','new');
+  await page.fill('#simDate','2026-12-10');
+  await page.fill('#simDays','30');
+  for(const [kind,rows] of [['power',[[4,20,36.5],[4,30,73]]],['energy',[[100,20,5],[200,40,5],[300,60,5]]]]){
+    for(const [i,row] of rows.entries())for(const [j,key] of ['quantity','currentCost','fee'].entries()){
+      if(fresh&&key==='currentCost')continue;
+      await page.fill('#sim-'+kind+'-'+i+'-'+key,String(row[j]));
+    }
+  }
+}
+async function calculate(page) {
+  await page.click('#simCalculate');
+  await page.waitForFunction(()=>!document.getElementById('simResults').hidden);
+  assert.equal(await page.textContent('#simProposed'),'149,00\u00a0\u20ac');
+}
+async function rejectRpc(page,name,args={}) {
+  const denied=await page.evaluate(async({name,args})=>{
+    const {error}=await window.ibtSupabase.rpc(name,args);
+    return error?.code||null;
+  },{name,args});
+  assert.equal(denied,'42501',name+' must be denied');
+}
+async function snapshot() {
+  const value={};
+  for(const table of ['invoices','invoice_energy_periods','invoice_power_periods']) {
+    value[table]=(await db.query('select coalesce(jsonb_agg(to_jsonb(t) order by to_jsonb(t)::text),\'[]\'::jsonb) as data from public.'+table+' t')).rows[0].data;
+  }
+  return value;
+}
+(async()=>{
+  let scenarios=0;
+  try {
+    await setup();
+    const originalHistory=await snapshot(),url=await serve();
+    browser=await chromium.launch({headless:true});
+    const context=await browser.newContext({permissions:['clipboard-read','clipboard-write']});
+    const blocked=[];
+    await context.route('**/*',route=>{
+      const host=new URL(route.request().url()).hostname;
+      if(['localhost','127.0.0.1'].includes(host))return route.continue();
+      blocked.push(host);return route.abort();
+    });
+    const page=await context.newPage();page.setDefaultTimeout(15000);
+    await page.goto(url);
+    await rejectRpc(page,'get_sea_tariff_catalog');
+    console.log('PASS real anonymous API denies commercial catalog');scenarios++;
+    await login(page,'admin');
+    await page.waitForSelector('#seaTariffForm');
+    await page.selectOption('#seaTariffOffer','ABF 3P 15');
+    await page.fill('#seaTariffVersion','SYNTHETIC-E2E');
+    await page.fill('#seaTariffSource','Synthetic local-only fixture');
+    await page.fill('#seaTariffFrom','2026-01-01');
+    for(const [kind,values] of [['power',[.1,.2]],['energy',[.11,.12,.13]]]){
+      for(const [i,value] of values.entries())await page.locator('#seaTariffPeriods input[data-kind="'+kind+'"]').nth(i).fill(String(value));
+    }
+    await page.click('#seaSaveDraft');
+    await page.waitForFunction(()=>document.getElementById('seaTariffStatus').textContent.includes('Borrador guardado'));
+    await page.locator('#seaTariffHistory button').click();
+    await page.waitForFunction(()=>document.getElementById('seaTariffStatus').textContent.includes('activada'));
+    const tariffId=(await db.query('select id from private.sea_tariff_versions')).rows[0].id;
+    console.log('PASS real admin session creates and activates tariff through native UI and RPC');scenarios++;
+    await fill(page);await calculate(page);
+    await page.click('#simSave');
+    await page.waitForFunction(()=>document.getElementById('simMessage').textContent.includes('independiente'));
+    const saved=(await db.query('select * from private.ebt_simulations')).rows[0];
+    assert.equal(saved.created_by,actors.admin.id);assert.equal(saved.validation_state,'pending_review');
+    assert.equal(saved.result_snapshot.proposed,149);
+    const replay=await page.evaluate(async s=>(await window.ibtSupabase.rpc('save_ebt_simulation',{
+      p_request_id:s.client_request_id,p_supply_id:null,p_cups:null,p_tariff_id:s.tariff_version_id,
+      p_input:s.input_snapshot,p_result:s.result_snapshot})).data,saved);
+    assert.equal(replay.created,false);assert.equal(replay.id,saved.id);
+    await page.click('#simSaved');
+    await page.waitForFunction(()=>document.getElementById('simSavedList').textContent.includes('pending_review'));
+    console.log('PASS real admin calculation, durable snapshot, idempotency and history retrieval');scenarios++;
+    await page.evaluate(()=>window.IBTSimulator.openForSupply({cups:'ES0000000000000001AA0F',
+      supplyId:'40000000-0000-4000-8000-000000000001',tariff:'2.0TD',p1:4,p2:4}));
+    await page.locator('#simInvoiceList').evaluate(el=>{el.closest('details').open=true;});
+    await page.locator('#simInvoiceList input[type="checkbox"]').check();
+    await page.locator('#simPreload').evaluate(el=>el.click());
+    await page.waitForFunction(()=>document.getElementById('simInvoiceStatus').textContent.includes('Precargados'));
+    assert.equal(await page.inputValue('#sim-energy-2-quantity'),'300');
+    assert.equal(await page.inputValue('#sim-power-0-currentCost'),'20');
+    assert.equal(await page.inputValue('#simAnnual'),'');
+    console.log('PASS supply prefill reads real API history without estimating an annual total');scenarios++;
+    await page.click('#simuladorNav');await fill(page,{fresh:true});
+    await page.fill('#simCups','ES0000000000000009AA0F');await calculate(page);
+    await page.click('#simSave');
+    await page.waitForFunction(()=>document.getElementById('simMessage').textContent.includes('independiente'));
+    await page.locator('#simCandidatePanel').evaluate(el=>{el.open=true;});
+    await page.fill('#simLeadName','CLIENTE SINTETICO E2E');
+    await page.fill('#simLeadTax','TESTE2E');
+    await page.click('#simCandidatePreview');
+    await page.waitForFunction(()=>!document.getElementById('simCandidateConfirm').disabled);
+    page.once('dialog',dialog=>dialog.accept());
+    await page.click('#simCandidateConfirm');
+    await page.waitForFunction(()=>document.getElementById('simCandidateStatus').textContent.includes('Registro confirmado'));
+    const prospect=(await db.query("select status from public.supplies where cups='ES0000000000000009AA0F'")).rows[0];
+    assert.equal(prospect.status,'inactive');
+    console.log('PASS explicit candidate confirmation uses canonical writer and creates inactive supply');scenarios++;
+    await page.click('#qaLogout');await login(page,'staff');
+    assert.equal(await page.isVisible('#seaTariffSettings'),false);
+    await fill(page);await calculate(page);await rejectRpc(page,'activate_sea_tariff',{p_id:tariffId});
+    await page.click('#simSave');
+    await page.waitForFunction(()=>document.getElementById('simMessage').textContent.includes('independiente'));
+    assert.equal((await db.query('select count(*)::int as n from private.ebt_simulations where created_by=$1',[actors.staff.id])).rows[0].n,1);
+    console.log('PASS real staff session calculates/saves and cannot activate tariffs');scenarios++;
+    for(const role of ['client','inactive']){
+      await page.click('#qaLogout');await login(page,role);
+      assert.equal(await page.textContent('#simulatorMount'),'');
+      for(const name of ['get_sea_tariff_catalog','get_ebt_simulations','list_ebt_possible_clients'])await rejectRpc(page,name);
+      await rejectRpc(page,'register_ebt_possible_client',{p_simulation_id:randomUUID(),p_client_name:'TEST',p_client_tax_id:null,
+        p_holder_name:'TEST',p_holder_tax_id:null,p_cups:null,p_supply_address:null,p_city:null});
+      console.log('PASS real '+role+' session has neither commercial DOM nor RPC access');scenarios++;
+    }
+    assert.deepEqual(await snapshot(),originalHistory);
+    assert.deepEqual(await page.evaluate(()=>window.qaErrors),[]);
+    assert.deepEqual(blocked,[],'Browser must not contact external hosts');
+    console.log(JSON.stringify({scenarios,passed:scenarios,realAuth:true,realPostgREST:true,realPostgres:true,
+      nativeSimulatorUI:true,syntheticData:true,historyUnchanged:true,externalBrowserRequests:0}));
+    await context.close();
+  } finally {
+    if(browser)await browser.close();
+    if(server)await new Promise(resolve=>server.close(resolve));
+    await db.end().catch(()=>{});
+  }
+})().catch(error=>{console.error(error);process.exitCode=1;});

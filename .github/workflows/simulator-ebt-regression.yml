@@ -1,0 +1,120 @@
+name: Simulator EBT domain regression
+on:
+  push:
+    branches: [feat/simulador-ebt]
+    paths:
+      - 'simulator-*.js'
+      - 'app.js'
+      - 'master-v2.js'
+      - 'index.html'
+      - 'supabase/migrations/*private_sea_tariff_catalog.sql'
+      - 'supabase/migrations/*private_ebt_*.sql'
+      - 'supabase/tests/simulator-*.sql'
+      - 'tests/simulator-*'
+      - '.github/workflows/simulator-ebt-regression.yml'
+  pull_request:
+    paths:
+      - 'simulator-*.js'
+      - 'app.js'
+      - 'master-v2.js'
+      - 'index.html'
+      - 'supabase/migrations/*private_sea_tariff_catalog.sql'
+      - 'supabase/migrations/*private_ebt_*.sql'
+      - 'supabase/tests/simulator-*.sql'
+      - 'tests/simulator-*'
+      - '.github/workflows/simulator-ebt-regression.yml'
+permissions:
+  contents: read
+jobs:
+  domain-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check simulator-core.js
+      - run: node --check simulator-ui.js
+      - run: node --check simulator-invoice-adapter.js
+      - run: node --check simulator-pdf-ui.js
+      - run: node --check simulator-tariff-ui.js
+      - run: node --check simulator-candidate-ui.js
+      - run: node --check master-v2.js
+      - run: node --test tests/simulator-*.test.cjs
+      - name: Archive the exact tested public source for reproducible review
+        run: git archive --format=tar HEAD > "${RUNNER_TEMP}/ebt-reviewed-source.tar"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: simulator-reviewed-source
+          path: ${{ runner.temp }}/ebt-reviewed-source.tar
+          retention-days: 3
+          if-no-files-found: error
+  browser-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --package-lock=false playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/simulator-browser.cjs
+  postgres-roles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: synthetic-test-only
+          POSTGRES_DB: simulator_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d simulator_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --package-lock=false pg@8.16.3
+      - run: node tests/simulator-postgres.cjs
+        env:
+          SIMULATOR_TEST_DATABASE_URL: postgresql://postgres:synthetic-test-only@localhost:5432/simulator_test
+  authenticated-local-e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned isolated-test tools
+        run: npm install --no-save --package-lock=false pg@8.16.3 playwright@1.51.1 esbuild@0.25.0 @supabase/supabase-js@2.49.1 supabase@2.122.1
+      - run: npx playwright install --with-deps chromium
+      - name: Inspect CLI commands before starting an unlinked local stack
+        run: |
+          npx supabase --version
+          npx supabase init --help
+          npx supabase start --help
+          npx supabase status --help
+          npx supabase stop --help
+      - name: Start disposable Auth, Data API and PostgreSQL
+        run: |
+          mkdir -p "${RUNNER_TEMP}/ebt-supabase"
+          npx supabase init --workdir "${RUNNER_TEMP}/ebt-supabase"
+          npx supabase start --workdir "${RUNNER_TEMP}/ebt-supabase" -x realtime,storage-api,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor,mailpit > "${RUNNER_TEMP}/ebt-supabase-start.log" 2>&1 || { tail -n 60 "${RUNNER_TEMP}/ebt-supabase-start.log"; exit 1; }
+          npx supabase status --workdir "${RUNNER_TEMP}/ebt-supabase" -o json > "${RUNNER_TEMP}/ebt-local-stack.json"
+      - name: Native simulator with real local sessions and RPCs
+        run: node tests/simulator-supabase-e2e.cjs
+        env:
+          EBT_LOCAL_STACK_CONFIG: ${{ runner.temp }}/ebt-local-stack.json
+      - name: Destroy only the disposable local stack
+        if: always()
+        run: |
+          if [ -f "${RUNNER_TEMP}/ebt-supabase/supabase/config.toml" ]; then
+            npx --no-install supabase stop --no-backup --workdir "${RUNNER_TEMP}/ebt-supabase"
+          fi
