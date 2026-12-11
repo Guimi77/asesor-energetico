@@ -171,7 +171,7 @@
       if(epoch === generation && token === request) {
         loading = false;
         for(const editor of editors.values()) fillEditor(editor);
-        syncControls();scheduleRender();
+        syncControls();scheduleRender();window.dispatchEvent(new Event('ibt-client-classifications-changed'));
       }
     }
   }
@@ -204,7 +204,7 @@
       if($('#clientClassificationLoadStatus')) $('#clientClassificationLoadStatus').textContent = 'Guardado sin confirmar. Pulsa Recargar.';
       scheduleRender();
     } finally {
-      if(epoch === generation) {pending.delete(selectionId);syncControls();}
+      if(epoch === generation) {pending.delete(selectionId);syncControls();window.dispatchEvent(new Event('ibt-client-classifications-changed'));}
     }
   }
   function mountEditor(kind,rootSelector,formSelector,targetSelector,prefix) {
@@ -282,6 +282,12 @@
     });
     changeSession(profile);
   }
+  window.IBTClientClassification=Object.freeze({readInternal(clientId){
+    const current=window.ibtCurrentProfile;
+    if(!internal() || !current?.id || current.id!==profile?.id || current.active===false || !INTERNAL.has(current.role))
+      return {ready:false,value:null};
+    return {ready:loaded,value:loaded&&clientId?classifications.get(clientId)||null:null};
+  }});
   if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded',init,{once:true});
   else init();
 })();

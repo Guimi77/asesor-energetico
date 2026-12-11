@@ -39,6 +39,7 @@
       if(error) throw error;
       if(!Array.isArray(data)) throw Error('Catálogo privado no disponible');
       catalog=data;
+      window.dispatchEvent(new Event('ibt-sea-tariffs-changed'));
       drawHistory();
       status('');
       return catalog.slice();
