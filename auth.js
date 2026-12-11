@@ -23,6 +23,10 @@ if(!document.querySelector('script[data-client-archive-integrated]')){
 const $=s=>document.querySelector(s);
 let currentProfile=null;
 let lastAccessKey='';
+const clientApproval = window.IBTClientAccessApproval?.create({
+  invoke: body => supabase.functions.invoke('admin-data-lifecycle', {body}),
+  profile: () => currentProfile,
+});
 
 function showAuthPanel(id){
   ['loginPanel','signupPanel','signupSentPanel','recoveryPanel'].forEach(panelId=>{
@@ -83,6 +87,7 @@ function enforceRoleAccess(profile){
   document.body.dataset.role=role||'';
   if(accessKey===lastAccessKey)return;
   lastAccessKey=accessKey;
+  clientApproval?.reset();
   if(role==='client')hideInternalLocalViewsForClient();
   else restoreInternalLinksForStaff();
   window.dispatchEvent(new CustomEvent('ibt-role-changed',{detail:{profile}}));
@@ -135,13 +140,15 @@ function clientAccessHtml(profile,clients,assigned){
 
 async function renderUsers(){
   const body=$('#usersBody');
-  if(!body||currentProfile?.role!=='admin')return;
+  if(!body||currentProfile?.role!=='admin'||currentProfile.active!==true)return;
+  const accessKey=lastAccessKey, actorId=currentProfile.id;
   body.innerHTML='<tr><td colspan="4">Cargando usuarios…</td></tr>';
   const [{data:profiles,error:pErr},{data:links,error:lErr},{data:clients,error:cErr}]=await Promise.all([
     supabase.from('profiles').select('id,email,display_name,role,active,created_at').order('created_at',{ascending:true}),
     supabase.from('client_users').select('user_id,client_id'),
     supabase.from('clients').select('id,name,status').eq('status','active').order('name',{ascending:true})
   ]);
+  if(accessKey!==lastAccessKey||currentProfile?.id!==actorId||currentProfile?.role!=='admin'||currentProfile.active!==true)return;
   if(pErr||lErr||cErr){body.innerHTML='<tr><td colspan="4">No se pudieron cargar usuarios y permisos.</td></tr>';return;}
   const assigned=new Map();
   for(const x of links||[]){
@@ -165,10 +172,10 @@ async function renderUsers(){
     const clientId=e.target.value,userId=e.target.dataset.user;
     if(!clientId||!userId)return;
     e.target.disabled=true;
-    const {data,error}=await supabase.functions.invoke('admin-data-lifecycle',{body:{action:'approve_user',id:userId,client_id:clientId}});
-    if(error||data?.error){
-      alert('No se pudo asignar y aprobar el usuario: '+(data?.error||error?.message||'error desconocido'));
-    }
+    if(!clientApproval){alert('No se pudo cargar el control de aprobaciones. Recarga la aplicaci\u00f3n.');e.target.disabled=false;return;}
+    const result=await clientApproval.approve(userId,clientId);
+    if(result.stale||result.busy)return;
+    if(!result.ok)alert(result.message);
     await renderUsers();
   }));
   body.querySelectorAll('.user-client-remove').forEach(el=>el.addEventListener('click',async e=>{

@@ -1,4 +1,5 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { runClientAccessApproval } from "./approval.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.57.4";
 
 const corsHeaders = {
@@ -30,7 +31,7 @@ Deno.serve(async (req: Request) => {
 
     const admin = createClient(supabaseUrl, secret, { auth: { persistSession: false, autoRefreshToken: false } });
     const { data: callerProfile, error: callerError } = await admin.from("profiles").select("id,role,active").eq("id", user.id).maybeSingle();
-    if (callerError || !callerProfile || callerProfile.role !== "admin" || callerProfile.active === false) {
+    if (callerError || !callerProfile || callerProfile.role !== "admin" || callerProfile.active !== true) {
       return json({ error: "admin_required" }, 403);
     }
 
@@ -44,43 +45,18 @@ Deno.serve(async (req: Request) => {
       if (!validUuid(clientId)) return json({ error: "invalid_client_id" }, 400);
       if (id === user.id) return json({ error: "cannot_approve_self" }, 409);
 
-      const { data: target, error: targetError } = await admin
-        .from("profiles")
-        .select("id,email,display_name,role,active")
-        .eq("id", id)
-        .maybeSingle();
-      if (targetError) throw targetError;
-      if (!target) return json({ error: "user_not_found" }, 404);
-      if (target.role !== "client") return json({ error: "target_not_client" }, 409);
-
-      const { data: client, error: clientError } = await admin
-        .from("clients")
-        .select("id,name,status")
-        .eq("id", clientId)
-        .maybeSingle();
-      if (clientError) throw clientError;
-      if (!client || client.status !== "active") return json({ error: "client_not_active" }, 409);
-
-      const { error: linkError } = await admin
-        .from("client_users")
-        .upsert({ user_id: id, client_id: clientId }, { onConflict: "user_id,client_id" });
-      if (linkError) throw linkError;
-
-      const { error: profileError } = await admin
-        .from("profiles")
-        .update({ active: true })
-        .eq("id", id);
-      if (profileError) throw profileError;
-
-      const { error: authError } = await admin.auth.admin.updateUserById(id, { email_confirm: true });
-      if (authError) throw authError;
-
-      return json({
-        ok: true,
-        approved: true,
-        user: { id: target.id, email: target.email, display_name: target.display_name },
-        client: { id: client.id, name: client.name }
-      });
+      // Older deployed clients lack a request ID; keep rollout compatible.
+      // New clients retain it across retries, including a lost HTTP response.
+      const requestId = body?.request_id ?? crypto.randomUUID();
+      if (!validUuid(requestId)) return json({ error: "invalid_request_id" }, 400);
+      const result = await runClientAccessApproval({
+        rpc: async (name, args) => await userClient.rpc(name, args),
+        confirmEmail: async (userId) => {
+          const { error } = await admin.auth.admin.updateUserById(userId, { email_confirm: true });
+          if (error) throw error;
+        },
+      }, requestId, id, clientId);
+      return json(result.body, result.status);
     }
 
     if (action === "update_holder") {
