@@ -1,0 +1,67 @@
+name: Client access approval regression
+on:
+  push:
+    branches: [main, fix/admin-client-access-approval]
+    paths:
+      - 'auth.js'
+      - 'index.html'
+      - 'client-access-approval.js'
+      - 'supabase/functions/admin-data-lifecycle/**'
+      - 'supabase/migrations/*admin_client_access_approval.sql'
+      - 'tests/client-access-approval*'
+      - '.github/workflows/client-access-approval-regression.yml'
+  pull_request:
+    paths:
+      - 'auth.js'
+      - 'index.html'
+      - 'client-access-approval.js'
+      - 'supabase/functions/admin-data-lifecycle/**'
+      - 'supabase/migrations/*admin_client_access_approval.sql'
+      - 'tests/client-access-approval*'
+      - '.github/workflows/client-access-approval-regression.yml'
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check auth.js && node --check client-access-approval.js
+      - run: node --test tests/client-access-approval.test.cjs tests/admin-data-lifecycle.test.cjs tests/auth-confirmation-redirect.test.cjs tests/runtime-cache-bust.test.cjs
+  postgres:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: synthetic-test-only
+          POSTGRES_DB: access_approval_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d access_approval_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --package-lock=false pg@8.16.3
+      - run: node tests/client-access-approval-postgres.cjs
+        env:
+          ACCESS_APPROVAL_TEST_DATABASE_URL: postgresql://postgres:synthetic-test-only@localhost:5432/access_approval_test
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --package-lock=false playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/client-access-approval-browser.cjs
