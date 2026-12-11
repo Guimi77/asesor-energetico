@@ -30,8 +30,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --check auth.js && node --check client-access-approval.js
+      - run: node --check auth.js && node --check client-access-approval.js && node --check tests/client-access-approval-e2e.cjs
       - run: node --test tests/client-access-approval.test.cjs tests/admin-data-lifecycle.test.cjs tests/auth-confirmation-redirect.test.cjs tests/runtime-cache-bust.test.cjs
+      - run: git archive --format=tar HEAD > "${RUNNER_TEMP}/access-reviewed-source.tar"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: access-reviewed-source
+          path: ${{ runner.temp }}/access-reviewed-source.tar
+          retention-days: 3
+          if-no-files-found: error
   postgres:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
@@ -65,3 +72,45 @@ jobs:
       - run: npm install --no-save --package-lock=false playwright@1.51.1
       - run: npx playwright install --with-deps chromium
       - run: node tests/client-access-approval-browser.cjs
+  authenticated-edge-e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned disposable test tools
+        run: npm install --no-save --package-lock=false pg@8.16.3 playwright@1.51.1 esbuild@0.25.0 @supabase/supabase-js@2.57.4 supabase@2.122.1
+      - run: npx playwright install --with-deps chromium
+      - name: Discover CLI and start unlinked local services
+        run: |
+          npx supabase --version
+          npx supabase init --help
+          npx supabase start --help
+          npx supabase status --help
+          npx supabase functions serve --help
+          npx supabase stop --help
+          mkdir -p "${RUNNER_TEMP}/access-approval-local"
+          npx supabase init --workdir "${RUNNER_TEMP}/access-approval-local"
+          npx supabase start --workdir "${RUNNER_TEMP}/access-approval-local" -x realtime,storage-api,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor,mailpit > "${RUNNER_TEMP}/access-approval-local/start.log" 2>&1 || { tail -n 60 "${RUNNER_TEMP}/access-approval-local/start.log"; exit 1; }
+          npx supabase status --workdir "${RUNNER_TEMP}/access-approval-local" -o json > "${RUNNER_TEMP}/access-approval-local/config.json"
+      - name: Real Auth, PostgREST, Edge, SQL and browser approval
+        run: node tests/client-access-approval-e2e.cjs
+        env:
+          ACCESS_APPROVAL_LOCAL_CONFIG: ${{ runner.temp }}/access-approval-local/config.json
+          ACCESS_APPROVAL_LOCAL_WORKDIR: ${{ runner.temp }}/access-approval-local
+      - name: Preserve synthetic result summary only
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: access-approval-e2e-result
+          path: ${{ runner.temp }}/access-approval-local/approval-e2e-result.json
+          retention-days: 7
+          if-no-files-found: error
+      - name: Destroy only the unlinked disposable stack
+        if: always()
+        run: |
+          if [ -f "${RUNNER_TEMP}/access-approval-local/supabase/config.toml" ]; then
+            npx --no-install supabase stop --no-backup --workdir "${RUNNER_TEMP}/access-approval-local"
+          fi
