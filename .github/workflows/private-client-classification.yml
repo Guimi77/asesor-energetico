@@ -3,6 +3,9 @@ on:
   pull_request:
     paths:
       - 'client-classification.*'
+      - 'client-list-filters.js'
+      - 'retailer-brand.js'
+      - 'tests/client-list-filters*'
       - 'client-search.js'
       - 'client-archive-integrated.js'
       - 'client-columns.css'
@@ -20,6 +23,9 @@ on:
     branches: [main]
     paths:
       - 'client-classification.*'
+      - 'client-list-filters.js'
+      - 'retailer-brand.js'
+      - 'tests/client-list-filters*'
       - 'client-search.js'
       - 'client-archive-integrated.js'
       - 'client-columns.css'
@@ -48,7 +54,7 @@ jobs:
         with:
           node-version: '22'
       - run: node --check client-classification.js
-      - run: node --test tests/client-classification.test.cjs tests/auth-confirmation-redirect.test.cjs tests/client-contact-details.test.cjs tests/client-alerts-pdf-report.test.cjs tests/client-report-export.test.cjs tests/privacy-scanner.test.cjs
+      - run: node --test tests/client-list-filters.test.cjs tests/client-classification.test.cjs tests/auth-confirmation-redirect.test.cjs tests/client-contact-details.test.cjs tests/client-alerts-pdf-report.test.cjs tests/client-report-export.test.cjs tests/privacy-scanner.test.cjs
   browser:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -61,6 +67,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: node tests/client-classification-browser.cjs
       - run: node tests/client-classification-native-layout-browser.cjs
+      - run: node tests/client-list-filters-browser.cjs
   postgres:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
