@@ -237,6 +237,16 @@ async function snapshot() {
     await page.click('#simSaved');
     await page.waitForFunction(()=>document.getElementById('simSavedList').textContent.includes('pending_review'));
     console.log('PASS real admin calculation, durable snapshot, idempotency and history retrieval');scenarios++;
+    for(const suffix of ['', '0F']){
+      await page.click('#simuladorNav');
+      await page.fill('#simCups',['ES','0000000000000001','AA',suffix].join(''));
+      await page.press('#simCups','Enter');
+      await page.waitForFunction(()=>document.getElementById('simDays').value==='30');
+      assert.equal(await page.inputValue('#sim-energy-2-quantity'),'300');
+      assert.equal(await page.inputValue('#simAnnual'),'');
+      assert.equal(await page.evaluate(()=>window.IBTSimulator.context().supplyId),'40000000-0000-4000-8000-000000000001');
+    }
+    console.log('PASS typed CUPS with and without suffix loads latest invoice through real RLS/API');scenarios++;
     await page.evaluate(()=>window.IBTSimulator.openForSupply({cups:'ES0000000000000001AA0F',
       supplyId:'40000000-0000-4000-8000-000000000001',tariff:'2.0TD',p1:4,p2:4}));
     await page.locator('#simInvoiceList').evaluate(el=>{el.closest('details').open=true;});
