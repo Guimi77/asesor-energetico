@@ -89,10 +89,10 @@ async function setup() {
     create table private.qa_failures(target uuid primary key,stage text not null);
     revoke all on private.qa_failures from public,anon,authenticated;
     create function private.qa_inject_failure() returns trigger language plpgsql set search_path='' as $$
-      declare target uuid;
+      declare v_target uuid;
       begin
-        if tg_table_name='profiles' then target:=new.id; else target:=new.user_id; end if;
-        if exists(select 1 from private.qa_failures f where f.target=target and f.stage=tg_table_name) then
+        if tg_table_name='profiles' then v_target:=new.id; else v_target:=new.user_id; end if;
+        if exists(select 1 from private.qa_failures f where f.target=v_target and f.stage=tg_table_name) then
           raise exception 'synthetic business transaction failure';
         end if;
         return new;
