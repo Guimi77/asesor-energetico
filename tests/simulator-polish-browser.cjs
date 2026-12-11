@@ -7,15 +7,22 @@ const path=require('node:path');
 const {chromium}=require(process.env.EBT_PLAYWRIGHT_MODULE||'playwright');
 const root=path.join(__dirname,'..');
 const source=file=>fs.readFileSync(path.join(root,file),'utf8');
-const html=source('index.html').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'')
+const index=source('index.html');
+// The action menu is a fixed-position overlay: its production CSS is part of
+// the behavior under test. An unstyled document can scroll and close the menu.
+const styles=[...index.matchAll(/<link[^>]+href="([^"?]+)[^"]*"/g)]
+  .map(match=>match[1]).filter(file=>!/^https?:/.test(file)).map(source).join('\n');
+const html=index.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'')
   .replace(/<link\b[^>]*>/gi,'').replace(/<img\b[^>]*>/gi,'')
-  +'<style>.hidden,[hidden]{display:none!important}.auth-gate{display:none}.sim-pdf-drop{padding:10px}</style>';
+  +'<style>'+styles+'</style><style>#authGate{display:none!important}</style>';
 const modules=['master-v2.js','simulator-core.js','simulator-invoice-adapter.js',
   'simulator-tariff-ui.js','simulator-ui.js','simulator-pdf-ui.js',
-  'simulator-candidate-ui.js','client-archive-integrated.js','drop-fix.js'];
+  'simulator-candidate-ui.js','client-archive-integrated.js','drop-fix.js','ui-compact.js'];
 function bootstrap(){
   // setContent has an opaque origin; keep native view switching without URL writes.
   history.replaceState=()=>{};history.pushState=()=>{};
+  document.body.classList.remove('auth-pending');
+  document.body.classList.add('auth-signed-in');
   const storage=new Map();
   Object.defineProperty(window,'localStorage',{value:{getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,String(value)),removeItem:key=>storage.delete(key)}});
   if(!crypto.randomUUID)crypto.randomUUID=()=> '90000000-0000-4000-8000-000000000001';
@@ -185,7 +192,17 @@ check('real client action menu contains one working simulation button and closes
     const button=page.locator('#companyGrid .client-actions-menu .sim-supply');await button.waitFor({state:'attached'});
     assert.equal(await page.locator('#companyGrid .supply-action-column > .sim-supply').count(),0);
     assert.equal(await button.count(),1);
-    await page.locator('#companyGrid .client-actions-menu > summary').click();await button.click();await ready(page);
+    await page.locator('#companyGrid .client-actions-menu > summary').click();
+    // Native details queues its toggle event. Wait for the real placement, not
+    // a timeout or a forced click that could conceal an invisible menu.
+    await page.waitForFunction(()=>{
+      const menu=document.querySelector('#companyGrid .client-actions-menu');
+      const list=menu?.querySelector('.client-actions-options');
+      return menu?.open && !!list?.style.left && getComputedStyle(list).position==='fixed';
+    });
+    await button.waitFor({state:'visible'});
+    await button.click();await ready(page);
+
     assert.equal(await page.evaluate(()=>window.IBTSimulator.context().supplyId),'synthetic-supply');
     assert.equal(await page.locator('#companyGrid .client-actions-menu').evaluate(el=>el.open),false);
   }
@@ -199,7 +216,7 @@ check('logout cancels pending CUPS lookup and leaves no commercial controls',asy
 (async()=>{
   const browser=await chromium.launch({headless:true,executablePath:process.env.EBT_CHROMIUM_PATH||undefined});let failed=0;
   try{for(const entry of cases){
-    const context=await browser.newContext();await context.route('**/*',route=>route.abort());
+    const context=await browser.newContext({viewport:{width:1280,height:900}});await context.route('**/*',route=>route.abort());
     const page=await context.newPage();page.setDefaultTimeout(5000);
     try{
       await page.setContent(html);await page.evaluate(bootstrap);
