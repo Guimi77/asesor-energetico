@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 3
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -23,7 +23,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = "dae749456255c9fc5b87151a5f1af2062f18a65f"
+          test "$(git rev-parse HEAD^)" = "1ca548f2c33a0434d342ca45b2797f10873ffbf0"
+          test "$(git rev-parse HEAD^^)" = "dae749456255c9fc5b87151a5f1af2062f18a65f"
           python3 - <<'PY'
           import base64, gzip, hashlib, pathlib, os
           parts = sorted(pathlib.Path('.github/reviewed-simulator').glob('*.txt'))
@@ -49,11 +50,14 @@ jobs:
           node --check client-classification.js
           node --test tests/simulator-*.test.cjs tests/runtime-cache-bust.test.cjs tests/client-classification.test.cjs
           printf 'tests/simulator-comparison.test.cjs\0tests/simulator-comparison-browser.cjs\0tests/simulator-supabase-e2e.cjs\0' | node tools/scan-test-pii.js --stdin0
-      - name: Commit only on the requested feature branch
+      - name: Save code only; workflow changes use the authorized connector separately
         shell: bash
         run: |
           set -euo pipefail
+          git restore --source=HEAD --staged --worktree -- .github/workflows
+          test -z "$(git diff --cached --name-only -- .github/workflows)"
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git commit -m 'feat(simulator): reference comparison layout and explicit annual basis'
           git push origin HEAD:refs/heads/feat/simulator-comparison-reference
+          git rev-parse HEAD HEAD^{tree}
