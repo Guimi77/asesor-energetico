@@ -1,9 +1,11 @@
 name: Simulator EBT domain regression
 on:
   push:
-    branches: [main, feat/simulador-ebt, feat/simulator-cups-drop-actions]
+    branches: [main, feat/simulador-ebt, feat/simulator-cups-drop-actions, feat/simulator-comparison-reference]
     paths:
       - 'simulator-*.js'
+      - 'simulator-*.css'
+      - 'client-classification.js'
       - 'app.js'
       - 'master-v2.js'
       - 'client-archive-integrated.js'
@@ -16,6 +18,8 @@ on:
   pull_request:
     paths:
       - 'simulator-*.js'
+      - 'simulator-*.css'
+      - 'client-classification.js'
       - 'app.js'
       - 'master-v2.js'
       - 'client-archive-integrated.js'
@@ -63,6 +67,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: node tests/simulator-browser.cjs
       - run: node tests/simulator-polish-browser.cjs
+      - run: node tests/simulator-comparison-browser.cjs
   postgres-roles:
     runs-on: ubuntu-latest
     timeout-minutes: 10
