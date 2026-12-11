@@ -44,7 +44,7 @@ const denied=async fn=>{await assert.rejects(fn,e=>e.code==='42501');assertions+
     await db.query('insert into auth.users(id) select unnest($1::uuid[])',[ids.slice(0,5)]);
     await db.query("insert into public.profiles values ($1,'admin',true),($2,'staff',true),($3,'client',true),($4,'admin',false)",[admin,staff,external,inactive]);
     await db.query("insert into public.clients values($1,'SYNTHETIC CLASSIFICATION CLIENT')",[clientId]);
-    const migration=fs.readFileSync('supabase/migrations/20261211110000_private_client_relationship_classifications.sql','utf8');
+    const migration=fs.readFileSync('supabase/migrations/20261211100517_private_client_relationship_classifications.sql','utf8');
     await db.query(migration);await db.query(migration);
     check((await asRole(admin,'select * from public.get_internal_client_classifications()')).rows,[]);
     for(const value of ['FAMILIAR','AMIGO','NEUTRAL','ENEMIGO']) {

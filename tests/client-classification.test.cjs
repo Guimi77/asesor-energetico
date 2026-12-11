@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const js = fs.readFileSync('client-classification.js','utf8');
 const css = fs.readFileSync('client-classification.css','utf8');
 const html = fs.readFileSync('index.html','utf8');
-const sql = fs.readFileSync('supabase/migrations/20261211110000_private_client_relationship_classifications.sql','utf8');
+const sql = fs.readFileSync('supabase/migrations/20261211100517_private_client_relationship_classifications.sql','utf8');
 
 test('four labels and requested colored frames',()=>{
   for(const [name,color] of [['FAMILIAR','#b91c1c'],['AMIGO','#ea580c'],['NEUTRAL','#ca8a04'],['ENEMIGO','#15803d']]){
