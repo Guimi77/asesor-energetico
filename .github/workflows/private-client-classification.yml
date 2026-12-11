@@ -2,13 +2,33 @@ name: Private client classification regression
 on:
   pull_request:
     paths:
-      - 'client-classification.js'
-      - 'client-classification.css'
+      - 'client-classification.*'
+      - 'client-search.js'
+      - 'admin-data-management.js'
+      - 'master-v2.js'
+      - 'auth.js'
       - 'index.html'
-      - 'tests/client-classification.test.cjs'
-      - 'supabase/migrations/20261211110000_private_client_relationship_classifications.sql'
+      - 'tests/client-classification*'
+      - 'supabase/migrations/*private_client_relationship_classifications.sql'
+      - '.github/workflows/private-client-classification.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'client-classification.*'
+      - 'client-search.js'
+      - 'admin-data-management.js'
+      - 'master-v2.js'
+      - 'auth.js'
+      - 'index.html'
+      - 'tests/client-classification*'
+      - 'supabase/migrations/*private_client_relationship_classifications.sql'
       - '.github/workflows/private-client-classification.yml'
   workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: classification-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -19,3 +39,37 @@ jobs:
           node-version: '22'
       - run: node --check client-classification.js
       - run: node --test tests/client-classification.test.cjs tests/auth-confirmation-redirect.test.cjs tests/client-contact-details.test.cjs tests/client-alerts-pdf-report.test.cjs tests/client-report-export.test.cjs tests/privacy-scanner.test.cjs
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --package-lock=false playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/client-classification-browser.cjs
+  postgres:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: classification_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: synthetic-test-only
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --package-lock=false pg@8.16.3
+      - run: node tests/client-classification-postgres.cjs
+        env:
+          CLASSIFICATION_TEST_DATABASE_URL: postgresql://postgres:synthetic-test-only@localhost:5432/classification_test

@@ -16,8 +16,9 @@ begin
   if auth.uid() is null or not private.is_internal_user() then
     raise exception 'not_authorized' using errcode = '42501';
   end if;
+  -- Stable ordering is required by the paginated internal client.
   return query select c.client_id, c.classification
-  from private.client_relationship_classifications c;
+  from private.client_relationship_classifications c order by c.client_id;
 end;
 $fn$;
 
@@ -34,22 +35,22 @@ begin
   if v_actor is null or not private.is_internal_user() then
     raise exception 'not_authorized' using errcode = '42501';
   end if;
-  if p_client_id is null or not exists(select 1 from public.clients where id=p_client_id) then
-    return jsonb_build_object('ok',false,'reason','client_not_found');
-  end if;
   if v_new not in ('FAMILIAR','AMIGO','NEUTRAL','ENEMIGO') and v_new <> '' then
     return jsonb_build_object('ok',false,'reason','invalid_classification');
   end if;
 
+  -- Lock the parent even when no classification exists yet. Concurrent first
+  -- writes/deletes are serialized, preserving the true previous audit value.
+  perform 1 from public.clients where id=p_client_id for update;
+  if not found then
+    return jsonb_build_object('ok',false,'reason','client_not_found');
+  end if;
   select classification into v_previous
-    from private.client_relationship_classifications
-    where client_id = p_client_id for update;
+    from private.client_relationship_classifications where client_id = p_client_id;
 
   if v_new = '' then
-    delete from private.client_relationship_classifications
-    where client_id=p_client_id and classification is distinct from '';
+    delete from private.client_relationship_classifications where client_id=p_client_id;
     get diagnostics v_rows = row_count;
-    v_changed := v_rows > 0;
   else
     insert into private.client_relationship_classifications(client_id,classification,updated_by)
     values(p_client_id,v_new,v_actor)
@@ -57,9 +58,10 @@ begin
       set classification=excluded.classification,updated_at=now(),updated_by=excluded.updated_by
       where private.client_relationship_classifications.classification is distinct from excluded.classification;
     get diagnostics v_rows = row_count;
-    v_changed := v_rows > 0;
   end if;
+  v_changed := v_rows > 0;
 
+  -- audit_log itself is RLS protected for active admin/staff only.
   if v_changed then
     insert into public.audit_log(actor_user_id,action,entity_type,entity_id,details)
     values(v_actor,'client_relationship_classification_updated','client',p_client_id,
