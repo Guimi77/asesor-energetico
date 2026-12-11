@@ -4,6 +4,11 @@ on:
     paths:
       - 'client-classification.*'
       - 'client-search.js'
+      - 'client-archive-integrated.js'
+      - 'client-columns.css'
+      - 'styles.css'
+      - 'ui-compact.css'
+      - 'bt-action-theme.css'
       - 'admin-data-management.js'
       - 'master-v2.js'
       - 'auth.js'
@@ -16,6 +21,11 @@ on:
     paths:
       - 'client-classification.*'
       - 'client-search.js'
+      - 'client-archive-integrated.js'
+      - 'client-columns.css'
+      - 'styles.css'
+      - 'ui-compact.css'
+      - 'bt-action-theme.css'
       - 'admin-data-management.js'
       - 'master-v2.js'
       - 'auth.js'
@@ -50,6 +60,7 @@ jobs:
       - run: npm install --no-save --package-lock=false playwright@1.51.1
       - run: npx playwright install --with-deps chromium
       - run: node tests/client-classification-browser.cjs
+      - run: node tests/client-classification-native-layout-browser.cjs
   postgres:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
