@@ -1,0 +1,87 @@
+/* Native simulator only. Private commercial details never enter print output. */
+#simuladorView > .card {padding:18px;background:#f2f7f6;border:0;box-shadow:none}
+#simuladorView > .card > .section-head {display:none}
+#simulatorMount {--sim-petrol:#07565b;--sim-green:#00675e;--sim-line:#dbe7e6;--sim-ink:#172e31;max-width:1180px;margin:0 auto;color:var(--sim-ink);font:14px/1.4 system-ui,sans-serif;min-width:0}
+#simulatorMount * {box-sizing:border-box}
+#simulatorMount [hidden] {display:none!important}
+#simulatorMount .sim-banner {padding:20px 24px;border-radius:12px;background:var(--sim-petrol);color:#fff;position:static;display:block;margin:0 0 16px;box-shadow:none}
+#simulatorMount .sim-banner h2 {margin:4px 0 0;font-size:clamp(22px,2.4vw,30px);line-height:1.15;letter-spacing:0;font-weight:780;color:#fff}
+#simulatorMount .sim-brand {font-size:11px;font-weight:750;letter-spacing:.1em}
+#simulatorMount .sim-brand strong {color:#75eddf}
+#simulatorMount label {display:grid;gap:4px;font-size:12px;font-weight:700;color:var(--sim-ink);min-width:0}
+#simulatorMount input,#simulatorMount select,#simulatorMount button {font:inherit;min-height:34px;border:1px solid #aebfbe;border-radius:6px;color:var(--sim-ink);background:#fff;box-shadow:none;width:auto;line-height:1.35;max-width:100%}
+#simulatorMount select,#simulatorMount button {padding:5px 10px}
+#simulatorMount input {padding:5px 7px;min-width:0}
+#simulatorMount input:focus-visible,#simulatorMount select:focus-visible,#simulatorMount button:focus-visible,#simulatorMount summary:focus-visible,#simulatorMount .sim-scroll:focus-visible {outline:2px solid #00796b;outline-offset:2px}
+#simulatorMount button {cursor:pointer;font-size:12px;font-weight:650}
+#simulatorMount button.primary,#simulatorMount #simCopy {background:var(--sim-petrol);color:white;border-color:var(--sim-petrol)}
+#simulatorMount button.secondary:not(#simCopy) {background:#e7f6f3;border-color:#95c8bf;color:var(--sim-petrol)}
+#simulatorMount button:disabled,#simulatorMount input:disabled {opacity:.55;cursor:default}
+#simulatorMount .sim-toolbar {display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin:0 0 14px}
+#simulatorMount .sim-view-choice {margin-left:auto}
+#simulatorMount #simRelationship {border-inline-start-width:5px}
+#simulatorMount #simRelationship[data-value="FAMILIAR"] {border-inline-start-color:#c43c40}
+#simulatorMount #simRelationship[data-value="AMIGO"] {border-inline-start-color:#d46b16}
+#simulatorMount #simRelationship[data-value="NEUTRAL"] {border-inline-start-color:#d0a000}
+#simulatorMount #simRelationship[data-value="ENEMIGO"] {border-inline-start-color:#16834f}
+#simulatorMount .sim-source-bar {display:grid;grid-template-columns:minmax(210px,1fr) auto minmax(230px,1fr);align-items:end;gap:12px}
+#simulatorMount #simCups {width:100%;font-size:13px;font-variant-numeric:tabular-nums}
+#simulatorMount .sim-pdf-drop {border:1.5px dashed #008c82;border-radius:8px;padding:8px 14px;cursor:pointer;background:#e7f6f3;display:flex;flex-direction:column;justify-content:center;min-height:53px;color:var(--sim-petrol)}
+#simulatorMount .sim-pdf-drop span {font-size:11px;font-weight:400}
+#simulatorMount .sim-pdf-drop.drag,#simulatorMount .sim-pdf-drop:focus-visible {background:#dcefeb;outline:2px solid #008c82;outline-offset:2px}
+#simulatorMount .sim-context {display:grid;grid-template-columns:1.3fr 1fr .8fr 1.4fr;gap:12px;align-items:end;margin:12px 0}
+#simulatorMount .sim-document-tools {display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:0 0 12px;align-items:start}
+#simulatorMount .sim-documents {background:white;border:1px solid var(--sim-line);border-radius:8px;padding:8px 12px;min-width:0;font-size:12px}
+#simulatorMount summary {cursor:pointer;font-weight:650;color:var(--sim-petrol)}
+#simulatorMount .sim-documents[open] {grid-column:1/-1}
+#simulatorMount #simInvoiceList {max-height:210px;overflow:auto;margin:8px 0}
+#simulatorMount #simInvoiceList input {min-height:initial}
+#simulatorMount #simScreenshotPreview {max-width:100%;max-height:280px;object-fit:contain}
+#simulatorMount .sim-detail,#simulatorMount .sim-summary > section {border:1px solid var(--sim-line);border-radius:10px;background:#fff;overflow:hidden;padding:0;margin:0 0 12px;box-shadow:none;min-width:0}
+#simulatorMount .sim-heading {display:flex;align-items:baseline;justify-content:space-between;gap:4px 14px;flex-wrap:wrap;background:var(--sim-petrol);color:white;padding:8px 13px}
+#simulatorMount .sim-heading h3 {margin:0;font-size:14px;font-weight:750;line-height:1.4;color:#fff}
+#simulatorMount .sim-heading span {font-size:11px;color:#d8f6f3}
+#simulatorMount .sim-scroll {overflow-x:auto;max-width:100%}
+#simulatorMount table {border-collapse:collapse;width:100%;font-size:12px;font-variant-numeric:tabular-nums;table-layout:auto;margin:0}
+#simulatorMount .sim-table {min-width:820px}
+#simulatorMount table th,#simulatorMount table td {padding:7px 10px;text-align:right;border:0;border-bottom:1px solid var(--sim-line);white-space:nowrap;vertical-align:middle;line-height:1.4;letter-spacing:0;text-transform:none}
+#simulatorMount table th:first-child,#simulatorMount table td:first-child {text-align:left}
+#simulatorMount table thead th {font-size:10px;white-space:normal;color:#4e6669;background:#f8fbfb;font-weight:650;position:static}
+#simulatorMount table tfoot td,#simulatorMount table tfoot th {font-weight:750;background:#edf5f4;border-bottom:0}
+#simulatorMount .sim-amount {width:70px;text-align:right;background:#e7f6f3;border-color:#95c8bf}
+#simulatorMount .sim-unit-price {width:102px;text-align:right;background:#e7f6f3;border-color:#95c8bf}
+#simulatorMount .sim-cost-input {width:95px;text-align:right;background:transparent;border-color:transparent;font-size:12px}
+#simulatorMount .sim-cost-input:focus {border-color:#95c8bf;background:#e7f6f3}
+#simulatorMount input[readonly] {background:transparent;border-color:transparent}
+#simulatorMount .sim-after {color:var(--sim-green);font-weight:750}
+#simulatorMount .sim-rate {min-width:85px}
+#simulatorMount .sim-summary {display:grid;grid-template-columns:1.25fr 1fr;gap:12px;align-items:start}
+#simulatorMount .sim-summary table th,#simulatorMount .sim-summary table td {padding:9px 10px;white-space:normal}
+#simulatorMount .sim-summary small {display:block;font-size:10px}
+#simulatorMount .sim-summary .sim-negative td {color:#a23921}
+#simulatorMount .sim-summary .sim-positive td {color:var(--sim-green)}
+#simulatorMount .sim-placeholder p {padding:4px 12px;color:#4e6669;font-size:12px}
+#simulatorMount .sim-actions {display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--sim-line);border-radius:9px;background:#fff;margin:12px 0}
+#simulatorMount .sim-note {margin:6px 0;font-size:11px;color:#4e6669;overflow-wrap:anywhere}
+#simulatorMount .sim-warning {padding:9px 12px;border:1px solid #e8cba0;border-radius:8px;background:#fff5e5;color:#8f4e16;font-size:12px;font-weight:700}
+#simulatorMount #simMessage {font-size:12px;margin:8px 0;overflow-wrap:anywhere}
+#simulatorMount #simSavedList {max-height:230px;overflow:auto;font-size:12px}
+@media (max-width:850px) {
+ #simuladorView > .card {padding:10px}
+ #simulatorMount .sim-source-bar {grid-template-columns:minmax(0,1fr) auto}
+ #simulatorMount .sim-pdf-drop {grid-column:1/-1}
+ #simulatorMount .sim-context {grid-template-columns:1fr 1fr}
+ #simulatorMount .sim-summary {grid-template-columns:1fr;gap:0}
+}
+@media (max-width:480px) {
+ #simulatorMount .sim-toolbar {display:grid;grid-template-columns:1fr 1fr;gap:10px}
+ #simulatorMount .sim-view-choice {margin-left:0}
+ #simulatorMount .sim-source-bar,#simulatorMount .sim-document-tools,#simulatorMount .sim-context {grid-template-columns:minmax(0,1fr)}
+ #simulatorMount .sim-banner {padding:16px}
+ #simulatorMount .sim-actions button {flex:1 1 130px}
+}
+@media print {#simuladorView,#simulatorMount {display:none!important}}
+#simulatorMount .sim-table tbody th {position:static;background:white;color:var(--sim-ink);font-size:12px;font-weight:650}
+#simulatorMount select,#simulatorMount input {font-weight:400}
+#simulatorMount #simCopy {background:var(--sim-petrol)!important;border-color:var(--sim-petrol)!important;color:white!important}
+#simulatorMount .sim-note:empty {display:none}

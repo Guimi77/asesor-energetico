@@ -21,6 +21,8 @@ function calculate(input, tariff) {
  checkTariff(input, tariff);
  const shape=periods[input.access],days=input.days;
  if (!Number.isInteger(days) || days<=0 || days>1096) throw Error("Periodo pendiente de revisión");
+ if (input.consumptionBasis && !['annual','period'].includes(input.consumptionBasis)) throw Error('Base de consumo no soportada');
+ if (input.consumptionBasis==='annual' && ![365,366].includes(days)) throw Error('Base anual pendiente de revisi\u00f3n');
  if (input.annualConsumption != null && !valid(input.annualConsumption))
    throw Error("Consumo anual pendiente de revisión");
  if (input.offer === "ABI" || input.offerType === "indexed" || tariff.indexed === true)
@@ -64,7 +66,57 @@ function selectTariff(tariffs, access, offer, date) {
  matches.sort((a,b)=>b.from.localeCompare(a.from) || String(b.version).localeCompare(String(a.version)));
  return matches[0]||null;
 }
-const api=Object.freeze({calculate,periods,selectTariff});
+// Display and price conversions share the domain module, never the DOM or exports.
+function costFromPrice(kind, quantity, price, days) {
+ if (!['power','energy'].includes(kind)) throw Error('Término no soportado');
+ if (!valid(quantity) || !valid(price) || !Number.isInteger(days) || days < 1) return null;
+ const result=quantity*price*(kind==='power'?days:1);
+ return Number.isFinite(result)?result:null;
+}
+function priceFromCost(kind, quantity, cost, days) {
+ if (!['power','energy'].includes(kind)) throw Error('Término no soportado');
+ if (!valid(quantity) || quantity===0 || !valid(cost) || !Number.isInteger(days) || days<1) return null;
+ return cost/(quantity*(kind==='power'?days:1));
+}
+function annualEvidence(input) {
+ if (!input || ![365,366].includes(input.days) || !Array.isArray(input.energy) ||
+     !input.energy.length || !input.energy.every(r=>r && valid(r.quantity))) return null;
+ const total=input.energy.reduce((sum,r)=>sum+r.quantity,0);
+ if(input.consumptionBasis==='annual') return {kind:'declared',days:input.days,total};
+ const proof=input.sourceProvenance?.annualBreakdown;
+ if (!proof || proof.days!==input.days || !Array.isArray(proof.energy) ||
+     proof.energy.length!==input.energy.length || !valid(input.annualConsumption) ||
+     Math.abs(input.annualConsumption-total)>0.000001 ||
+     !proof.energy.every((q,i)=>valid(q) && q===input.energy[i].quantity)) return null;
+ return {kind:'accredited',days:input.days,total};
+}
+function comparisonView(input, tariff, result) {
+ // This is a projection of the SAME calculation, not a second billing engine.
+ const evidence=annualEvidence(input),annual=!!evidence;
+ const money=value=>({period:value,monthly:annual&&value!==null?value/12:null,annual:annual?value:null});
+ const view={evidence,annualAvailable:annual,days:input.days,rows:{},totals:{}};
+ for(const kind of ['power','energy']) {
+   const rows=result[kind];
+   view.rows[kind]=rows.map(r=>{
+     const base=kind==='power' && (tariff.powerUnit||'EUR_KW_YEAR')==='EUR_KW_YEAR'?r.base/365:r.base;
+     return {...r,basePrice:base,proposedPrice:base+r.fee/(kind==='power'?365:1000),
+       currentPrice:priceFromCost(kind,r.quantity,r.currentCost,input.days),
+       current:money(r.currentCost),cost:money(r.proposed)};
+   });
+   const current=input.newSupply?null:rows.reduce((sum,r)=>sum+r.currentCost,0);
+   view.totals[kind]={current:money(current),proposed:money(rows.reduce((sum,r)=>sum+r.proposed,0)),
+     commission:money(rows.reduce((sum,r)=>sum+r.commission,0))};
+ }
+ const quantity=result.energy.reduce((sum,r)=>sum+r.quantity,0);
+ view.average={quantity,current:input.newSupply||!quantity?null:view.totals.energy.current.period/quantity,
+   base:quantity?result.energy.reduce((sum,r)=>sum+r.quantity*r.base,0)/quantity:null,
+   proposed:quantity?view.totals.energy.proposed.period/quantity:null};
+ view.current=money(result.current);view.proposed=money(result.proposed);
+ view.difference=money(result.difference);view.commission=money(result.commission);
+ view.ratio=result.current>0?result.difference/result.current:null;
+ return view;
+}
+const api=Object.freeze({calculate,periods,selectTariff,costFromPrice,priceFromCost,annualEvidence,comparisonView});
 if (typeof module!=="undefined"&&module.exports) module.exports=api;
 else root.EBTSimulatorCore=api;
 })(globalThis);
