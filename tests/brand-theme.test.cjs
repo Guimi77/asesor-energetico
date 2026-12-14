@@ -13,16 +13,20 @@ const compact=fs.readFileSync(path.join(root,'ui-compact.css'),'utf8');
 const recommendations=fs.readFileSync(path.join(root,'history-recommendations.css'),'utf8');
 const dbUsage=fs.readFileSync(path.join(root,'internal-db-usage.css'),'utf8');
 const i18n=fs.readFileSync(path.join(root,'i18n.js'),'utf8');
+const originals=JSON.parse(fs.readFileSync(path.join(__dirname,'original-brand-assets.json'),'utf8'));
 const authJs=fs.readFileSync(path.join(root,'auth.js'),'utf8');
 
 test('requested lateral and lower-text logos are mapped to app and access respectively',()=>{
+  assert.equal(originals.schema,'original-brand-assets-v1');assert.equal(originals.algorithm,'sha1');
+  assert.deepEqual(Object.keys(originals.assets),['assets/energia-bt-lateral.jpg','assets/energia-bt-inferior.jpg']);
+  for(const value of Object.values(originals.assets))assert.match(value,/^[0-9a-f]{40}$/);
   // Both original JPEG sources explicitly supplied and requested on 2026-10-13.
   assert(index.includes('class="company-logo" src="assets/energia-bt-lateral.jpg?v=fb457adaa405" alt="Energia BT"'));
   const lateral=fs.readFileSync(path.join(root,'assets','energia-bt-lateral.jpg'));
-  assert.equal(crypto.createHash('sha1').update(lateral).digest('hex'),'64ede9b894307a6664b1405403672084035275cd','original lateral JPEG must be preserved');
+  assert.equal(crypto.createHash('sha1').update(lateral).digest('hex'),originals.assets['assets/energia-bt-lateral.jpg'],'original lateral JPEG must be preserved');
   assert(index.includes('class="auth-logo" src="assets/energia-bt-inferior.jpg?v=628006832ae8" alt="Energia BT"'));
   const inferior=fs.readFileSync(path.join(root,'assets','energia-bt-inferior.jpg'));
-  assert.equal(crypto.createHash('sha1').update(inferior).digest('hex'),'ecc24da87a84c23e19cbe6a64968e0a125901a8e','original inferior JPEG must be preserved');
+  assert.equal(crypto.createHash('sha1').update(inferior).digest('hex'),originals.assets['assets/energia-bt-inferior.jpg'],'original inferior JPEG must be preserved');
 });
 
 test('legacy Instal·lacions BT brand copy is gone from user-facing sources',()=>{
