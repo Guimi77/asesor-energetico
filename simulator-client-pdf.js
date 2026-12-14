@@ -36,12 +36,12 @@ function render(jsPDF,model,logo=null){
  if(model.kind==='comparison'){
    heading('Comparaci\u00f3n econ\u00f3mica');
    row(['Base de comparaci\u00f3n','Coste actual','Con la oferta','Ahorro / sobrecoste'],[65,37,37,43],{bold:true,fill:true});
-   row(['Anual estimado ('+model.annual.days+' d\u00edas)',money(model.annual.current),money(model.annual.offered),money(model.annual.saving)],[65,37,37,43],{bold:true});
+   if(model.annual)row(['Anual estimado ('+model.annual.days+' d\u00edas)',money(model.annual.current),money(model.annual.offered),money(model.annual.saving)],[65,37,37,43],{bold:true});
    row(['\u00daltima factura ('+model.invoice.days+' d\u00edas)',money(model.invoice.current),money(model.invoice.offered),money(model.invoice.saving)],[65,37,37,43],{bold:true});
    y+=6;
    paragraph('Factura de referencia: '+model.invoice.number+' | '+labelDate(model.invoice.from)+' a '+labelDate(model.invoice.to)+'. Consumo: '+decimal(model.invoice.totalKwh,2)+' kWh.');
-   paragraph('Consumo anual: '+decimal(model.annual.consumption.total,2)+' kWh. Fuente: '+model.annual.consumption.source+'.'+(model.annual.consumption.period?' Cobertura: '+labelDate(model.annual.consumption.period.from)+' a '+labelDate(model.annual.consumption.period.to)+'.':''));
-   paragraph(model.annual.method);paragraph(model.invoice.method);
+   if(model.annual)paragraph('Consumo anual: '+decimal(model.annual.consumption.total,2)+' kWh. Fuente: '+model.annual.consumption.source+'.'+(model.annual.consumption.period?' Cobertura: '+labelDate(model.annual.consumption.period.from)+' a '+labelDate(model.annual.consumption.period.to)+'.':''));
+   if(model.annual)paragraph(model.annual.method);paragraph(model.invoice.method);
  }
  if(model.priceState==='pending_commercial_review')paragraph('Oferta preparada con precios declarados, pendiente de validaci\u00f3n comercial.',9,[154,74,25]);
  paragraph(model.scope);

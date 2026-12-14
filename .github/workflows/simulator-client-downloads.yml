@@ -23,6 +23,16 @@ jobs:
         run: node tests/simulator-client-downloads-real-pdf.cjs
         env:
           EBT_QA_DIR: ${{ runner.temp }}/client-pdf-evidence
+      - name: Compact simulator, unified drop and immediate actions
+        run: node tests/simulator-compact-browser.cjs
+        env:
+          EBT_NATIVE_SHELL: '1'
+          EBT_QA_DIR: ${{ runner.temp }}/client-pdf-evidence/compact
+      - name: Compact buttons download price, invoice-only and annual PDFs
+        run: node tests/simulator-client-downloads-real-pdf.cjs
+        env:
+          EBT_COMPACT_SIMULATOR: '1'
+          EBT_QA_DIR: ${{ runner.temp }}/client-pdf-evidence/compact
       - uses: actions/upload-artifact@v4
         with:
           name: client-pdf-download-evidence
