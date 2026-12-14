@@ -1,0 +1,59 @@
+'use strict';
+// Actual button -> public model -> existing jsPDF loader -> downloadable bytes.
+// All fixtures are synthetic and all asset responses are served from local files.
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const http=require('node:http');
+const {chromium}=require(process.env.EBT_PLAYWRIGHT_MODULE||'playwright');
+const root=path.join(__dirname,'..'),out=process.env.EBT_QA_DIR||path.join(process.cwd(),'client-pdf-test-output');
+const runtime=process.env.EBT_JSPDF_BROWSER||require.resolve('jspdf/dist/jspdf.umd.min.js');
+const source=f=>fs.readFileSync(path.join(root,f),'utf8');
+const cups='ES0000000000000000AA';
+const reference={cups,access:'2.0TD',days:30,from:'2026-10-01',to:'2026-10-31',complete:true,power:[{quantity:4,currentCost:12},{quantity:4,currentCost:3}],energy:[100,200,300].map((quantity,i)=>({quantity,currentCost:[20,30,30][i]})),sourceInvoices:[{invoiceNumber:'SYNTHETIC-REF',from:'2026-10-01',to:'2026-10-31'}]};
+const html='<!doctype html><meta charset="utf-8"><style>.hidden,[hidden]{display:none!important}body{margin:0;padding:16px}'+source('simulator-comparison.css')+'</style><button id="simuladorNav">Simulador</button><button id="settingsNav">Ajustes</button><section id="simuladorView"><div id="simulatorMount"></div></section><div id="settingsView" hidden></div>';
+(async()=>{
+ fs.mkdirSync(out,{recursive:true});
+ const browser=await chromium.launch({headless:true,executablePath:process.env.EBT_CHROMIUM_PATH||undefined});
+ const server=http.createServer((req,res)=>{
+  if(req.url==='/'){res.setHeader('content-type','text/html');return res.end(html);}
+  if(req.url==='/assets/energia-bt-lateral.jpg'){res.setHeader('content-type','image/jpeg');return res.end(fs.readFileSync(path.join(root,'assets/energia-bt-lateral.jpg')));}
+  res.statusCode=404;res.end();
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const origin='http://127.0.0.1:'+server.address().port;
+ const c=await browser.newContext({acceptDownloads:true}),requests=[],unexpected=[];
+ await c.route('**/*',async r=>{
+  const u=new URL(r.request().url());requests.push(u.origin+u.pathname);
+  if(r.request().method()==='GET'&&u.origin===origin)return r.continue();
+  unexpected.push(u.href);return r.abort();
+ });
+ try{
+  const p=await c.newPage();p.setDefaultTimeout(7000);if(process.env.EBT_OFFLINE_ASSETS==='1'){
+   await p.setContent(html);
+   const logo='data:image/jpeg;base64,'+fs.readFileSync(path.join(root,'assets/energia-bt-lateral.jpg')).toString('base64');
+   await p.evaluate(logo=>{const descriptor=Object.getOwnPropertyDescriptor(HTMLImageElement.prototype,'src');Object.defineProperty(HTMLImageElement.prototype,'src',{...descriptor,set(value){descriptor.set.call(this,value==='assets/energia-bt-lateral.jpg'?logo:value);}});},logo);
+  }else await p.goto(origin+'/');
+  // Use the existing loader's supported preloaded-library path, not a generator mock.
+  await p.addScriptTag({content:fs.readFileSync(runtime,'utf8')});
+  await p.evaluate(()=>{window.ibtCurrentProfile={id:'synthetic-admin',role:'admin',active:true};window.ibtSupabase={rpc:async name=>{if(name==='get_sea_tariff_catalog')return {data:[],error:null};throw Error('Unexpected database write');}};window.qaErrors=[];addEventListener('error',e=>qaErrors.push(e.message));});
+  for(const f of ['history-pdf-report.js','simulator-core.js','simulator-offer-input.js','simulator-invoice-adapter.js','simulator-sips-parser.js','simulator-client-report.js','simulator-client-pdf.js','simulator-documents-ui.js','simulator-tariff-ui.js','simulator-ui.js'])await p.addScriptTag({content:source(f)});
+  await p.click('#simuladorNav');await p.selectOption('#simPriceSource','manual');
+  for(let i=0;i<2;i++){await p.fill('#sim-power-'+i+'-baseInput',i?'.02':'.1');await p.fill('#sim-power-'+i+'-fee','2');}
+  await p.fill('#sim-energy-0-baseInput','.1');await p.fill('#sim-energy-0-fee','10');
+  await p.fill('#simClientName','CLIENTE DE EJEMPLO (DATOS FICTICIOS)');
+  await p.check('#simClientReviewed');
+  async function download(button,filename){
+   const event=p.waitForEvent('download');await p.click(button);const d=await event;assert.match(d.suggestedFilename(),/\.pdf$/);await d.saveAs(path.join(out,filename));
+   const bytes=fs.readFileSync(path.join(out,filename));assert.equal(bytes.subarray(0,5).toString(),'%PDF-');assert.ok(bytes.length>10000);assert.doesNotMatch(bytes.toString('latin1'),/commission|Comisiones|ENEMIGO|Precio base|Sin FEE/);
+   return bytes.toString('latin1');
+  }
+  const prices=await download('#simPricesPdf','prices.pdf');assert.doesNotMatch(prices,/Ahorro|sobrecoste|SYNTHETIC-REF/);
+  console.log('PASS actual price-only PDF download without invoice, annual consumption, OCR or activated catalog');
+  assert.equal((await p.evaluate(d=>IBTSimulator.applyPdfDraft(d),reference)).ok,true);
+  await p.evaluate(cups=>IBTSimulator.applyAnnualEvidence({cups,access:'2.0TD',energy:[800,1200,4000],total:6000,annualConfirmed:true}),cups);
+  await p.fill('#simClientName','CLIENTE DE EJEMPLO (DATOS FICTICIOS)');await p.check('#simClientReviewed');
+  const comparison=await download('#simComparePdf','comparison.pdf');assert.match(comparison,/SYNTHETIC-REF/);assert.match(comparison,/Anual estimado/);
+  console.log('PASS actual comparison PDF download with independent annual and last-invoice savings');
+  assert.equal(await p.evaluate(()=>typeof EBTSipsOcr),'undefined');assert.equal(requests.some(r=>/tesseract|tessdata/i.test(r)),false);assert.deepEqual(unexpected,[]);assert.deepEqual(await p.evaluate(()=>qaErrors),[]);
+  fs.writeFileSync(path.join(out,'download-verification.json'),JSON.stringify({synthetic:true,downloads:2,unexpectedRequests:0,ocrResourcesRequested:0,usesExistingPdfLoader:true,requests},null,2));
+ }finally{await c.close();await browser.close();await new Promise(resolve=>server.close(resolve));}
+})().catch(e=>{console.error(e);process.exitCode=1;});

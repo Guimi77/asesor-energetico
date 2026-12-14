@@ -1,0 +1,71 @@
+/* Public offer/comparison model. Internal prices, fees and commissions never cross this boundary. */
+(function(root){
+'use strict';
+const engine=()=>root.EBTSimulatorCore||(typeof require==='function'?require('./simulator-core.js'):null);
+const valid=n=>typeof n==='number'&&Number.isFinite(n)&&n>=0;
+const clean=s=>String(s||'').replace(/[\u0000-\u001f]/g,' ').trim().slice(0,240);
+const key=s=>clean(s).toUpperCase().replace(/\s/g,'').slice(0,20);
+const date=s=>/^\d{4}-\d{2}-\d{2}$/.test(s||'')&&!isNaN(Date.parse(s))&&new Date(s+'T00:00:00Z').toISOString().slice(0,10)===s;
+function annualEvidence(data,expected){
+ if(!data||data.validationState!=='reviewed'||!data.annualConfirmed)throw Error('Falta consumo anual revisado.');
+ const n=engine().periods[expected.access][1];
+ if(data.access!==expected.access||(expected.cups&&key(data.cups)!==key(expected.cups)))throw Error('El consumo anual corresponde a otro suministro o tarifa.');
+ if(!Array.isArray(data.energy)||data.energy.length!==n||!data.energy.every(valid)||!valid(data.total)||Math.abs(data.total-data.energy.reduce((a,b)=>a+b,0))>.01)throw Error('Consumo anual incompleto o incoherente.');
+ if(data.period){const p=data.period,days=(Date.parse(p.to)-Date.parse(p.from))/86400000+1;if(!date(p.from)||!date(p.to)||![365,366].includes(days)||p.days!==days)throw Error('Periodo anual no v\u00e1lido.');}
+ return {source:data.source==='wolf_sips'?'Resumen SIPS revisado':data.source==='historic_invoice_detail'?'Hist\u00f3rico anual revisado':'Consumo anual declarado',
+   energy:data.energy.slice(),total:data.total,period:data.period?{from:data.period.from,to:data.period.to,days:data.period.days}:null,
+   datesKnown:!!data.period};
+}
+function invoiceEvidence(inv,expected){
+ if(!inv||inv.validationState!=='reviewed'||!inv.number||!date(inv.from)||!date(inv.to)||!Number.isInteger(inv.days)||inv.days<1||inv.days>366)throw Error('Falta una factura individual revisada para comparar.');
+ const diff=(Date.parse(inv.to)-Date.parse(inv.from))/86400000;
+ if(![diff,diff+1].includes(inv.days))throw Error('Las fechas y los d\u00edas de la factura no coinciden.');
+ if(inv.access!==expected.access||!expected.cups||key(inv.cups)!==key(expected.cups))throw Error('La factura y la propuesta deben tener el mismo CUPS y tarifa.');
+ const shape=engine().periods[expected.access];
+ for(const [i,kind] of ['power','energy'].entries())if(!Array.isArray(inv[kind])||inv[kind].length!==shape[i]||!inv[kind].every(r=>valid(r.quantity)&&valid(r.currentCost)))throw Error('La factura no tiene cantidades e importes completos por periodo.');
+ return inv;
+}
+function build({quote,identity={},annual,lastInvoice,kind='prices',validUntil=''}={}){
+ if(!['prices','comparison'].includes(kind))throw Error('Documento no soportado.');
+ const core=engine(),input=structuredClone(quote?.input),tariff=structuredClone(quote?.tariff);
+ if(!input||!tariff)throw Error('Selecciona o introduce los precios de la oferta.');
+ if(validUntil&&(!date(validUntil)||validUntil<input.date))throw Error('Revisa la fecha de validez de la oferta.');
+ const draft=core.preview(input,tariff),view=core.comparisonView(input,tariff,draft.result);
+ if(!draft.tariff||input.offer==='ABI'||draft.issues.some(i=>i.field==='energy.fee'||i.field.startsWith('tariff')))throw Error('Precios ofertados incompletos o no compatibles.');
+ const rates={};
+ for(const k of ['power','energy']){
+   if(!view.rows[k].every(r=>valid(r.proposedPrice)))throw Error('Completa los precios y m\u00e1rgenes de todos los periodos.');
+   rates[k]=view.rows[k].map(r=>({period:r.period,price:r.proposedPrice}));
+ }
+ const cups=clean(identity.cups),model={schema:'ebt-client-offer-v1',kind,date:input.date,validUntil:validUntil||null,
+   identity:{name:clean(identity.name),cups,address:clean(identity.address)},access:input.access,offer:clean(input.offer),
+   rates,units:{power:'EUR_KW_DAY',energy:'EUR_KWH'},priceState:tariff.sourceType==='declared'?'pending_commercial_review':'catalog_validated',
+   scope:'Potencia y energ\u00eda. No incluye impuestos, alquiler, servicios, excesos ni energ\u00eda reactiva.',
+   notes:['Precios finales ofertados. La contrataci\u00f3n requiere confirmaci\u00f3n comercial.']};
+ if(kind==='prices')return model; // Do not even include previous costs or consumption in a price-only report.
+ const expected={cups,access:input.access},a=annualEvidence(annual,expected),inv=invoiceEvidence(lastInvoice,expected);
+ const rate=(kind,r)=>core.priceFromCost(kind,r.quantity,r.currentCost,inv.days);
+ const monthlyInput={...input,days:inv.days,consumptionBasis:'period',newSupply:false,
+   power:input.power.map((r,i)=>({...r,currentCost:inv.power[i].currentCost})),
+   energy:inv.energy.map((r,i)=>({...r,fee:input.energy[i].fee}))};
+ const periodResult=core.calculate(monthlyInput,tariff);
+ const annualDays=a.period?.days||365;
+ const annualInput={...input,days:annualDays,consumptionBasis:'annual',newSupply:false,annualConsumption:a.total,
+   power:input.power.map((r,i)=>({...r,currentCost:core.costFromPrice('power',inv.power[i].quantity,rate('power',inv.power[i]),annualDays)})),
+   energy:input.energy.map((r,i)=>({...r,quantity:a.energy[i],currentCost:a.energy[i]===0?0:core.costFromPrice('energy',a.energy[i],rate('energy',inv.energy[i]),annualDays)}))};
+ if([...annualInput.power,...annualInput.energy].some(r=>r.currentCost===null))throw Error('La \u00faltima factura no permite obtener todos los precios actuales para la estimaci\u00f3n anual.');
+ const annualResult=core.calculate(annualInput,tariff);
+ const amounts=r=>({current:r.current,offered:r.proposed,saving:r.difference,percent:r.current>0?r.difference/r.current*100:null});
+ model.annual={...amounts(annualResult),consumption:a,days:annualDays,
+   method:'Proyecci\u00f3n del consumo anual con los precios efectivos de la factura de referencia y los precios ofertados. No es el gasto anual hist\u00f3rico ni un ahorro garantizado.'};
+ model.invoice={...amounts(periodResult),number:clean(inv.number),from:inv.from,to:inv.to,days:inv.days,
+   consumption:inv.energy.map(r=>r.quantity),totalKwh:inv.energy.reduce((s,r)=>s+r.quantity,0),
+   method:'Mismos consumos y d\u00edas de la factura de referencia. No se calcula dividiendo el ahorro anual entre doce.'};
+ model.notes.push('Los precios actuales se deducen de los importes de potencia y energ\u00eda de la factura revisada, incluidos los ajustes que contenga su desglose.');
+ if(!a.datesKnown)model.notes.push('Alcance anual confirmado por el asesor; fechas de cobertura no visibles en la fuente.');
+ if(inv.days>35)model.notes.push('La factura de referencia cubre '+inv.days+' d\u00edas: el resultado es de ese periodo, no de un mes est\u00e1ndar.');
+ if(annualResult.difference<0||periodResult.difference<0)model.notes.push('Un resultado negativo representa un sobrecoste, no un ahorro.');
+ return model;
+}
+const api=Object.freeze({build,annualEvidence});if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.EBTSimulatorClientReport=api;
+})(globalThis);
