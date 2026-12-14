@@ -1,0 +1,55 @@
+name: SIPS and client documents regression
+on:
+  pull_request:
+    paths:
+      - 'simulator-*.js'
+      - 'simulator-*.css'
+      - 'tests/simulator-*'
+      - 'index.html'
+      - '.github/workflows/simulator-sips-documents.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'simulator-*.js'
+      - 'simulator-*.css'
+      - 'tests/simulator-*'
+      - 'index.html'
+      - '.github/workflows/simulator-sips-documents.yml'
+permissions:
+  contents: read
+jobs:
+  local-ocr-and-pdf:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --package-lock=false playwright@1.51.1 jspdf@2.5.2 tesseract.js@5.1.1 tesseract.js-core@5.1.1
+      - run: npx playwright install --with-deps chromium
+      - name: Fetch public English language asset, never customer data
+        run: curl --fail --location --retry 2 https://tessdata.projectnaptha.com/4.0.0/eng.traineddata.gz --output "${RUNNER_TEMP}/eng.traineddata.gz"
+      - run: node tests/simulator-sips-documents-browser.cjs
+      - name: Actual local OCR and public PDF output with synthetic data
+        run: node tests/simulator-sips-ocr-pdf.cjs
+        env:
+          EBT_SIPS_TRAINEDDATA: ${{ runner.temp }}/eng.traineddata.gz
+          EBT_QA_DIR: ${{ runner.temp }}/sips-test-output
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sips-public-pdf-evidence
+          path: ${{ runner.temp }}/sips-test-output
+          retention-days: 3
+          if-no-files-found: error
+      - name: Package exact public runtime for offline reproduction
+        run: |
+          mkdir -p "${RUNNER_TEMP}/sips-public-runtime/core"
+          cp node_modules/tesseract.js/dist/tesseract.min.js node_modules/tesseract.js/dist/worker.min.js node_modules/jspdf/dist/jspdf.umd.min.js "${RUNNER_TEMP}/sips-public-runtime/"
+          cp node_modules/tesseract.js-core/*.wasm node_modules/tesseract.js-core/*.wasm.js "${RUNNER_TEMP}/sips-public-runtime/core/"
+          cp "${RUNNER_TEMP}/eng.traineddata.gz" "${RUNNER_TEMP}/sips-public-runtime/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sips-public-runtime
+          path: ${{ runner.temp }}/sips-public-runtime
+          retention-days: 1
