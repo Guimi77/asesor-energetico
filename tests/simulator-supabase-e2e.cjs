@@ -257,6 +257,28 @@ async function snapshot() {
     assert.equal(await page.inputValue('#sim-power-0-currentCost'),'20');
     assert.equal(await page.inputValue('#simAnnual'),'');
     console.log('PASS supply prefill reads real API history without estimating an annual total');scenarios++;
+    // Keep a real Data API detail request pending. No timing sleeps and no
+    // mocked business data: completion must describe this request, not the last one.
+    let releaseDetail;
+    const detailGate=new Promise(resolve=>{releaseDetail=resolve;});
+    const detailRoute='**/rest/v1/invoice_energy_periods?*';
+    await page.route(detailRoute,async route=>{await detailGate;await route.fallback();});
+    const detailSeen=page.waitForRequest(detailRoute);
+    try{
+      await page.evaluate(()=>window.IBTSimulator.openForSupply({cups:'ES0000000000000001AA0F',
+        supplyId:'40000000-0000-4000-8000-000000000001',tariff:'2.0TD',p1:4,p2:4}));
+      await detailSeen;
+      assert.equal(await page.getAttribute('#simInvoiceStatus','data-state'),'loading-detail');
+      assert.doesNotMatch(await page.textContent('#simInvoiceStatus'),/Precargados/);
+      assert.equal(await page.inputValue('#sim-energy-2-quantity'),'');
+      assert.equal(await page.locator('#simPreload').isDisabled(),true);
+      releaseDetail();
+      await page.waitForFunction(()=>document.getElementById('simInvoiceStatus').dataset.state==='loaded');
+      assert.equal(await page.inputValue('#sim-energy-2-quantity'),'300');
+      assert.equal(await page.inputValue('#sim-power-0-currentCost'),'20');
+      assert.equal(await page.inputValue('#simAnnual'),'');
+    }finally{releaseDetail();await page.unroute(detailRoute);}
+    console.log('PASS real delayed detail read clears stale success and completes with exact invoice values');scenarios++;
     await page.click('#simuladorNav');await fill(page,{fresh:true});
     await page.fill('#simCups','ES0000000000000009AA0F');await calculate(page);
     await page.click('#simSave');

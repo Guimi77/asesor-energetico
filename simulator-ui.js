@@ -10,7 +10,7 @@
  const parse=el=>{const s=String(el?.value??'').trim().replace(',','.');if(!s)return null;if(!/^(?:\d+(?:\.\d{1,8})?|\.\d{1,8})$/.test(s)||Number(s)>1e9)throw Error('Valor no válido en '+el.getAttribute('aria-label'));return Number(s)};
  const eur=n=>Number(n).toLocaleString('es-ES',{style:'currency',currency:'EUR'});
  let supply=null,invoices=[],selected=[],calculation=null,chosenTariff=null,hasPdf=false,previewUrl=null,mounted=false,invoiceToken=0,lastInput=null,saveKey=null,navigatingFromSupply=false,dataOrigin=null,calcRevision=0,historyRequest=0;
- let cupsLookupTimer=0,cupsLookupToken=0,typedCupsKey='';
+ let cupsLookupTimer=0,cupsLookupToken=0,typedCupsKey='',preloadRequest=0;
  let relationshipEdited=false,calculationBusy=false,feedbackRequested=false,validationInterrupted=false;
  let workingOffers=new Map(),referenceOffers=[],referenceToken=0,referenceDigest='',readyQuote=null;
  const decimal=n=>n===null||n===undefined?'—':Number(n).toLocaleString('es-ES',{minimumFractionDigits:6,maximumFractionDigits:6});
@@ -293,7 +293,7 @@
    document.querySelectorAll('#simRows input[id$="-fee"]').forEach(el=>{if(el.value==='')el.value='0';});
    if(!selectedPrices())set('simPriceSource',referenceOffers.length?'reference':'manual');
    syncBaseInputs();feedbackRequested=false;validationInterrupted=false;invalidate();
-   text('simPdfStatus','');text('simInvoiceStatus','');
+   text('simPdfStatus','');invoiceStatus('idle','');
    window.dispatchEvent(new Event('ibt-simulator-context-changed'));
    msg('Propuesta de contrato: introduce potencias, consumos anuales previstos y FEE. No necesita factura ni precios anteriores.');
  }
@@ -524,7 +524,7 @@
      supply=null;dataOrigin=null;relationshipEdited=false;set('simRelationship','');setPeriodBasis();invoiceToken++;historyRequest++;
      clearInvoices();clearScreenshot();
      set('simDays','');set('simAnnual','');periodRows();
-     text('simInvoiceStatus','');text('simFeeHint','');text('simSavedList','');
+     invoiceStatus('idle','');text('simFeeHint','');text('simSavedList','');
    }
    typedCupsKey=key;
    invalidate();
@@ -564,10 +564,20 @@
      await setSupply({supplyId:row.id,cups:row.cups,tariff:row.current_tariff},{latest:true,editableCups:true});
    }catch(error){if(current())lookupStatus('No se pudo consultar el histórico: '+error.message);}
  }
- function clearInvoices(){invoices=[];selected=[];const box=$('simInvoiceList');if(box)box.textContent=supply?'Consultando histórico…':'Sin CUPS seleccionado.';}
+ function invoiceStatus(state,message){
+   const node=$('simInvoiceStatus'),busy=state==='loading-list'||state==='loading-detail';
+   if(node){node.textContent=message;node.dataset.state=state;node.setAttribute('aria-busy',String(busy));}
+   if($('simPreload'))$('simPreload').disabled=busy||!selected.length;
+ }
+ function clearInvoices(){
+   invoices=[];selected=[];preloadRequest++;
+   const box=$('simInvoiceList');if(box)box.textContent=supply?'Consultando histórico…':'Sin CUPS seleccionado.';
+   // A previous success is not evidence that the next asynchronous read finished.
+   invoiceStatus(supply?'loading-list':'idle',supply?'Consultando las facturas del suministro…':'');
+ }
  async function loadInvoices({latest=false}={}){
    clearInvoices();const id=supply?.supplyId,token=++invoiceToken,startRevision=calcRevision;
-   if(!roleOK()||!id||!window.ibtSupabase){msg('Suministro sin identificador central, no se puede precargar histórico.');return;}
+   if(!roleOK()||!id||!window.ibtSupabase){const message='Suministro sin identificador central, no se puede precargar histórico.';invoiceStatus('blocked',message);msg(message);return;}
    try{
      const {data,error}=await window.ibtSupabase.from('invoices')
        .select('id,invoice_number,billing_start,billing_end,billing_days,tariff,validation_status,superseded_by,consumption_kwh,energy_cost_eur,power_cost_eur')
@@ -579,22 +589,23 @@
      if(!Array.isArray(data))throw Error('Respuesta inesperada del histórico');
      invoices=data.filter(v=>v.validation_status==='valid'&&!v.superseded_by);
      const box=$('simInvoiceList');box.replaceChildren();
-     if(!invoices.length){box.textContent='Sin facturas válidas disponibles en este CUPS.';lookupStatus('CUPS encontrado, sin facturas válidas no sustituidas. Puedes cargar un PDF.');return;}
+     if(!invoices.length){box.textContent='Sin facturas válidas disponibles en este CUPS.';invoiceStatus('empty',box.textContent);lookupStatus('CUPS encontrado, sin facturas válidas no sustituidas. Puedes cargar un PDF.');return;}
      for(const row of invoices){
        const label=document.createElement('label');
        label.style.cssText='display:flex;align-items:center;gap:8px;padding:4px 0';
        const check=document.createElement('input');check.type='checkbox';check.value=row.id;
        check.addEventListener('change',()=>{
          selected=[...box.querySelectorAll('input:checked')].map(e=>e.value);
-         invalidate();text('simInvoiceStatus','Seleccionadas '+selected.length+' factura(s). Precarga para revisar los datos.');
+         preloadRequest++;invalidate();invoiceStatus('ready','Seleccionadas '+selected.length+' factura(s). Precarga para revisar los datos.');
        });
        label.append(check,document.createTextNode((row.invoice_number||'Factura')+' · '+(row.billing_start||'?')+' a '+(row.billing_end||'?')));
        box.append(label);
      }
+     invoiceStatus('ready','Histórico consultado. Selecciona las facturas que quieras precargar.');
      if(latest && startRevision===calcRevision && !hasPdf){
        const last=invoices[0];
        if(!Object.hasOwn(core().periods,last.tariff)){
-         lookupStatus('La última factura válida tiene una tarifa no soportada. No se ha precargado.');return;
+         const message='La última factura válida tiene una tarifa no soportada. No se ha precargado.';invoiceStatus('blocked',message);lookupStatus(message);return;
        }
        $('simAccess').value=last.tariff;offerChange();
        selected=[last.id];
@@ -609,29 +620,32 @@
        }
        lookupStatus('La última factura no se ha aplicado. Revisa el aviso; no se sustituyen datos que hayas editado.');
      }
-   }catch(error){if(token===invoiceToken && roleOK())lookupStatus('No se pudo consultar histórico: '+error.message);}
+   }catch(error){if(token===invoiceToken && roleOK()){const message='No se pudo consultar histórico: '+error.message;invoiceStatus('error',message);lookupStatus(message);}}
  }
  async function preload(){
    if(!roleOK()||!supply?.supplyId||!selected.length)return;
-   if(hasPdf){msg('Hay PDF pendientes: revísalos o retíralos antes de precargar el histórico.');return false;}
-   const startRevision=calcRevision,loadToken=invoiceToken,loadSupplyId=supply.supplyId;
+   if(hasPdf){const message='Hay PDF pendientes: revísalos o retíralos antes de precargar el histórico.';invoiceStatus('blocked',message);msg(message);return false;}
+   const startRevision=calcRevision,loadToken=invoiceToken,loadSupplyId=supply.supplyId,request=++preloadRequest;
+   const current=()=>request===preloadRequest && loadToken===invoiceToken && supply?.supplyId===loadSupplyId && roleOK();
+   const reject=message=>{invoiceStatus('error',message);msg(message);return false;};
    const items=invoices.filter(inv=>selected.includes(inv.id));
-   if(items.length!==selected.length){msg('Se ha perdido alguna selección.');return;}
+   if(items.length!==selected.length)return reject('Se ha perdido alguna selección.');
    const ranges=window.EBTSimulatorInvoiceAdapter?.validateStoredInvoiceRanges?.(items);
-   if(!ranges?.ok){msg(ranges?.reason||'Periodos no validados; operación detenida.');return;}
+   if(!ranges?.ok)return reject(ranges?.reason||'Periodos no validados; operación detenida.');
    const access=$('simAccess').value,[np,ne]=core().periods[access];
-   if(items.some(v=>v.tariff&&v.tariff!==access)){msg('Las facturas seleccionadas no pertenecen a la misma tarifa.');return;}
+   if(items.some(v=>v.tariff&&v.tariff!==access))return reject('Las facturas seleccionadas no pertenecen a la misma tarifa.');
+   invoiceStatus('loading-detail','Comprobando detalle de las facturas seleccionadas…');
    try{
-     const token=invoiceToken,targetSupplyId=supply.supplyId;
      const ids=items.map(v=>v.id),db=window.ibtSupabase;
      const [a,b]=await Promise.all([
        db.from('invoice_energy_periods').select('invoice_id,period,consumption_kwh,energy_cost_eur').in('invoice_id',ids),
        db.from('invoice_power_periods').select('invoice_id,period,contracted_kw,billed_power_eur').in('invoice_id',ids)
      ]);
      if(a.error||b.error)throw a.error||b.error;
-     if(token!==invoiceToken || supply?.supplyId!==targetSupplyId || startRevision!==calcRevision || !roleOK())return;
+     if(!current())return;
+     if(startRevision!==calcRevision){invoiceStatus('cancelled','Precarga descartada: los datos cambiaron durante la consulta. No se han sustituido tus ediciones.');return false;}
      const integrity=window.EBTSimulatorInvoiceAdapter?.validateStoredDetailTotals?.(items,a.data,b.data);
-     if(!integrity?.ok){msg(integrity?.reason||'Totales del histórico no comprobables.');return;}
+     if(!integrity?.ok)return reject(integrity?.reason||'Totales del histórico no comprobables.');
      const days=ranges.days;
      const annualVerified=ranges.continuous && (days===365||days===366) &&
        items.every(inv=>number(inv.consumption_kwh)!==null);
@@ -660,14 +674,14 @@
      }
      fill('power',b.data,np);fill('energy',a.data,ne);
      document.querySelectorAll('#simRows tr[data-kind]').forEach(row=>row.dataset.currentBasis='cost');syncPrices();
-     text('simInvoiceStatus','Precargados '+items.length+' documentos, '+days+' días. '+
+     invoiceStatus('loaded','Precargados '+items.length+' documentos, '+days+' días. '+
        (annualVerified?'Consumo anual completo y acreditado: '+annualKwh+' kWh.':'Consumo anual pendiente: no hay 365/366 días consecutivos comprobables.')+
        ' Campos sin dato = pendientes, nunca cero. '+cautions.join(' '));
      invalidate();
      dataOrigin={type:'historic_invoice_detail',invoices:items.map(i=>({id:i.id,number:i.invoice_number,from:i.billing_start,to:i.billing_end})),
        annualBreakdown:annualVerified?{days,energy:Array.from({length:ne},(_,i)=>number($('sim-energy-'+i+'-quantity').value))}:null,userModified:false};
      preview();return true;
-   }catch(error){if(roleOK() && loadToken===invoiceToken && supply?.supplyId===loadSupplyId && startRevision===calcRevision)msg('Precarga rechazada: '+error.message);}
+   }catch(error){if(current()){if(startRevision===calcRevision)return reject('Precarga rechazada: '+error.message);invoiceStatus('cancelled','Precarga descartada: los datos cambiaron durante la consulta.');}}
  }
  async function prefillSupplyFees(next){
    const id=next?.supplyId,token=invoiceToken,startRevision=calcRevision;
@@ -817,7 +831,7 @@
    <div class="sim-fields sim-context"><label>Base de consumo<select id="simBasis"><option value="period">Periodo facturado</option><option value="annual">Consumo anual declarado</option></select></label>
    <label>Fecha oferta<input id="simDate" type="date"></label><label><span id="simDaysLabel">Días facturados</span><input id="simDays" type="number" step="1" min="1" placeholder="Pendiente"></label>
    <label><span id="simAnnualLabel">Consumo anual acreditado (kWh)</span><input id="simAnnual" type="number" step="any" min="0" placeholder="Sin dato"></label></div>
-   <div class="sim-document-tools"><details class="sim-documents"><summary>Facturas del CUPS</summary><div id="simInvoiceList">Sin CUPS seleccionado.</div><button id="simPreload" type="button" class="secondary">Precargar seleccionadas</button><p id="simInvoiceStatus"></p></details>
+   <div class="sim-document-tools"><details class="sim-documents"><summary>Facturas del CUPS</summary><div id="simInvoiceList">Sin CUPS seleccionado.</div><button id="simPreload" type="button" class="secondary">Precargar seleccionadas</button><p id="simInvoiceStatus" role="status" aria-live="polite" data-state="idle" aria-busy="false"></p></details>
    <details class="sim-documents"><summary>PDF y capturas (revisión local)</summary><label>Facturas PDF<input id="simPdf" type="file" accept=".pdf" multiple></label><p id="simPdfStatus"></p><label>Captura<input id="simScreenshot" type="file" accept="image/*"></label><img id="simScreenshotPreview" hidden alt="Captura de consumo para transcripción manual"><p>También puedes pegar una captura. No se reparte el consumo anual por estimación.</p></details></div>
    <p id="simValidationStatus" class="sim-validation" role="status" aria-live="polite"></p>
    <div id="simRows"></div>
@@ -913,7 +927,7 @@
    text('simPdfStatus','');text('simSavedList','');
    $('simMode').value='compare';periodRows();
    $('simInvoiceList').textContent='Sin CUPS seleccionado.';
-   text('simInvoiceStatus','');
+   invoiceStatus('idle','');
    window.dispatchEvent(new Event('ibt-simulator-context-changed'));
    msg('Entrada manual. Ningún suministro se crea ni se modifica al abrir o calcular.');
  }
