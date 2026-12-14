@@ -37,7 +37,7 @@ const migrations = [
   'supabase/migrations/20261210150500_private_ebt_simulations.sql',
   'supabase/migrations/20261210153500_private_ebt_possible_clients.sql'
 ];
-const scripts = ['simulator-core.js','simulator-invoice-adapter.js','simulator-tariff-ui.js',
+const scripts = ['simulator-core.js','simulator-offer-input.js','simulator-invoice-adapter.js','simulator-tariff-ui.js',
   'simulator-ui.js','simulator-pdf-ui.js','simulator-candidate-ui.js'];
 let browser, server;
 async function setup() {
@@ -299,6 +299,27 @@ async function snapshot() {
     assert.equal(annual.result_snapshot.proposed,1370);
     assert.match(await page.textContent('#simCoverageNote'),/declarados/);
     console.log('PASS real staff annual comparison saves declared origin and original yearly costs, not monthly display');scenarios++;
+    // Prepare a contract without previous billing data using the actual catalog.
+    await page.click('#simPrepareContract');
+    for(const [kind,rows] of [['power',[[4,0],[4,2]]],['energy',[[1200,5],[2400,5],[3600,5]]]])
+      for(let i=0;i<rows.length;i++)for(const [j,key] of ['quantity','fee'].entries())
+        await page.fill('#sim-'+kind+'-'+i+'-'+key,String(rows[i][j]));
+    assert.equal(await page.textContent('#simClientMonthly'),'114,17\u00a0\u20ac');
+    assert.equal(await page.textContent('#simIncomeMonthly'),'3,67\u00a0\u20ac');
+    await page.click('#simCalculate');await page.waitForFunction(()=>!document.getElementById('simSave').disabled);
+    await page.click('#simSave');await page.waitForFunction(()=>document.getElementById('simMessage').textContent.includes('independiente'));
+    const proposal=(await db.query('select input_snapshot,result_snapshot from private.ebt_simulations where created_by=$1 order by created_at desc limit 1',[actors.staff.id])).rows[0];
+    assert.equal(proposal.input_snapshot.purpose,'contract_proposal');assert.equal(proposal.input_snapshot.newSupply,true);
+    assert.equal(proposal.result_snapshot.current,null);assert.equal(proposal.result_snapshot.proposed,1370);
+    console.log('PASS real contract proposal saves independently without previous invoice or prices');scenarios++;
+    const savedCount=(await db.query('select count(*)::int as n from private.ebt_simulations')).rows[0].n;
+    await page.selectOption('#simPriceSource','manual');
+    for(const [kind,prices] of [['power',[.1,.2]],['energy',[.11,.12,.13]]])
+      for(let i=0;i<prices.length;i++)await page.fill('#sim-'+kind+'-'+i+'-baseInput',String(prices[i]));
+    await page.click('#simCalculate');await page.waitForFunction(()=>!document.getElementById('simCopy').disabled);
+    assert.equal(await page.isDisabled('#simSave'),true);assert.equal(await page.textContent('#simClientMonthly'),'114,17\u00a0\u20ac');
+    assert.equal((await db.query('select count(*)::int as n from private.ebt_simulations')).rows[0].n,savedCount);
+    console.log('PASS real session can calculate a declared-price proposal without activating or writing catalog data');scenarios++;
     for(const role of ['client','inactive']){
       await page.click('#qaLogout');await login(page,role);
       assert.equal(await page.textContent('#simulatorMount'),'');

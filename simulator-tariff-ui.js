@@ -197,7 +197,7 @@
     mount();
     const card=$('seaTariffSettings');
     if(card) card.hidden=!admin();
-    if(admin()) void refresh(); else reset();
+    if(internal()) void refresh(); else reset();
   };
   window.addEventListener('ibt-role-changed',sync);
   $('settingsNav')?.addEventListener('click',()=>{ if(admin()) void refresh(); });

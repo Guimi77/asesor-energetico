@@ -5,6 +5,17 @@ const periods = Object.freeze({"2.0TD":[2,3],"3.0TD":[6,6],"6.1TD":[6,6]});
 const valid = n => typeof n === "number" && Number.isFinite(n) && n >= 0;
 const dateOK = s => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(s+"T00:00:00Z").toISOString().slice(0,10) === s;
 function checkTariff(input, tariff) {
+ // A declared price is a working proposal, not an activated catalog version.
+ // It is explicitly tagged in the input and result, and never enables catalog saving.
+ if(input?.priceSource==='declared' && tariff?.sourceType==='declared'){
+   const fixed=input.access==='2.0TD'?/^ABF (1P|3P) (15|10|4)$/.test(input.offer):input.access==='3.0TD'&&input.offer==='ABF 6P';
+   if(!fixed||tariff.access!==input.access||tariff.offer!==input.offer||!tariff.version||
+       !dateOK(input.date)||tariff.asOf!==input.date||tariff.indexed===true||
+       !['EUR_KW_DAY','EUR_KW_YEAR'].includes(tariff.powerUnit)||tariff.energyUnit!=='EUR_KWH')
+     throw Error('Precios declarados incompletos o incompatibles con la propuesta.');
+   return;
+ }
+
  if (!tariff || tariff.access !== input.access || tariff.offer !== input.offer ||
      !tariff.version || tariff.verified !== true || tariff.active === false ||
      !dateOK(tariff.from) || !dateOK(input.date) ||
@@ -115,6 +126,7 @@ function calculate(input, tariff) {
    if (tariff.energy.some(price=>price!==tariff.energy[0]))
      throw Error("Precio base ABF 1P debe ser único para P1-P3");
  }
+ if(tariff.sourceType==='declared')result.priceSource='declared';
  result.difference=result.current===null?null:result.current-result.proposed;
  result.authorizationRequired=["2.0TD","3.0TD"].includes(input.access)&&valid(input.annualConsumption)&&input.annualConsumption>30000;
  return result;
@@ -152,7 +164,7 @@ function annualEvidence(input) {
 }
 function comparisonView(input, tariff, result) {
  // This is a projection of the SAME calculation, not a second billing engine.
- const evidence=annualEvidence(input),annual=!!evidence;
+ const evidence=annualEvidence(input)||(input.consumptionBasis==='annual'&&[365,366].includes(input.days)?{kind:'declared',days:input.days,total:null,partial:true}:null),annual=!!evidence;
  const money=value=>({period:value,monthly:annual&&value!==null?value/12:null,annual:annual?value:null});
  const view={evidence,annualAvailable:annual,days:input.days,rows:{},totals:{}};
  for(const kind of ['power','energy']) {
