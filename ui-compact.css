@@ -633,3 +633,19 @@ td{padding:10px 8px}
 
 /* Blend the entire positioned wrapper with the header, including its stacking context. */
 .company-logo-wrap{mix-blend-mode:multiply}
+
+/* Upload results: one count by default; diagnostics only after explicit expansion. */
+#historyUploadDetails{
+  flex:1 0 100%;width:100%;min-width:0;margin:0;
+}
+#historyUploadDetails[hidden]{display:none!important}
+#historyUploadToggle{display:inline-block;list-style:none;cursor:pointer;border-radius:7px}
+#historyUploadToggle::-webkit-details-marker{display:none}
+#historyUploadToggle:focus-visible{outline:2px solid currentColor;outline-offset:3px}
+#historyUploadDetails #historyUploadStatus{
+  display:inline-flex!important;width:auto!important;max-width:100%!important;
+  padding:7px 12px!important;font-size:.85rem!important;font-weight:700;
+}
+#historyUploadDiagnostics{display:grid;gap:8px;margin-top:8px;min-width:0;overflow-wrap:anywhere}
+#historyUploadDetails:not([open]) #historyUploadDiagnostics{display:none}
+#historyUploadTechnicalStatus,#bulkUploadDiagnostics{font-size:.72rem;line-height:1.5;white-space:pre-line}

@@ -307,7 +307,7 @@ function extractFenie(d,file){
  }catch(error){recordFenieHistoryShadow(legacy,null,error);return legacy}
 }
 function fenieShadowStatus(){
- const host=$('#dropZone');if(!host)return;
+ const host=historyDiagnosticsHost();if(!host)return;
  let el=$('#fenieShadowStatus');if(!el){el=document.createElement('div');el.id='fenieShadowStatus';el.setAttribute('role','status');el.setAttribute('aria-live','polite');el.style.cssText='flex-basis:100%;width:100%;min-width:0;padding:7px 10px;margin:0;border-radius:7px;font-size:.68rem;line-height:1.4';host.appendChild(el)}
  const summary=fenieHistoryShadowSummary();
  if(!summary.checked){el.hidden=true;return}
@@ -365,7 +365,7 @@ function extractEndesa(d,file){
  }catch(error){recordEndesaHistoryShadow(legacy,null,error);return legacy}
 }
 function endesaShadowStatus(){
- const host=$('#dropZone');if(!host)return;
+ const host=historyDiagnosticsHost();if(!host)return;
  let el=$('#endesaShadowStatus');if(!el){el=document.createElement('div');el.id='endesaShadowStatus';el.setAttribute('role','status');el.setAttribute('aria-live','polite');el.style.cssText='flex-basis:100%;width:100%;min-width:0;padding:7px 10px;margin:0;border-radius:7px;font-size:.68rem;line-height:1.4';host.appendChild(el)}
  const summary=endesaHistoryShadowSummary();
  if(!summary.checked){el.hidden=true;return}
@@ -527,19 +527,45 @@ function skipSummary(reasons){
 const entries=Object.entries(reasons||{}).filter(([,count])=>count>0);
 return entries.length?' · '+entries.map(([reason,count])=>`${HISTORY_SKIP_LABELS[reason]||reason}: ${count}`).join(' · '):'';
 }
-function historyStatus(text,type='ok'){
-let el=$('#historyUploadStatus');
-if(!el){const host=$('#dropZone');if(!host)return;el=document.createElement('div');el.id='historyUploadStatus';el.setAttribute('role','status');el.setAttribute('aria-live','polite');el.style.cssText='flex-basis:100%;width:100%;min-width:0;padding:8px 12px;margin-top:8px;white-space:normal;line-height:1.4';host.appendChild(el)}
-el.hidden=false;el.style.display='';el.textContent=text;el.className=`status ${type==='ok'?'ok':'review'}`;
+// Keep the full diagnostics available on demand, not in the default upload view.
+function historyUploadPanel(){
+ let panel=$('#historyUploadDetails');
+ if(!panel){const host=$('#dropZone');if(!host)return null;
+  panel=document.createElement('details');panel.id='historyUploadDetails';panel.hidden=true;
+  const toggle=document.createElement('summary');toggle.id='historyUploadToggle';toggle.title='Ver detalle del guardado';
+  panel.appendChild(toggle);host.appendChild(panel);
+ }
+ return panel;
+}
+function historyDiagnosticsHost(){
+ const panel=historyUploadPanel();if(!panel)return null;
+ let host=$('#historyUploadDiagnostics');
+ if(!host){host=document.createElement('div');host.id='historyUploadDiagnostics';panel.appendChild(host)}
+ return host;
+}
+function historyStatus(text,type='ok',state={saved:0,pending:false}){
+ const panel=historyUploadPanel();if(!panel)return;
+ let el=$('#historyUploadStatus');
+ if(!el){const host=$('#historyUploadToggle');el=document.createElement('span');el.id='historyUploadStatus';el.setAttribute('role','status');el.setAttribute('aria-live','polite');el.setAttribute('aria-atomic','true');host.appendChild(el)}
+ const host=historyDiagnosticsHost();let diagnostic=$('#historyUploadTechnicalStatus');
+ if(!diagnostic){diagnostic=document.createElement('div');diagnostic.id='historyUploadTechnicalStatus';host.appendChild(diagnostic)}
+ diagnostic.textContent=text;
+ const saved=Number.isSafeInteger(state.saved)&&state.saved>=0?state.saved:0;
+ text=state.pending?'Guardando\u2026':`${saved} ${saved===1?'guardada':'guardadas'}`;
+ panel.hidden=false;panel.dataset.saved=String(saved);panel.dataset.pending=String(!!state.pending);
+ el.hidden=false;el.style.display='';el.textContent=text;el.className=`status ${type==='ok'?'ok':'review'}`;
 }
 function clearHistoryUploadUi(){
  resetFenieHistoryShadow();resetEndesaHistoryShadow();
+ const panel=$('#historyUploadDetails');if(panel){panel.open=false;panel.hidden=true;panel.dataset.saved='0';panel.dataset.pending='false'}
+ const technical=$('#historyUploadTechnicalStatus');if(technical)technical.textContent='';
+ const bulk=$('#bulkUploadDiagnostics');if(bulk)bulk.remove();
  for(const selector of ['#historyUploadStatus','#historyReviewDetails','#historyWriteDetails','#fenieShadowStatus','#endesaShadowStatus']){
   const el=$(selector);if(!el)continue;el.textContent='';el.hidden=true;if(selector==='#historyUploadStatus')el.style.display='none';
  }
 }
 function historyReviewDetails(items){
- const host=$('#dropZone');if(!host)return;
+ const host=historyDiagnosticsHost();if(!host)return;
  let box=$('#historyReviewDetails');
  if(!box){box=document.createElement('div');box.id='historyReviewDetails';box.style.cssText='flex-basis:100%;width:100%;min-width:0;margin:0;padding:8px 10px;border-radius:7px;background:#fff8e8;color:#7a4c00;font-size:.68rem;line-height:1.45';host.appendChild(box)}
  box.replaceChildren();
@@ -567,7 +593,7 @@ function historyWriteOutcome(result){
  }
 }
 function historyWriteDetails(items){
- const host=$('#dropZone');if(!host)return;
+ const host=historyDiagnosticsHost();if(!host)return;
  let box=$('#historyWriteDetails');
  if(!box){box=document.createElement('div');box.id='historyWriteDetails';box.setAttribute('role','status');box.style.cssText='flex-basis:100%;width:100%;min-width:0;margin:0;padding:8px 10px;border-radius:7px;background:#eef6f5;color:#16524e;font-size:.72rem;line-height:1.55';host.appendChild(box)}
  box.replaceChildren();box.hidden=!items?.length;
@@ -641,12 +667,15 @@ view.innerHTML=`<section class="card placeholder-view"><div class="upload-icon">
 let queue=Promise.resolve();
 function enqueue(files){
  const list=[...files].filter(f=>f.name?.toLowerCase().endsWith('.pdf'));if(!list.length)return;
+ let confirmedWrites=0;
  queue=queue.then(async()=>{
+  const panel=historyUploadPanel();if(panel)panel.open=false;
+  const bulk=$('#bulkUploadDiagnostics');if(bulk)bulk.remove();
   let saved=0,inserted=0,updated=0,duplicates=0,skipped=0,failed=0,unconfirmed=0,done=0,complete=0,review=0,documentStored=0,documentExisting=0,documentFailed=0,skipReasons={},reviewItems=[],writeItems=[];
   resetFenieHistoryShadow();resetEndesaHistoryShadow();fenieShadowStatus();endesaShadowStatus();
   historyReviewDetails([]);historyWriteDetails([]);
   const summary=()=>`Histórico: ${done}/${list.length} · ${inserted} nuevas · ${updated} actualizadas · ${duplicates} facturas existentes/ignoradas · ${skipped} no guardadas${skipped?skipSummary(skipReasons):''} · ${unconfirmed} sin confirmar · ${failed} errores · ${review} a revisar · PDF: ${documentStored} archivados, ${documentExisting} existentes, ${documentFailed} sin archivar`;
-  historyStatus('Histórico: 0/'+list.length+' · validando y guardando…','review');
+  historyStatus('Histórico: 0/'+list.length+' · validando y guardando…','review',{saved:0,pending:true});
   for(const file of list){
    try{
     const r=await persistOne(file),outcome=historyWriteOutcome(r);
@@ -656,23 +685,23 @@ function enqueue(files){
     else if(doc?.status==='existing'){documentExisting++;outcome.label+=' · PDF ya archivado'}
     writeItems.push({file:file.name,...outcome,documentArchive:doc});
     if(outcome.kind==='inserted'||outcome.kind==='updated'){
-     saved++;if(outcome.kind==='inserted')inserted++;else updated++;
+     saved++;confirmedWrites=saved;if(outcome.kind==='inserted')inserted++;else updated++;
      if(r.completeness==='complete')complete++;
      else if(r.completeness==='needs_review'){review++;if(r.historyReview)reviewItems.push(r.historyReview)}
     }else if(outcome.kind==='duplicate')duplicates++;
     else if(outcome.kind==='unconfirmed'){unconfirmed++;console.warn('Histórico: modo de persistencia no reconocido',r?.mode)}
     else{skipped++;const reason=outcome.reason;skipReasons[reason]=(skipReasons[reason]||0)+1}
    }catch(e){failed++;writeItems.push({file:file.name,kind:'error',label:'Error al guardar',reason:String(e?.message||'error_desconocido')});console.warn('Histórico XTRA:',file.name,e)}
-   done++;historyStatus(summary(),'review');
+   done++;historyStatus(summary(),'review',{saved,pending:true});
    await new Promise(resolve=>setTimeout(resolve,0));
   }
   await renderSummary();
-  historyStatus(summary().replace(' · ',' · ✓ ')+' · '+complete+' completas',failed||skipped||unconfirmed||review||documentFailed?'review':'ok');
+  historyStatus(summary().replace(' · ',' · ✓ ')+' · '+complete+' completas',failed||skipped||unconfirmed||review||documentFailed?'review':'ok',{saved,pending:false});
   historyWriteDetails(writeItems);historyReviewDetails(reviewItems);
   fenieShadowStatus();endesaShadowStatus();
   window.dispatchEvent(new CustomEvent('xtra-history-updated',{detail:{saved,inserted,updated,duplicates,skipped,unconfirmed,failed,complete,review,documentStored,documentExisting,documentFailed,reviewItems,writeItems,fenieShadow:fenieHistoryShadowSummary(),endesaShadow:endesaHistoryShadowSummary()}}));
   if(saved>0)window.dispatchEvent(new CustomEvent('ibt-central-data-changed',{detail:{action:'history_ingest',saved,inserted,updated}}));
- }).catch(e=>{console.warn('Cola histórico XTRA',e);historyStatus('No se ha completado el guardado del histórico. Revisa la conexión.','review')});
+ }).catch(e=>{console.warn('Cola histórico XTRA',e);historyStatus('No se ha completado el guardado del histórico. Revisa la conexión.','review',{saved:confirmedWrites,pending:false})});
 }
 const input=$('#fileInput');if(input)input.addEventListener('change',e=>enqueue(e.target.files),{capture:true});
 const dz=$('#dropZone');if(dz)dz.addEventListener('drop',e=>enqueue(e.dataTransfer?.files||[]),{capture:true});

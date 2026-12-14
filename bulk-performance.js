@@ -351,7 +351,14 @@
     }
     bulkActive = false;
     document.body.classList.remove('ibt-bulk-processing');
-    updateStatus(`${progressText('Carga terminada')}\nTiempo empleado: ${elapsed()}`);
+    const finalText = `${progressText('Carga terminada')}\nTiempo empleado: ${elapsed()}`;
+    const diagnostics = document.querySelector('#historyUploadDiagnostics');
+    if (diagnostics){
+      let detail = document.querySelector('#bulkUploadDiagnostics');
+      if (!detail){detail=document.createElement('div');detail.id='bulkUploadDiagnostics';diagnostics.appendChild(detail);}
+      detail.textContent=finalText;
+      hideStatus();
+    }else updateStatus(finalText);
   });
 
   const startObservers = () => {
