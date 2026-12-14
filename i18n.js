@@ -7,6 +7,8 @@
 
   // UI-only catalogue. Energy data, parser output and stored business data are never translated or mutated here.
   const CATALOG={
+    'Guardando…':{ca:'Desant…',en:'Saving…'},
+    'Ver detalle del guardado':{ca:'Veure detall del desament',en:'View save details'},
     'Idioma':{ca:'Idioma',en:'Language'},
     'Mantenimiento':{ca:'Manteniment',en:'Maintenance'},
     'Asesor Energético':{ca:'Assessor Energètic',en:'Energy Advisor'},
@@ -690,6 +692,7 @@
     {re:/^El consumo diario reciente está un (.+) % (por encima|por debajo) de la referencia$/,ca:m=>'El consum diari recent està un '+m[1]+' % '+(m[2]==='por encima'?'per sobre':'per sota')+' de la referència',en:m=>'Recent daily consumption is '+m[1]+'% '+(m[2]==='por encima'?'above':'below')+' the reference'},
     {re:/^Referencia: (.+) kWh\/día, calculada como mediana de los 3 periodos anteriores\. Las 2 últimas facturas promedian (.+) kWh\/día\. Diferencia: ([+-].+) %\. Es un cálculo a partir de consumos y días facturados guardados, no un valor estimado por IA\.$/,ca:m=>'Referència: '+m[1]+' kWh/dia, calculada com la mediana dels 3 períodes anteriors. Les 2 darreres factures fan una mitjana de '+m[2]+' kWh/dia. Diferència: '+m[3]+' %. És un càlcul a partir de consums i dies facturats desats, no un valor estimat per IA.',en:m=>'Reference: '+m[1]+' kWh/day, calculated as the median of the previous 3 periods. The latest 2 invoices average '+m[2]+' kWh/day. Difference: '+m[3]+'%. This is calculated from stored consumption and billed days, not an AI estimate.'},
     {re:/^(\d+) suministros?$/,ca:m=>m[1]+' '+(m[1]==='1'?'subministrament':'subministraments'),en:m=>m[1]+' '+(m[1]==='1'?'supply point':'supply points')},
+    {re:/^(\d+) guardadas?$/,ca:m=>m[1]+' '+(m[1]==='1'?'desada':'desades'),en:m=>m[1]+' saved'},
     {re:/^(\d+) cambios$/,ca:m=>m[1]+' canvis',en:m=>m[1]+' changes'},
     {re:/^Ver otros (\d+) avisos$/,ca:m=>'Veure altres '+m[1]+' avisos',en:m=>'View '+m[1]+' other notices'},
     {re:/^Los (\d+) registros de la selección tienen lectura real confirmada, 0 kWh y siguen teniendo importe facturado\.$/,ca:m=>'Els '+m[1]+' registres de la selecció tenen lectura real confirmada, 0 kWh i continuen tenint import facturat.',en:m=>'The '+m[1]+' selected records have confirmed actual readings, 0 kWh and still have a billed amount.'},
