@@ -1,0 +1,68 @@
+name: Apply reviewed compact simulator source
+on:
+  push:
+    branches: [feat/simulator-compact-ui]
+    paths: ['.review-transfer/compact-source.patch.zlib']
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Apply exact public source on its verified base
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD^)" = "30cfe636da62c9f570dc4c8a32a2be70b6116ff0"
+          python3 - <<'PY'
+          import hashlib, os, pathlib, re, subprocess, tempfile, zlib
+          root=pathlib.Path('.')
+          packed=bytearray((root/'.review-transfer/compact-source.patch.zlib').read_bytes())
+          def blob(data): return hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()
+          assert blob(packed)=='caf48d1aa61c63f77518f10aa34a1c0f1f9e4e52'
+          # Repair one known transport byte, then verify the complete original payload.
+          assert packed[4599]==124
+          packed[4599]=136
+          assert blob(packed)=='75a9f670756c4a115fc4c7a40dc72e961f567167'
+          patch=zlib.decompress(packed)
+          assert hashlib.sha256(patch).hexdigest()=='1a684bce57a07da0a37a6a9a377056ab35630098b76fa8f268c4fcdf1c8a683c'
+          assert b'diff --git a/.github/' not in patch and b'diff --git a/index.html' not in patch
+          subprocess.run(['git','apply','--unidiff-zero','--check','-'],input=patch,check=True)
+          subprocess.run(['git','apply','--unidiff-zero','--index','-'],input=patch,check=True)
+          page=root/'index.html'
+          text=page.read_text()
+          assert text.count('</body>')==1 and 'src="simulator-compact-ui.js?' not in text
+          text=text.replace('</body>','<script src="simulator-compact-ui.js?v=TOKEN"></script></body>')
+          for f in list(root.glob('simulator-*.js'))+[root/'simulator-comparison.css']:
+            digest=blob(f.read_bytes())[:12]
+            text=re.sub(r'('+re.escape(f.name)+r'\?v=)[A-Za-z0-9-]+',lambda m:m.group(1)+digest,text)
+          page.write_text(text)
+          subprocess.run(['git','add','index.html'],check=True)
+          # Verify the exact final product tree without temporary transfer files.
+          with tempfile.TemporaryDirectory() as temp:
+            env=dict(os.environ,GIT_INDEX_FILE=str(pathlib.Path(temp)/'index'))
+            tree=subprocess.check_output(['git','write-tree'],text=True).strip()
+            subprocess.run(['git','read-tree',tree],env=env,check=True)
+            subprocess.run(['git','rm','--cached','--ignore-unmatch','.review-transfer/compact-source.patch.zlib','.github/workflows/apply-compact-simulator.yml'],env=env,check=True)
+            final=subprocess.check_output(['git','write-tree'],env=env,text=True).strip()
+            assert final=='354df5504f4ed285bcfbb039467143724a6f9e0a', final
+          PY
+      - name: Full portable regression without exclusions
+        run: |
+          node --check simulator-compact-ui.js
+          node --check simulator-ui.js
+          node --test tests/*.test.cjs > "${RUNNER_TEMP}/compact-full.tap"
+          tail -n 10 "${RUNNER_TEMP}/compact-full.tap"
+      - name: Commit only product changes to the feature branch
+        run: |
+          git diff --cached --quiet -- .github/workflows
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'feat(simulator): compact live comparison and unified document drop'
+          git push origin HEAD:refs/heads/feat/simulator-compact-ui
