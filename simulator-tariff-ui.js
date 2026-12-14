@@ -15,12 +15,26 @@
   let requestNo = 0;
   let previewNo = 0;
   let mounted = false;
+  let pdfReview = null;
+  let pdfName = '';
+  let formDirty = false;
+  let importSession = '';
+  const sessionKey = () => [window.ibtCurrentProfile?.id,window.ibtCurrentProfile?.role,window.ibtCurrentProfile?.active].join('|');
+  function clearPdfReview(){
+    pdfReview=null;pdfName='';
+    if($('seaPdfReview'))$('seaPdfReview').hidden=true;
+    if($('seaPdfOffers'))$('seaPdfOffers').replaceChildren();
+    if($('seaPdfTable'))$('seaPdfTable').replaceChildren();
+    if($('seaPdfSummary'))$('seaPdfSummary').textContent='';
+    if($('seaPdfApply'))$('seaPdfApply').disabled=true;
+  }
   const status = (message) => { const el=$('seaTariffStatus'); if(el) el.textContent=message; };
   const date = value => /^\d{4}-\d{2}-\d{2}$/.test(value || '');
   const api = () => window.ibtSupabase;
   function reset(){
     requestNo++;
     previewNo++;
+    clearPdfReview();formDirty=false;
     catalog = [];
     if ($('seaTariffHistory')) $('seaTariffHistory').replaceChildren();
     if ($('seaPdfText')) $('seaPdfText').textContent='';
@@ -44,7 +58,7 @@
       status('');
       return catalog.slice();
     } catch (error) {
-      if(token===requestNo) { catalog=[]; drawHistory(); status('No se pudo consultar el tarifario privado: '+error.message); }
+      if(token===requestNo) { catalog=[]; window.dispatchEvent(new Event('ibt-sea-tariffs-changed')); drawHistory(); status('No se pudo consultar el tarifario privado: '+error.message); }
       return [];
     } finally { if(loading===task) loading=null; }
   }
@@ -146,22 +160,70 @@
     }catch(error){status('Activación bloqueada: '+error.message);}
     finally{button.disabled=false;}
   }
+  function showPdfOffer(){
+    const entry=pdfReview?.offers[Number($('seaPdfOffers')?.value)];
+    const target=$('seaPdfTable');if(!entry||!target)return;
+    const n=entry.energy.length,table=document.createElement('table');
+    const row=(label,values,header=false)=>{
+      const tr=document.createElement('tr');
+      const th=document.createElement('th');th.scope='row';th.textContent=label;tr.append(th);
+      for(let i=0;i<n;i++){
+        const cell=document.createElement(header?'th':'td');
+        if(header)cell.scope='col';
+        cell.textContent=values[i]??'\u2014';tr.append(cell);
+      }
+      return tr;
+    };
+    const head=document.createElement('thead');head.append(row('Concepto',Array.from({length:n},(_,i)=>'P'+(i+1)),true));table.append(head);
+    const body=document.createElement('tbody');
+    body.append(row('Potencia (\u20ac/kW/a\u00f1o)',entry.printed.annual),row('Potencia (\u20ac/kW/d\u00eda)',entry.printed.daily),
+      row('Energ\u00eda (\u20ac/kWh)',entry.kind==='indexed'?Array(n).fill('F\u00f3rmula indexada'):entry.printed.energy));
+    table.append(body);target.replaceChildren(table);
+    $('seaPdfApply').disabled=entry.kind!=='fixed';
+    $('seaPdfOfferNote').textContent=entry.kind==='indexed'
+      ?'La energ\u00eda es una f\u00f3rmula, no un precio fijo. Esta oferta se muestra para consulta, sin completar valores ni activarla.'
+      :'Al aplicar se rellenan los precios diarios de potencia impresos y los precios de energ\u00eda. No se guarda ni se activa nada.';
+  }
+  function applyPdfOffer(){
+    if(!admin()||!pdfReview||importSession!==sessionKey())return;
+    const entry=pdfReview.offers[Number($('seaPdfOffers').value)];if(!entry||entry.kind!=='fixed')return;
+    if(formDirty&&!window.confirm('Se sustituir\u00e1 el formulario por la oferta del PDF. No se modificar\u00e1 ninguna versi\u00f3n guardada. \u00bfContinuar?'))return;
+    $('seaTariffAccess').value=entry.access;fillOffers();$('seaTariffOffer').value=entry.offer;renderPeriods();
+    $('seaTariffVersion').value=pdfReview.documentMonth;
+    $('seaTariffSource').value=pdfName.slice(0,200);
+    // A month heading and a filename are not evidence of an exact effective date.
+    for(const id of ['seaTariffDocumentDate','seaTariffFrom','seaTariffUntil'])$(id).value='';
+    numbers('power').forEach((el,i)=>{el.value=entry.printed.daily[i];});
+    numbers('energy').forEach((el,i)=>{el.value=entry.printed.energy[i];});
+    formDirty=false;
+    status('Oferta '+entry.access+' '+entry.offer+' pasada al formulario, pendiente de revisar. Indica la fecha de vigencia comprobada antes de guardar. El PDF solo indica '+pdfReview.documentMonth+'.');
+  }
   async function readPdf(){
-    const token=++previewNo;
+    const token=++previewNo,key=sessionKey();
     const file=$('seaPdfInput')?.files?.[0];
-    const text=$('seaPdfText');
+    const text=$('seaPdfText');clearPdfReview();
+    if(text)text.textContent='';
     if(!file || !text || !admin()) return;
-    text.textContent='Extrayendo texto en el navegador…';
+    status('Leyendo y comprobando las tablas del PDF localmente...');
     try{
       const reader=window.IBTInvoiceReader;
-      if(!reader?.previewText)throw Error('Lector PDF común no disponible');
+      if(!reader?.previewText)throw Error('Lector PDF com\u00fan no disponible');
       const extracted=await reader.previewText(file);
-      if(token!==previewNo || !admin() || $('seaPdfInput')?.files?.[0]!==file)return;
+      if(token!==previewNo || key!==sessionKey() || !admin() || $('seaPdfInput')?.files?.[0]!==file)return;
       text.textContent=extracted;
-      status('Texto disponible solo para revisión local. Copia manualmente los precios contrastados; no se ha enviado el PDF ni se han activado ofertas.');
+      if(!window.EBTSeaPdfParser?.parse)throw Error('Lector de tablas no disponible. Recarga la aplicaci\u00f3n.');
+      pdfReview=window.EBTSeaPdfParser.parse(extracted);pdfName=file.name;
+      const fixed=pdfReview.offers.filter(o=>o.kind==='fixed').length;
+      $('seaPdfOffers').replaceChildren(...pdfReview.offers.map((o,i)=>new Option(o.access+' '+o.offer+(o.kind==='indexed'?' (indexada: solo consulta)':''),String(i))));
+      const selected=pdfReview.offers.findIndex(o=>o.access===$('seaTariffAccess').value&&o.offer===$('seaTariffOffer').value);
+      if(selected>=0)$('seaPdfOffers').value=String(selected);
+      $('seaPdfSummary').textContent=pdfReview.offers.length+' ofertas le\u00eddas: '+fixed+' fijas y '+(pdfReview.offers.length-fixed)+' indexadas. Documento '+pdfReview.documentMonth+'. Revisa la oferta y p\u00e1sala al formulario. No se ha guardado ninguna versi\u00f3n.';
+      $('seaPdfReview').hidden=false;showPdfOffer();
+      status('Tablas le\u00eddas para revisi\u00f3n. La fecha exacta de vigencia no consta en el documento y no se deduce del nombre del archivo.');
     }catch(error){
-      if(token!==previewNo || !admin())return;
-      text.textContent='No se ha podido leer el PDF localmente: '+error.message;
+      if(token!==previewNo || key!==sessionKey() || !admin())return;
+      clearPdfReview();status('No se han importado precios: '+error.message+' El formulario anterior no se ha cambiado.');
+      if(!text.textContent)text.textContent='No se ha podido leer el PDF localmente.';
     }
   }
   function mount(){
@@ -170,7 +232,9 @@
     const card=document.createElement('section');
     card.id='seaTariffSettings'; card.className='card';card.hidden=true;
     card.innerHTML='<div class="section-head"><div><p class="eyebrow">Configuración comercial privada</p><h2>Tarifario SEA</h2><p class="subtitle">Importación manual, revisión y versiones. Solo administradores. Ningún precio se publica en GitHub.</p></div></div>'
-      +'<div class="sea-tariff-admin"><div class="sea-tariff-form"><label>PDF oficial (solo lectura local)<input id="seaPdfInput" type="file" accept=".pdf,application/pdf"></label><pre id="seaPdfText" class="sea-pdf-preview" aria-live="polite"></pre>'
+      +'<div class="sea-tariff-admin"><div class="sea-tariff-form"><label>Leer tarifario PDF (local, sin subir el archivo)<input id="seaPdfInput" type="file" accept=".pdf,application/pdf"></label>'
+      +'<div id="seaPdfReview" class="sea-pdf-review" hidden><p id="seaPdfSummary" role="status"></p><label>Oferta detectada<select id="seaPdfOffers"></select></label><div id="seaPdfTable" class="sea-pdf-table" tabindex="0" role="region" aria-label="Precios extra\u00eddos por periodo"></div><p id="seaPdfOfferNote"></p><button id="seaPdfApply" type="button" class="secondary" disabled>Pasar oferta al formulario</button></div>'
+      +'<details><summary>Texto original extra\u00eddo (auditor\u00eda)</summary><pre id="seaPdfText" class="sea-pdf-preview"></pre></details>'
       +'<form id="seaTariffForm"><div class="sea-fields"><label>Tarifa<select id="seaTariffAccess"><option>2.0TD</option><option>3.0TD</option><option>6.1TD</option></select></label>'
       +'<label>Oferta<select id="seaTariffOffer"></select></label><label>Versión<input id="seaTariffVersion" maxlength="100" required placeholder="Ej. 2026-11"></label>'
       +'<label>Documento fuente<input id="seaTariffSource" maxlength="200" required placeholder="Nombre del PDF oficial"></label>'
@@ -183,10 +247,15 @@
     $('settingsView').append(card);
     const style=document.createElement('style'); style.textContent=
       '.sea-tariff-admin{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:20px;align-items:start}.sea-fields,.sea-periods{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}.sea-fields label,.sea-periods label,.sea-tariff-form>label{display:grid;gap:4px}.sea-pdf-preview{max-height:160px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;max-width:100%;margin:12px 0}.sea-history{max-height:470px;overflow:auto}.sea-version{display:flex;align-items:center;gap:12px;justify-content:space-between;padding:10px 0;border-bottom:1px solid #d5e0df;font-size:13px}.sea-version button{flex-shrink:0}';
+    style.textContent+='.sea-pdf-review{border:1px solid #95c8bf;border-radius:8px;padding:12px;margin:12px 0;min-width:0}.sea-pdf-review label{display:grid;gap:6px}.sea-pdf-table{overflow:auto;max-width:100%;margin:12px 0}.sea-pdf-table table{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums}.sea-pdf-table th,.sea-pdf-table td{padding:7px;border-bottom:1px solid #d5e0df;white-space:nowrap;text-align:right}.sea-pdf-table th:first-child{text-align:left}.sea-tariff-form{min-width:0}.sea-tariff-form select,.sea-tariff-form input{max-width:100%;min-width:0}.sea-tariff-form details{margin:12px 0}@media print{#seaTariffSettings{display:none!important}}';
     document.head.append(style);
     $('seaTariffAccess').addEventListener('change',fillOffers);
     $('seaTariffOffer').addEventListener('change',renderPeriods);
     $('seaTariffForm').addEventListener('submit',saveDraft);
+    $('seaTariffForm').addEventListener('input',()=>{formDirty=true;});
+    $('seaTariffForm').addEventListener('change',()=>{formDirty=true;});
+    $('seaPdfOffers').addEventListener('change',showPdfOffer);
+    $('seaPdfApply').addEventListener('click',applyPdfOffer);
     $('seaPdfInput').addEventListener('change',()=>void readPdf());
     fillOffers();
   }
@@ -195,9 +264,10 @@
   });
   const sync=()=>{
     mount();
+    const key=sessionKey();if(key!==importSession){reset();importSession=key;}
     const card=$('seaTariffSettings');
     if(card) card.hidden=!admin();
-    if(admin()) void refresh(); else reset();
+    if(internal()) void refresh(); else reset();
   };
   window.addEventListener('ibt-role-changed',sync);
   $('settingsNav')?.addEventListener('click',()=>{ if(admin()) void refresh(); });

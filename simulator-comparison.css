@@ -85,3 +85,19 @@
 #simulatorMount select,#simulatorMount input {font-weight:400}
 #simulatorMount #simCopy {background:var(--sim-petrol)!important;border-color:var(--sim-petrol)!important;color:white!important}
 #simulatorMount .sim-note:empty {display:none}
+
+#simulatorMount .sim-validation {font-size:12px;padding:10px 12px;border:1px solid var(--sim-line);border-inline-start:4px solid var(--sim-petrol);border-radius:8px;background:#fff;margin:12px 0;overflow-wrap:anywhere}
+#simulatorMount .sim-validation:empty {display:none}
+#simulatorMount input[aria-invalid="true"] {border-color:#a23921;background:#fff6f1}
+/* Contract preparation: estimates are independent from historical comparison. */
+#simulatorMount .sim-proposal-start,#simulatorMount .sim-working-prices {display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:12px 0;font-size:12px}
+#simulatorMount .sim-working-prices {padding:10px;border:1px solid var(--sim-line);border-radius:8px;background:#fff}
+#simulatorMount .sim-working-prices span {overflow-wrap:anywhere;min-width:0}
+#simulatorMount .sim-quote-highlights {display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}
+#simulatorMount .sim-quote-highlights > div {display:grid;gap:5px;padding:14px;border:1px solid #95c8bf;border-radius:10px;background:#e7f6f3}
+#simulatorMount .sim-quote-highlights strong {font-size:26px;color:var(--sim-green)}
+#simulatorMount .sim-quote-highlights small {font-size:11px}
+#simulatorMount .sim-quote-highlights p {grid-column:1/-1;font-size:11px;margin:0;color:#4e6669}
+@media(max-width:720px){#simulatorMount .sim-quote-highlights {grid-template-columns:1fr}}
+
+#simulatorMount .sim-unit-hint {display:block;font-size:10px;font-weight:700;color:var(--sim-green)}

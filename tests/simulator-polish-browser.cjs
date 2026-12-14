@@ -213,6 +213,86 @@ check('logout cancels pending CUPS lookup and leaves no commercial controls',asy
   await page.evaluate(()=>{window.ibtCurrentProfile=null;window.dispatchEvent(new Event('ibt-role-changed'));});await release(page,'supplies');
   assert.equal(await page.textContent('#simulatorMount'),'');
 });
+check('reopening a supply clears the previous success until the new detail is loaded',async page=>{
+  await lookup(page);await ready(page);
+  assert.match(await page.textContent('#simInvoiceStatus'),/Precargados/);
+  await page.evaluate(()=>{
+    window.qa.defer.invoice_energy_periods=true;
+    window.IBTSimulator.openForSupply({cups:window.qa.cups,supplyId:'synthetic-supply',tariff:'2.0TD',p1:4,p2:4});
+  });
+  await page.waitForFunction(()=>window.qa.pending.invoice_energy_periods?.length);
+  assert.equal(await page.inputValue('#sim-energy-2-quantity'),'');
+  assert.doesNotMatch(await page.textContent('#simInvoiceStatus'),/Precargados/,
+    'A previous operation must not announce success while the new detail is pending');
+  assert.equal(await page.getAttribute('#simInvoiceStatus','data-state'),'loading-detail');
+  assert.equal(await page.locator('#simPreload').isDisabled(),true);
+  await release(page,'invoice_energy_periods');
+  await page.waitForFunction(()=>document.getElementById('simInvoiceStatus').dataset.state==='loaded');
+  assert.equal(await page.inputValue('#sim-energy-2-quantity'),'300');
+  assert.equal(await page.inputValue('#sim-power-0-currentCost'),'20');
+  assert.equal(await page.inputValue('#simAnnual'),'');
+});
+check('invoice list loading clears old success and disables preload before detail exists',async page=>{
+  await lookup(page);await ready(page);
+  await page.evaluate(()=>{
+    window.qa.defer.invoices=true;
+    window.IBTSimulator.openForSupply({cups:window.qa.cups,supplyId:'synthetic-supply',tariff:'2.0TD'});
+  });
+  await page.waitForFunction(()=>window.qa.pending.invoices?.length);
+  assert.equal(await page.getAttribute('#simInvoiceStatus','data-state'),'loading-list');
+  assert.equal(await page.getAttribute('#simInvoiceStatus','aria-busy'),'true');
+  assert.doesNotMatch(await page.textContent('#simInvoiceStatus'),/Precargados/);
+  assert.equal(await page.locator('#simPreload').isDisabled(),true);
+  assert.equal(await page.locator('#simInvoiceList input').count(),0);
+  await release(page,'invoices');await ready(page);
+  assert.equal(await page.getAttribute('#simInvoiceStatus','data-state'),'loaded');
+});
+check('empty or failed replacement reads cannot keep a previous success message',async page=>{
+  await lookup(page);await ready(page);
+  await page.evaluate(()=>{
+    window.qa.tables.invoices=[];
+    window.IBTSimulator.openForSupply({cups:window.qa.cups,supplyId:'synthetic-supply',tariff:'2.0TD'});
+  });
+  await page.waitForFunction(()=>document.getElementById('simInvoiceStatus').dataset.state==='empty');
+  assert.doesNotMatch(await page.textContent('#simInvoiceStatus'),/Precargados/);
+  assert.equal(await page.locator('#simPreload').isDisabled(),true);
+  await page.evaluate(()=>{
+    window.qa.queryError={message:'Synthetic read failure'};
+    window.IBTSimulator.openForSupply({cups:window.qa.cups,supplyId:'synthetic-supply',tariff:'2.0TD'});
+  });
+  await page.waitForFunction(()=>document.getElementById('simInvoiceStatus').dataset.state==='error');
+  assert.match(await page.textContent('#simInvoiceStatus'),/Synthetic read failure/);
+  assert.equal(await page.getAttribute('#simInvoiceStatus','aria-busy'),'false');
+});
+check('edited values cancel a pending detail read and an explicit retry can succeed',async page=>{
+  await lookup(page);await ready(page);
+  await page.evaluate(()=>{
+    window.qa.defer.invoice_energy_periods=true;
+    window.IBTSimulator.openForSupply({cups:window.qa.cups,supplyId:'synthetic-supply',tariff:'2.0TD'});
+  });
+  await page.waitForFunction(()=>window.qa.pending.invoice_energy_periods?.length);
+  await page.fill('#sim-energy-2-quantity','777');
+  await release(page,'invoice_energy_periods');
+  await page.waitForFunction(()=>document.getElementById('simInvoiceStatus').dataset.state==='cancelled');
+  assert.equal(await page.inputValue('#sim-energy-2-quantity'),'777');
+  assert.doesNotMatch(await page.textContent('#simInvoiceStatus'),/Precargados/);
+  assert.equal(await page.locator('#simPreload').isDisabled(),false);
+  await page.locator('#simInvoiceList').evaluate(el=>{el.closest('details').open=true;});
+  await page.click('#simPreload');
+  await page.waitForFunction(()=>document.getElementById('simInvoiceStatus').dataset.state==='loaded');
+  assert.equal(await page.inputValue('#sim-energy-2-quantity'),'300');
+});
+check('invalid detail replaces old success with a rejection, never invented amounts',async page=>{
+  await lookup(page);await ready(page);
+  await page.evaluate(()=>{
+    window.qa.tables.invoice_energy_periods[0].energy_cost_eur=999;
+    window.IBTSimulator.openForSupply({cups:window.qa.cups,supplyId:'synthetic-supply',tariff:'2.0TD'});
+  });
+  await page.waitForFunction(()=>document.getElementById('simInvoiceStatus').dataset.state==='error');
+  assert.doesNotMatch(await page.textContent('#simInvoiceStatus'),/Precargados/);
+  assert.equal(await page.inputValue('#sim-energy-2-quantity'),'');
+  assert.equal(await page.getAttribute('#simInvoiceStatus','aria-busy'),'false');
+});
 (async()=>{
   const browser=await chromium.launch({headless:true,executablePath:process.env.EBT_CHROMIUM_PATH||undefined});let failed=0;
   try{for(const entry of cases){
