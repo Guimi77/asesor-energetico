@@ -23,7 +23,8 @@ permissions:
   contents: read
 jobs:
   counter:
-    runs-on: ubuntu-latest
+    # Playwright 1.51.1 supports this image, unlike the moving ubuntu-latest alias.
+    runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
