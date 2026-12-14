@@ -109,3 +109,28 @@
 .sim-sips-fields label{display:grid;gap:4px}.sim-sips-fields input,.sim-sips-fields select,.sim-client-tools textarea{min-width:0;width:100%;box-sizing:border-box}
 .sim-check{display:flex;align-items:flex-start;gap:8px;margin:12px 0}.sim-check input{width:auto;min-width:16px;margin-top:3px}
 .sim-client-tools textarea{max-width:100%;margin:8px 0}.sim-client-tools [role="status"]{overflow-wrap:anywhere}
+
+/* Compact production presentation: one source drop, tables and three actions. */
+#simulatorMount[data-compact="true"]{max-width:1000px;font-size:13px}
+#simulatorMount[data-compact="true"] .sim-banner{padding:18px 22px;margin-bottom:12px}
+#simulatorMount[data-compact="true"] .sim-toolbar{gap:10px;margin-bottom:10px}
+#simulatorMount[data-compact="true"] .sim-detail{margin-bottom:10px}
+#simulatorMount[data-compact="true"] .sim-table{min-width:740px}
+#simulatorMount[data-compact="true"] .sim-table td,#simulatorMount[data-compact="true"] .sim-table th{padding:5px 9px}
+#simulatorMount[data-compact="true"] .sim-summary th,#simulatorMount[data-compact="true"] .sim-summary td{padding:7px 9px}
+#simulatorMount[data-compact="true"] .sim-unit-hint{display:none}
+#simulatorMount[data-compact="true"] .sim-note{font-size:10px}
+#simulatorMount[data-compact="true"] [id$="CoverageNote"],#simulatorMount[data-compact="true"] [id$="PreviewNote"],#simulatorMount[data-compact="true"] [id$="VersionUsed"]{display:none}
+#simulatorMount .sim-compact-entry{margin:0 0 6px}
+#simulatorMount .sim-compact-entry .sim-pdf-drop{min-height:43px;flex-direction:row;align-items:center;gap:12px;padding:7px 12px}
+#simulatorMount .sim-compact-actions{margin-top:0}
+#simulatorMount .sim-compact-actions [role="status"]{font-size:11px;margin:0;flex:1 1 200px}
+#simulatorMount .sim-compact-dialog{width:min(650px,calc(100vw - 24px));max-height:85vh;overflow:auto;border:1px solid #95c8bf;border-radius:12px;padding:16px;background:#fff;color:var(--sim-ink)}
+#simulatorMount .sim-compact-dialog::backdrop{background:rgba(20,40,40,.35)}
+#simulatorMount .sim-dialog-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+#simulatorMount .sim-dialog-heading h3{margin:0;font-size:17px}
+#simulatorMount .sim-compact-dialog #simScreenshotPreview{max-height:190px;width:100%;object-fit:contain}
+#simulatorMount .sim-compact-dialog .sim-sips-fields{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0}
+#simulatorMount .sim-compact-dialog textarea{width:100%;box-sizing:border-box}
+#simulatorMount .sim-compact-dialog #simPdfReviewList{font-size:12px}
+@media(max-width:600px){#simulatorMount .sim-compact-entry .sim-pdf-drop{flex-direction:column;align-items:flex-start;gap:1px}#simulatorMount .sim-compact-dialog .sim-sips-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}

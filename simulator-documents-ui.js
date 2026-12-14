@@ -4,6 +4,7 @@
 const $=id=>document.getElementById(id);
 const allowed=()=>['admin','staff'].includes(root.ibtCurrentProfile?.role)&&root.ibtCurrentProfile?.active!==false;
 const parser=()=>root.EBTSipsParser;
+const compact=()=>root.IBTSimulator?.isCompact?.()===true;
 const ctx=()=>root.IBTSimulator.reportContext();
 const session=()=>JSON.stringify([root.ibtCurrentProfile?.id,root.ibtCurrentProfile?.role,root.ibtCurrentProfile?.active]);
 let epoch=0,rawText='',uiRevision=0;
@@ -12,7 +13,7 @@ function cancel(){epoch++;}
 function clear(){cancel();rawText='';uiRevision++;if($('simSipsRaw'))$('simSipsRaw').value='';}
 function scope(){let c;try{c=ctx();}catch{return session();}return session()+'|'+c.identity.cups+'|'+c.quote.input.access;}
 function touch(){uiRevision++;if($('simClientReviewed'))$('simClientReviewed').checked=false;}
-function resetReview(){if(!$('simSipsFields'))return;for(const el of $('simSipsFields').querySelectorAll('input,select'))el.value='';$('simSipsAnnual').checked=false;}
+function resetReview(){if(!$('simSipsFields'))return;for(const el of $('simSipsFields').querySelectorAll('input,select'))el.value='';if($('simSipsAnnual'))$('simSipsAnnual').checked=false;}
 function attachImage(){
  if(!allowed())return;mount();clear();resetReview();$('simSipsSection').open=true;touch();
  status('Captura disponible como referencia visual. Pega el texto de WOLF o completa los consumos por periodo. La lectura automatica de imagenes sigue pendiente; los PDF no dependen de ella.');
@@ -22,7 +23,7 @@ function fillReview(data){
  for(let i=0;i<6;i++)$('simSipsP'+(i+1)).value=data.energy?.[i]===null||data.energy?.[i]===undefined?'':String(data.energy[i]).replace('.',',');
  $('simSipsTotal').value=data.total==null?'':String(data.total).replace('.',',');
  $('simSipsReading').value=data.lastReading||'';
- $('simSipsFrom').value='';$('simSipsTo').value='';$('simSipsAnnual').checked=false;
+ $('simSipsFrom').value='';$('simSipsTo').value='';if($('simSipsAnnual'))$('simSipsAnnual').checked=false;
  touch();status('Resumen extra\u00eddo, pendiente de revisar. '+data.issues.join(' '));
 }
 function parseText(){
@@ -32,12 +33,13 @@ function parseText(){
 function reviewData(){
  const energy=Array.from({length:6},(_,i)=>parser().numeric($('simSipsP'+(i+1)).value));
  return {cups:$('simSipsCups').value,access:$('simSipsAccess').value,energy,total:parser().numeric($('simSipsTotal').value),
-   lastReading:$('simSipsReading').value,from:$('simSipsFrom').value,to:$('simSipsTo').value,annualConfirmed:$('simSipsAnnual').checked};
+   lastReading:$('simSipsReading').value,from:$('simSipsFrom').value,to:$('simSipsTo').value,annualConfirmed:compact()||$('simSipsAnnual')?.checked===true};
 }
 function apply(useForSimulation){
  if(!allowed())return;cancel();
  try{
    const annual=root.IBTSimulator.applyAnnualEvidence(reviewData(),{useForSimulation});
+   root.dispatchEvent(new Event('ibt-sips-applied'));
    status('Aplicado: '+annual.total.toLocaleString('es-ES')+' kWh/a\u00f1o, fuente SIPS revisada. '+(annual.period?'Cobertura fechada.':'Fechas de cobertura pendientes, sin inventarlas.')+' No se han sumado otra vez las facturas.');
    refreshEvidence();
  }catch(e){status('No aplicado: '+e.message);}
@@ -50,7 +52,7 @@ function refreshEvidence(){
 }
 function makeModel(kind){
  if(!allowed())throw Error('Acceso interno requerido.');
- if(!$('simClientReviewed').checked)throw Error('Confirma la revisi\u00f3n de los datos y precios finales.');
+ if(!compact()&&!$('simClientReviewed')?.checked)throw Error('Confirma la revisi\u00f3n de los datos y precios finales.');
  const c=ctx();
  return root.EBTSimulatorClientReport.build({...c,identity:{...c.identity,name:$('simClientName').value||c.identity.name,address:$('simClientAddress').value||c.identity.address},kind,validUntil:$('simClientValidUntil').value});
 }
@@ -88,18 +90,18 @@ function mount(){
  +'<div class="sim-actions"><button class="primary" type="button" id="simComparePdf">Descargar comparativa PDF</button><button class="secondary" type="button" id="simPricesPdf">Descargar oferta de precios PDF</button></div><p id="simClientDocStatus" role="status" aria-live="polite"></p>';
  $('simMessage').before(docs);
  $('simSipsParse').onclick=parseText;$('simSipsApply').onclick=()=>apply(false);$('simSipsUse').onclick=()=>apply(true);
- $('simSipsFields').addEventListener('input',()=>{cancel();$('simSipsAnnual').checked=false;touch();});
+ $('simSipsFields').addEventListener('input',()=>{cancel();if($('simSipsAnnual'))$('simSipsAnnual').checked=false;touch();});
  $('simSipsRaw').oninput=()=>{cancel();resetReview();touch();};$('simSipsAnnual').onchange=touch;
  for(const id of ['simClientName','simClientAddress','simClientValidUntil'])$(id).oninput=touch;
  $('simComparePdf').onclick=()=>void exportPdf('comparison');$('simPricesPdf').onclick=()=>void exportPdf('prices');
  refreshEvidence();
 }
 root.addEventListener('ibt-role-changed',()=>{clear();});
-root.addEventListener('ibt-simulator-context-changed',()=>{clear();if($('simSipsSection')){
+root.addEventListener('ibt-simulator-context-changed',()=>{clear();resetReview();if($('simSipsSection')){
  for(const el of $('simSipsSection').querySelectorAll('input')){if(el.type==='checkbox')el.checked=false;else el.value='';}
  $('simSipsAccess').value='';for(const id of ['simClientName','simClientAddress','simClientValidUntil'])$(id).value='';status('');touch();refreshEvidence();
  }});
 root.addEventListener('ibt-simulation-invalidated',()=>{touch();refreshEvidence();});
 root.addEventListener('ibt-simulator-evidence-changed',refreshEvidence);
-root.IBTSimulatorDocuments=Object.freeze({mount,attachImage});
+root.IBTSimulatorDocuments=Object.freeze({mount,attachImage,parseText,apply,exportPdf});
 })(globalThis);

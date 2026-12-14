@@ -8,7 +8,7 @@
  let epoch=0,review=null,dropRead=null;
  const stamp=()=>JSON.stringify([...( $('simPdf')?.files||[])].map(f=>[f.name,f.size,f.lastModified]));
  const context=()=>JSON.stringify(window.IBTSimulator?.context?.()||null);
- const status=t=>{if($('simPdfReviewStatus'))$('simPdfReviewStatus').textContent=t};
+ const status=t=>{if($('simPdfReviewStatus'))$('simPdfReviewStatus').textContent=t;if(window.IBTSimulator?.isCompact?.())window.dispatchEvent(new CustomEvent('ibt-simulator-document-status',{detail:{message:t}}));};
  function fileError(files){
    if(!files.length)return 'Selecciona uno o varios PDF.';
    if(files.length>12 || files.some(f=>!f.name.toLowerCase().endsWith('.pdf')||f.size<1||f.size>15*1024*1024) ||
@@ -154,6 +154,10 @@
          ?'Lectura compatible. Comprueba los importes y confirma para precargar el simulador.'
          :'Lectura parcial compatible. Algunos periodos siguen pendientes: revisa y completa antes de calcular.'
        :'Lectura bloqueada por incidencias. Ningún importe se ha precargado.');
+     if(window.IBTSimulator?.isCompact?.()){
+       if(result.ok&&result.draft.complete)apply();
+       window.dispatchEvent(new CustomEvent('ibt-simulator-document-read',{detail:{ok:result.ok,complete:!!result.draft?.complete}}));
+     }
    }catch(error){
      if(token===epoch){
        review=null;
@@ -177,10 +181,12 @@
    const result=window.IBTSimulator.applyPdfDraft(review.draft);
    if(!result?.ok){status('Precarga rechazada: '+(result?.reason||'inconsistencia'));return;}
    $('simPdfApply').disabled=true;
+   if(window.IBTSimulator?.isCompact?.()){window.dispatchEvent(new Event('ibt-simulator-document-applied'));return;}
    status(result.complete
      ?'Datos revisados y aplicados al formulario. Confirma los FEE y calcula cuando corresponda.'
      :'Datos disponibles aplicados. Los periodos sin lectura/coste siguen vacíos y el cálculo se bloqueará hasta completarlos.');
  }
+ window.IBTSimulatorPdf=Object.freeze({readFiles,apply,clear,readSelection:()=>{if($('simPdfRead')?.disabled){dropRead={files:stamp(),context:context()};return Promise.resolve(false);}return readFiles();}});
  document.addEventListener('change',event=>{
    if(event.target?.id==='simPdf'){mount();clear({notify:true});}
  });

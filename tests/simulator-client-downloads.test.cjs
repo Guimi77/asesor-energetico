@@ -51,7 +51,7 @@ test('price-only document requires neither invoice, annual consumption nor power
  const m=reports.build(o);assert.equal(m.invoice,undefined);assert.equal(m.annual,undefined);assert.doesNotMatch(JSON.stringify(m),/saving|ahorro|current|consumption|commission|"fee"/);
 });
 test('incomplete/mismatched evidence blocks savings but not the price-only offer',()=>{
- for(const change of [{annual:null},{lastInvoice:null},{identity:{cups:'ES0000000000000001AA'}}])assert.throws(()=>reports.build({...opts(),...change}));
+ for(const change of [{annual:{total:1}},{lastInvoice:null},{identity:{cups:'ES0000000000000001AA'}}])assert.throws(()=>reports.build({...opts(),...change}));
  const o=opts();o.lastInvoice.energy[1].currentCost=null;assert.throws(()=>reports.build(o));assert.equal(reports.build({...o,kind:'prices'}).kind,'prices');
 });
 test('no annual current price is invented from a zero-consumption invoice period',()=>{
@@ -76,4 +76,8 @@ test('the new modules have exact content-based cache versions',()=>{
  for(const file of ['simulator-sips-parser.js','simulator-client-report.js','simulator-client-pdf.js','simulator-documents-ui.js']){
  const b=fs.readFileSync(path.join(__dirname,'..',file)),h=crypto.createHash('sha1').update('blob '+b.length+'\0').update(b).digest('hex').slice(0,12);assert.ok(index.includes(file+'?v='+h));
  }
+});
+
+test('invoice-only comparison has exact invoice savings and no invented annual estimate',()=>{
+ const o=opts();o.annual=null;const m=reports.build(o);assert.equal(m.annual,undefined);near(m.invoice.current,95);near(m.invoice.offered,66+191.2*30/365);assert.ok(m.notes.some(n=>n.includes('sin extrapolar')));
 });
