@@ -5,7 +5,7 @@
 })(typeof globalThis!=='undefined'?globalThis:this,function(){
   'use strict';
 
-  const REVISION='fenie-2026.11.27.2';
+  const REVISION='fenie-2026.12.14.1';
   const RETAILER='FENIE ENERGIA';
 
   const money=n=>(Number(n)||0).toLocaleString('es-ES',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -117,6 +117,34 @@
     return {items,errors};
   }
 
+  // Read only the explicit credit in the billing block. A missing, positive or
+  // ambiguous amount must not be inferred from the invoice balance or taxes.
+  // Shared with the temporary legacy history reader to avoid a second rule.
+  function guaranteeRefundLines(a){
+    const lines=Array.isArray(a)?a:[],end=lines.findIndex(line=>/(?:TOTAL FACTURA|TOTAL INVOICED)/i.test(line)),
+      billing=end<0?lines:lines.slice(0,end),
+      matches=billing.map((line,index)=>({line:String(line),index}))
+        .filter(x=>/^\s*Devoluci[o\u00f3]n\s+de\s+Garant[i\u00ed]as?\b/i.test(x.line));
+    const empty={items:[],amountEur:null,status:'not_present',errors:[]};
+    if(!matches.length)return empty;
+    const invalid=message=>({...empty,status:'unreliable',errors:['Devoluci\u00f3n de garant\u00edas: '+message],source_text:matches.map(x=>x.line).join('\n')});
+    if(matches.length!==1)return invalid('varias l\u00edneas; importe ambiguo');
+    let source=matches[0].line;
+    const next=String(billing[matches[0].index+1]||'');
+    // PDF extraction may put the signed amount on the immediately following
+    // line. Do not cross another concept or collect a number from the total.
+    if(!/\u20ac/.test(source)&&/^\s*[+\-\u2212]?\s*(?:\d{1,3}(?:\.\d{3})+|\d+),\d{2}\s*\u20ac\s*$/.test(next))source+='\n'+next;
+    const m=source.match(/(?:^|\s)([+\-\u2212]?\s*(?:\d{1,3}(?:\.\d{3})+|\d+),\d{2})\s*\u20ac\s*$/);
+    if(!m||/\u20ac|[+\-\u2212]\s*$/.test(source.slice(0,m.index)))return invalid('importe final no identificable');
+    const amount=num(m[1].replace('\u2212','-'));
+    if(!Number.isFinite(amount)||!Number.isSafeInteger(Math.round(amount*100)))return invalid('importe fuera de rango');
+    if(amount>0)return invalid('se esperaba un abono con signo negativo');
+    const legal=(source.match(/Real\s+Decreto\s+\d+\s*\/\s*\d{4}/i)||[])[0]||null;
+    return {items:[{concept:'Devoluci\u00f3n de garant\u00edas',category:'guarantee_refund',amount_eur:amount,
+      direction:amount<0?'credit':'neutral',legal_reference:legal,source_text:source,status:'extracted'}],
+      amountEur:amount,status:'extracted',errors:[]};
+  }
+
   function parse(d,file,options={}){
     const a=d?.pages?.[0]||[],text=String(d?.text||a.join('\n')),
       companyLine=find(a,/(?:Raz[oó]n Social|Company Name)\s*:/i),
@@ -178,7 +206,8 @@
       integratorAdjustment=neg??(v.length===1?v[0]:0);
     }
 
-    const regularization=regularizationLines(a),
+    const guaranteeRefundDetail=guaranteeRefundLines(a),
+      regularization=regularizationLines(a),
       regularizationConsumption=round2(regularization.items.filter(x=>x.category==='consumption_regularization').reduce((v,x)=>v+x.amount_eur,0)),
       regularizationReactive=round2(regularization.items.filter(x=>x.category==='reactive_adjustment').reduce((v,x)=>v+x.amount_eur,0));
     const vat=round2(a.filter(l=>/^\s*(?:IVA|VAT|VAC)\b/i.test(l)).reduce((s,l)=>s+lastEuro(l),0)),
@@ -193,10 +222,10 @@
     }
 
     const dv=euros(db),distributorCharges=dv.length?Math.max(...dv):0,
-      other=round2(social+rental+billingFee+discounts+integratorAdjustment+regularizationConsumption+regularizationReactive),
+      other=round2(social+rental+billingFee+discounts+integratorAdjustment+regularizationConsumption+regularizationReactive+(guaranteeRefundDetail.amountEur??0)),
       accounted=round2(energy+power+excess+reactive+compensation+other+tax+vat+igic+distributorCharges),
       diff=round2(total-accounted),
-      balanced=total!==0&&Math.abs(diff)<=.05&&regularization.errors.length===0,
+      balanced=total!==0&&Math.abs(diff)<=.05&&regularization.errors.length===0&&guaranteeRefundDetail.errors.length===0,
       missing=[];
 
     if(!company)missing.push('empresa');
@@ -204,7 +233,7 @@
     if(period==='Por identificar')missing.push('periodo');
     if(!total)missing.push('total');
     if(!powerDetail.reliable)missing.push(powerDetail.message);
-    missing.push(...regularization.errors);
+    missing.push(...regularization.errors,...guaranteeRefundDetail.errors);
 
     const readOk=balanced&&!missing.length,alerts=[];
     if(excess>0)alerts.push(`Exceso de potencia: ${money(excess)} €`);
@@ -242,6 +271,8 @@
       regularizationReactive,
       regularizationConsumption,
       regularizations:regularization.items,
+      guaranteeRefund:guaranteeRefundDetail.amountEur,
+      guaranteeRefundDetail,
       other,
       tax,
       vat,
@@ -262,6 +293,7 @@
       contracted,
       maximeters:mx,
       parserVersion:options.parserVersion||REVISION,
+      parserRevision:REVISION,
       powerDetail
     };
   }
@@ -399,7 +431,7 @@
     if(row.billingFee)adjustments.push({concept:'Cuota Facturación Indexado',amount_eur:row.billingFee,category:'billing_fee',source_text:billingFeeLine});
     if(row.discounts)adjustments.push({concept:'Descuento FENIE',amount_eur:row.discounts,category:'discount',source_text:discountLines.join(' | ')});
     if(row.integratorAdjustment)adjustments.push({concept:'Ajuste por Integrador',amount_eur:row.integratorAdjustment,category:'adjustment'});
-    adjustments.push(...(row.regularizations||[]));
+    adjustments.push(...(row.regularizations||[]),...row.guaranteeRefundDetail.items);
 
     const reactiveApplicable=!/^2\.0TD$/i.test(tariff),
       completeness={
@@ -416,13 +448,14 @@
         meter_rental:find(a,/(?:Alquiler Equipo medida|Metering Equipment lease)/i)?'extracted':'unreliable',electricity_tax:find(a,/(?:Impuesto electricidad|Electricity tax)/i)?'extracted':'unreliable',
         tax_lines:taxes.length?'extracted':'unreliable',distributor_rights:rights.status,
         integrator_adjustment:find(a,/Ajuste por Integrador/i)?'extracted':'not_present',reactive_regularization:find(a,/Regularizaci[oó]n\s+Reactiva/i)?(row.regularizations?.some(x=>x.category==='reactive_adjustment')?'extracted':'unreliable'):'not_present',
-        consumption_regularization:find(a,/Regularizaci[oó]n\s+Consumo/i)?(row.regularizations?.some(x=>x.category==='consumption_regularization')?'extracted':'unreliable'):'not_present'
+        consumption_regularization:find(a,/Regularizaci[oó]n\s+Consumo/i)?(row.regularizations?.some(x=>x.category==='consumption_regularization')?'extracted':'unreliable'):'not_present',
+        guarantee_refund:row.guaranteeRefundDetail.status
       },
       assessment=Object.values(completeness).some(v=>v==='unreliable'||v==='needs_review')?'needs_review':'complete';
 
     return {
       modelVersion:'ibt-energy-invoice-1',
-      parser:{id:'fenie',version:row.parserVersion},
+      parser:{id:'fenie',version:row.parserVersion,revision:row.parserRevision},
       invoice:{number:row.invoiceNumber,issueDate,billing:{text:row.period,start:period.start,end:period.end,days:period.days},tariff},
       parties:{holder:{name:holderName,taxId:holderTaxId},retailer:RETAILER,distributor,supplyAddress},
       supply:{cups:row.cups,address:supplyAddress},
@@ -432,7 +465,7 @@
       excess:{totalEur:row.excess,periods:excessPeriods},
       reactive:{totalEur:row.reactive,periods:reactivePeriods},
       costs:{
-        compensationEur:row.compensation,socialBonusEur:row.social,billingFeeEur:row.billingFee,discountsEur:row.discounts,meterRentalEur:row.rental,electricityTaxEur:row.tax,
+        guaranteeRefundEur:row.guaranteeRefund,compensationEur:row.compensation,socialBonusEur:row.social,billingFeeEur:row.billingFee,discountsEur:row.discounts,meterRentalEur:row.rental,electricityTaxEur:row.tax,
         vatEur:row.vat,igicEur:row.igic,distributorChargesEur:row.distributorCharges,otherEur:row.other,totalEur:row.total,accountedEur:row.accounted,differenceEur:row.diff
       },
       taxLines:taxes,
@@ -449,6 +482,7 @@
     parse,
     parseNormalized,
     powerSectionDetails,
+    guaranteeRefundLines,
     revision:REVISION,
     retailer:RETAILER
   });
