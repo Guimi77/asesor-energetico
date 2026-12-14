@@ -85,3 +85,7 @@
 #simulatorMount select,#simulatorMount input {font-weight:400}
 #simulatorMount #simCopy {background:var(--sim-petrol)!important;border-color:var(--sim-petrol)!important;color:white!important}
 #simulatorMount .sim-note:empty {display:none}
+
+#simulatorMount .sim-validation {font-size:12px;padding:10px 12px;border:1px solid var(--sim-line);border-inline-start:4px solid var(--sim-petrol);border-radius:8px;background:#fff;margin:12px 0;overflow-wrap:anywhere}
+#simulatorMount .sim-validation:empty {display:none}
+#simulatorMount input[aria-invalid="true"] {border-color:#a23921;background:#fff6f1}

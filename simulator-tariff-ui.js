@@ -44,7 +44,7 @@
       status('');
       return catalog.slice();
     } catch (error) {
-      if(token===requestNo) { catalog=[]; drawHistory(); status('No se pudo consultar el tarifario privado: '+error.message); }
+      if(token===requestNo) { catalog=[]; window.dispatchEvent(new Event('ibt-sea-tariffs-changed')); drawHistory(); status('No se pudo consultar el tarifario privado: '+error.message); }
       return [];
     } finally { if(loading===task) loading=null; }
   }

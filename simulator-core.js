@@ -16,6 +16,67 @@ function checkTariff(input, tariff) {
  if (tariff.energyUnit && tariff.energyUnit !== "EUR_KWH")
    throw Error("Unidad de energía del tarifario desconocida");
 }
+// Shared row arithmetic for both the live draft and the validated calculation.
+// A missing dependency invalidates only the value that needs it, never other rows.
+function lineValues(kind, row, base, tariff, days, newSupply) {
+ const {quantity,fee,currentCost}=row||{};
+ const hasDays=Number.isInteger(days)&&days>0&&days<=1096;
+ const baseFactor=kind==='power'?(hasDays?(tariff?.powerUnit==='EUR_KW_DAY'?days:days/365):null):1;
+ const feeFactor=kind==='power'?(hasDays?days/365:null):1/1000;
+ const finite=n=>Number.isFinite(n)?n:null;
+ const commission=valid(quantity)&&valid(fee)&&feeFactor!==null?finite(quantity*fee*feeFactor):null;
+ const proposed=valid(base)&&valid(quantity)&&baseFactor!==null&&commission!==null?finite(quantity*base*baseFactor+commission):null;
+ return {quantity:valid(quantity)?quantity:null,base:valid(base)?base:null,fee:valid(fee)?fee:null,
+   proposed,commission,currentCost:newSupply?null:valid(currentCost)?currentCost:null};
+}
+const sumKnown=values=>values.length&&values.every(valid)&&Number.isFinite(values.reduce((a,b)=>a+b,0))?values.reduce((a,b)=>a+b,0):null;
+function preview(input, tariff) {
+ if(!input||!Object.hasOwn(periods,input.access))throw Error('Tarifa no soportada');
+ const issues=[];
+ const add=(field,message)=>issues.push({field,message});
+ let applicable=tariff;
+ try{checkTariff(input,tariff);}catch(error){applicable=null;add('tariff',error.message);}
+ const indexed=input.offer==='ABI'||input.offerType==='indexed'||tariff?.indexed===true;
+ if(indexed){applicable=null;add('offer','Faltan componentes reales del contrato indexado');}
+ if(!Number.isInteger(input.days)||input.days<1||input.days>1096)add('days','Indica los d\u00edas reales del periodo (1 a 1096).');
+ if(input.consumptionBasis && !['annual','period'].includes(input.consumptionBasis))add('consumptionBasis','Base de consumo no soportada');
+ if(input.consumptionBasis==='annual'&&![365,366].includes(input.days))add('days','Base anual pendiente de revisi\u00f3n');
+ if(input.annualConsumption!=null&&!valid(input.annualConsumption))add('annualConsumption','Consumo anual pendiente de revisi\u00f3n');
+ const result={version:applicable?.version||null,days:input.days,power:[],energy:[]};
+ for(const [index,kind] of ['power','energy'].entries()){
+   const n=periods[input.access][index],rows=input[kind],prices=applicable?.[kind];
+   if(!Array.isArray(rows)||rows.length!==n)add(kind,'Periodos incompletos: '+kind);
+   if(applicable&&(!Array.isArray(prices)||prices.length!==n))add('tariff.'+kind,'Precios base incompletos: '+kind);
+   for(let i=0;i<n;i++){
+     const row=rows?.[i]||{};
+     for(const [field,label] of [['quantity',kind==='power'?'potencia':'consumo'],['fee','FEE'],['currentCost','coste actual']]){
+       if(field==='currentCost'&&input.newSupply)continue;
+       if(!valid(row[field]))add(kind+'.'+i+'.'+field,(kind==='power'?'Potencia':'Energ\u00eda')+' P'+(i+1)+': '+label+' pendiente o no v\u00e1lido.');
+     }
+     if(applicable&&!valid(prices?.[i]))add('tariff.'+kind+'.'+i,'Precio base pendiente: '+kind+' P'+(i+1));
+     const value=lineValues(kind,row,prices?.[i],applicable,input.days,input.newSupply);
+     if(indexed)value.commission=null; // Indexed fees require the actual contract formula.
+     result[kind].push({period:i+1,...value});
+   }
+ }
+ if(input.access==='2.0TD'&&/^ABF 1P (15|10|4)$/.test(input.offer)){
+   const rows=result.energy;
+   if(rows.some(r=>r.fee!==rows[0].fee)){
+     add('energy.fee','FEE de energ\u00eda ABF 1P debe ser \u00fanico para P1-P3');
+     rows.forEach(r=>{r.proposed=null;r.commission=null;});
+   }
+   if(applicable&&result.energy.some(r=>r.base!==result.energy[0].base)){
+     add('tariff.energy','Precio base ABF 1P debe ser \u00fanico para P1-P3');
+     rows.forEach(r=>{r.base=null;r.proposed=null;});
+   }
+ }
+ const all=[...result.power,...result.energy];
+ result.current=input.newSupply?null:sumKnown(all.map(r=>r.currentCost));
+ result.proposed=sumKnown(all.map(r=>r.proposed));result.commission=sumKnown(all.map(r=>r.commission));
+ result.difference=result.current===null||result.proposed===null?null:result.current-result.proposed;
+ result.authorizationRequired=['2.0TD','3.0TD'].includes(input.access)&&valid(input.annualConsumption)&&input.annualConsumption>30000;
+ return {result,issues,complete:issues.length===0&&result.proposed!==null&&(input.newSupply||result.current!==null),tariff:applicable};
+}
 function calculate(input, tariff) {
  if (!input || !Object.hasOwn(periods,input.access)) throw Error("Tarifa no soportada");
  checkTariff(input, tariff);
@@ -39,11 +100,10 @@ function calculate(input, tariff) {
        throw Error("Datos pendientes: "+kind+" P"+(i+1));
      // Official SEA power prices are EUR/kW/day. Legacy synthetic tariffs without
      // powerUnit keep EUR/kW/year for backward compatibility only.
-     const baseFactor=kind==="power" ? (tariff.powerUnit==="EUR_KW_DAY"?days:days/365):1;
-     const commissionFactor=kind==="power"?days/365:1/1000;
-     const proposed=quantity*base*baseFactor+quantity*fee*commissionFactor;
-     const commission=quantity*fee*commissionFactor;
-     result[kind].push({period:i+1,quantity,base,fee,proposed,commission,currentCost:input.newSupply?null:currentCost});
+     const line=lineValues(kind,row,base,tariff,days,input.newSupply);
+     const {proposed,commission}=line;
+     if(proposed===null||commission===null)throw Error('Resultado fuera de rango');
+     result[kind].push({period:i+1,...line});
      result.proposed+=proposed;
      result.commission+=commission;
      if (!input.newSupply) result.current+=currentCost;
@@ -69,13 +129,13 @@ function selectTariff(tariffs, access, offer, date) {
 // Display and price conversions share the domain module, never the DOM or exports.
 function costFromPrice(kind, quantity, price, days) {
  if (!['power','energy'].includes(kind)) throw Error('Término no soportado');
- if (!valid(quantity) || !valid(price) || !Number.isInteger(days) || days < 1) return null;
+ if (!valid(quantity) || !valid(price) || (kind==='power'&&(!Number.isInteger(days) || days < 1))) return null;
  const result=quantity*price*(kind==='power'?days:1);
  return Number.isFinite(result)?result:null;
 }
 function priceFromCost(kind, quantity, cost, days) {
  if (!['power','energy'].includes(kind)) throw Error('Término no soportado');
- if (!valid(quantity) || quantity===0 || !valid(cost) || !Number.isInteger(days) || days<1) return null;
+ if (!valid(quantity) || quantity===0 || !valid(cost) || (kind==='power'&&(!Number.isInteger(days) || days<1))) return null;
  return cost/(quantity*(kind==='power'?days:1));
 }
 function annualEvidence(input) {
@@ -98,25 +158,26 @@ function comparisonView(input, tariff, result) {
  for(const kind of ['power','energy']) {
    const rows=result[kind];
    view.rows[kind]=rows.map(r=>{
-     const base=kind==='power' && (tariff.powerUnit||'EUR_KW_YEAR')==='EUR_KW_YEAR'?r.base/365:r.base;
-     return {...r,basePrice:base,proposedPrice:base+r.fee/(kind==='power'?365:1000),
+     const base=valid(r.base)?(kind==='power' && (tariff?.powerUnit||'EUR_KW_YEAR')==='EUR_KW_YEAR'?r.base/365:r.base):null;
+     return {...r,basePrice:base,proposedPrice:base!==null&&valid(r.fee)?base+r.fee/(kind==='power'?365:1000):null,
        currentPrice:priceFromCost(kind,r.quantity,r.currentCost,input.days),
        current:money(r.currentCost),cost:money(r.proposed)};
    });
-   const current=input.newSupply?null:rows.reduce((sum,r)=>sum+r.currentCost,0);
-   view.totals[kind]={current:money(current),proposed:money(rows.reduce((sum,r)=>sum+r.proposed,0)),
-     commission:money(rows.reduce((sum,r)=>sum+r.commission,0))};
+   const current=input.newSupply?null:sumKnown(rows.map(r=>r.currentCost));
+   view.totals[kind]={current:money(current),proposed:money(sumKnown(rows.map(r=>r.proposed))),
+     commission:money(sumKnown(rows.map(r=>r.commission)))};
  }
- const quantity=result.energy.reduce((sum,r)=>sum+r.quantity,0);
- view.average={quantity,current:input.newSupply||!quantity?null:view.totals.energy.current.period/quantity,
-   base:quantity?result.energy.reduce((sum,r)=>sum+r.quantity*r.base,0)/quantity:null,
-   proposed:quantity?view.totals.energy.proposed.period/quantity:null};
+ const quantity=sumKnown(result.energy.map(r=>r.quantity));
+ const baseTotal=sumKnown(result.energy.map(r=>valid(r.quantity)&&valid(r.base)?r.quantity*r.base:null));
+ view.average={quantity,current:input.newSupply||!quantity||view.totals.energy.current.period===null?null:view.totals.energy.current.period/quantity,
+   base:quantity&&baseTotal!==null?baseTotal/quantity:null,
+   proposed:quantity&&view.totals.energy.proposed.period!==null?view.totals.energy.proposed.period/quantity:null};
  view.current=money(result.current);view.proposed=money(result.proposed);
  view.difference=money(result.difference);view.commission=money(result.commission);
- view.ratio=result.current>0?result.difference/result.current:null;
+ view.ratio=result.current>0&&result.difference!==null?result.difference/result.current:null;
  return view;
 }
-const api=Object.freeze({calculate,periods,selectTariff,costFromPrice,priceFromCost,annualEvidence,comparisonView});
+const api=Object.freeze({calculate,preview,periods,selectTariff,costFromPrice,priceFromCost,annualEvidence,comparisonView});
 if (typeof module!=="undefined"&&module.exports) module.exports=api;
 else root.EBTSimulatorCore=api;
 })(globalThis);
