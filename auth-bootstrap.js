@@ -84,7 +84,7 @@ window.addEventListener('DOMContentLoaded',()=>{
 
   if(!document.querySelector('script[data-bulk-performance]')){
     const script=document.createElement('script');
-    script.src='bulk-performance.js?v=72fce35ff71b';
+    script.src='bulk-performance.js?v=24322ad67dce';
     script.dataset.bulkPerformance='1';
     document.body.appendChild(script);
   }
@@ -144,7 +144,7 @@ window.addEventListener('DOMContentLoaded',()=>{
     if(document.querySelector('script[data-xtra-history]'))return;
     const script=document.createElement('script');
     script.type='module';
-    script.src='xtra-history.js?v=a212f70fb731';
+    script.src='xtra-history.js?v=2a5c65a10d28';
     script.dataset.xtraHistory='1';
     document.body.appendChild(script);
   };
