@@ -36,5 +36,9 @@ test('audit reports documents with issues rather than unique invoice numbers',()
 });
 
 test('audit cache token is refreshed when unsupported semantics change',()=>{
-  assert.match(html,/parser-audit\.js\?v=19e3e2875d53/);
+  const bytes=fs.readFileSync(path.join(root,'parser-audit.js'));
+  const token=bytes=>require('node:crypto').createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex').slice(0,12);
+  const matches=[...html.matchAll(/src="parser-audit\.js\?v=([^"']+)"/g)];
+  assert.equal(matches.length,1);assert.equal(matches[0][1],token(bytes));
+  assert.notEqual(matches[0][1],token(Buffer.concat([bytes,Buffer.from('\n// synthetic change')])));
 });
