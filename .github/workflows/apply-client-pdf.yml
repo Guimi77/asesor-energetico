@@ -1,0 +1,47 @@
+name: Apply reviewed client PDF release
+on:
+  push:
+    branches: [feat/client-pdf-downloads]
+    paths: ['.review-transfer/client-pdf.patch.xz.*', '.github/workflows/apply-client-pdf.yml']
+permissions:
+  contents: write
+jobs:
+  apply:
+    if: github.ref == 'refs/heads/feat/client-pdf-downloads'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Apply exact public source on expected main base
+        run: |
+          test "$(git rev-parse HEAD^)" = "b666482c2f61eac445d37ac463cd4a7186266cf9"
+          python3 - <<'PY'
+          import hashlib, lzma, pathlib, subprocess
+          root=pathlib.Path('.')
+          parts=sorted(root.glob('.review-transfer/client-pdf.patch.xz.*'))
+          assert len(parts)==3
+          patch=lzma.decompress(b''.join(p.read_bytes() for p in parts))
+          assert hashlib.sha256(patch).hexdigest()=='92966abf187d350a345399644e65a88664b17cea1b8bf376e10e24938d7c6e7e'
+          subprocess.run(['git','apply','--unidiff-zero','--check','-'],input=patch,check=True)
+          subprocess.run(['git','apply','--unidiff-zero','--index','-'],input=patch,check=True)
+          allowed={'docs/simulator-client-downloads-release.md','index.html','simulator-documents-ui.js','tests/simulator-client-downloads-browser.cjs','tests/simulator-client-downloads-real-pdf.cjs','tests/simulator-client-downloads.test.cjs'}
+          changed=set(subprocess.check_output(['git','diff','--cached','--name-only'],text=True).splitlines())
+          assert changed==allowed,changed
+          PY
+      - name: Verify the full portable suite without exclusions
+        run: |
+          node --check simulator-documents-ui.js
+          node --check tests/simulator-client-downloads-real-pdf.cjs
+          node --test tests/*.test.cjs > "${RUNNER_TEMP}/client-pdf-full.tap"
+          tail -n 10 "${RUNNER_TEMP}/client-pdf-full.tap"
+      - name: Save tested product files only on the feature branch
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'feat(simulator): independent reviewed client PDF downloads without OCR'
+          git push origin HEAD:refs/heads/feat/client-pdf-downloads

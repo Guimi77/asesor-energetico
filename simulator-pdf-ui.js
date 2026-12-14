@@ -140,6 +140,12 @@
        expectedTariff:current.tariff||''
      });
      if(token!==epoch||!allowed())return;
+     if(result.ok){
+       const singles=rows.map((row,i)=>adapter.fromParser(row,i)).filter(row=>row.ok).sort((a,b)=>Date.parse(b.end)-Date.parse(a.end)||b.startMs-a.startMs);
+       const last=singles[0];
+       if(last)result.draft.comparisonInvoice={validationState:'reviewed',cups:last.cups,access:last.access,number:last.invoice,
+         from:last.start,to:last.end,days:last.days,power:last.power,energy:last.energy};
+     }
      render(result);
      review=result.ok?{draft:result.draft,fileStamp,ctxStamp}:null;
      $('simPdfApply').disabled=!review;

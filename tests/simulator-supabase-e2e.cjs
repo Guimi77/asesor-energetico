@@ -37,7 +37,7 @@ const migrations = [
   'supabase/migrations/20261210150500_private_ebt_simulations.sql',
   'supabase/migrations/20261210153500_private_ebt_possible_clients.sql'
 ];
-const scripts = ['simulator-core.js','simulator-offer-input.js','simulator-invoice-adapter.js','simulator-tariff-ui.js',
+const scripts = ['simulator-sips-parser.js','simulator-client-report.js','simulator-documents-ui.js','simulator-core.js','simulator-offer-input.js','simulator-invoice-adapter.js','simulator-tariff-ui.js',
   'simulator-ui.js','simulator-pdf-ui.js','simulator-candidate-ui.js'];
 let browser, server;
 async function setup() {
@@ -279,6 +279,15 @@ async function snapshot() {
       assert.equal(await page.inputValue('#simAnnual'),'');
     }finally{releaseDetail();await page.unroute(detailRoute);}
     console.log('PASS real delayed detail read clears stale success and completes with exact invoice values');scenarios++;
+    // Supplement the real protected invoice read; never rewrite it or sum it twice.
+    const priorEvidence=await page.evaluate(()=>IBTSimulator.reportContext().lastInvoice);
+    await page.evaluate(()=>IBTSimulator.applyAnnualEvidence({cups:'ES0000000000000001AA0F',access:'2.0TD',energy:[1200,2400,3600],total:7200,annualConfirmed:true}));
+    const supplement=await page.evaluate(()=>IBTSimulator.reportContext());
+    assert.deepEqual(supplement.lastInvoice,priorEvidence);assert.equal(supplement.annual.total,7200);
+    assert.equal(supplement.quote.input.energy[2].quantity,300);
+    assert.equal(Number((await db.query("select consumption_kwh from public.invoices where supply_id='40000000-0000-4000-8000-000000000001' limit 1")).rows[0].consumption_kwh),600);
+    console.log('PASS reviewed SIPS supplements a real protected invoice without duplicate consumption or history writes');scenarios++;
+
     await page.click('#simuladorNav');await fill(page,{fresh:true});
     await page.fill('#simCups','ES0000000000000009AA0F');await calculate(page);
     await page.click('#simSave');
