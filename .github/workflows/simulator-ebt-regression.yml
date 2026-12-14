@@ -39,6 +39,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - run: node --check simulator-offer-input.js
       - run: node --check simulator-core.js
       - run: node --check simulator-ui.js
       - run: node --check simulator-invoice-adapter.js
@@ -69,6 +70,7 @@ jobs:
       - run: node tests/simulator-polish-browser.cjs
       - run: node tests/simulator-comparison-browser.cjs
       - run: node tests/simulator-live-controls-browser.cjs
+      - run: node tests/simulator-contract-proposal-browser.cjs
   postgres-roles:
     runs-on: ubuntu-latest
     timeout-minutes: 10
