@@ -178,7 +178,7 @@
          else power[p-1].quantity=q[0];
        }
        const costs=entries.map(e=>decimal(e.amount));
-       const rates=entries.map(e=>decimal(e.unit_price_eur_kw_day??e.price));
+       const rates=entries.map(e=>decimal(e.unit_price_eur_kw_day??e.dailyPrice??e.price));
        if(rates.every(v=>v!==null&&v>0&&v===rates[0]))power[p-1].currentPrice=rates[0];
        if(costs.every(n=>n!==null))power[p-1].currentCost=euro(costs.reduce((sum,n)=>sum+n,0));
      }
