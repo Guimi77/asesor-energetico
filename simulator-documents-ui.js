@@ -98,7 +98,7 @@ function mount(){
  +'<div class="sim-actions"><button class="primary" type="button" id="simComparePdf">COMPARATIVA CON AHORRO</button><button class="secondary" type="button" id="simPricesPdf">COMPARATIVA SIN AHORRO</button></div><p id="simClientDocStatus" role="status" aria-live="polite"></p>';
  $('simMessage').before(docs);
  $('simSipsParse').onclick=parseText;$('simSipsApply').onclick=()=>apply(false);$('simSipsUse').onclick=()=>apply(true);
- $('simSipsFields').addEventListener('input',event=>{cancel();$('simSipsAnnual').checked=false;const total=updateSipsTotal();if(/^simSipsP[1-6]$/.test(event.target.id)&&total!==null)$('simSipsTotal').value=String(total);touch();});
+ $('simSipsFields').addEventListener('input',event=>{cancel();$('simSipsAnnual').checked=false;const total=updateSipsTotal();if(/^simSipsP[1-6]$/.test(event.target.id)&&total!==null)$('simSipsTotal').value=String(total).replace('.',',');touch();});
  $('simSipsRaw').oninput=()=>{cancel();resetReview();touch();};$('simSipsAnnual').onchange=touch;
  for(const id of ['simClientName','simClientAddress','simClientValidUntil'])$(id).oninput=touch;
  $('simComparePdf').onclick=()=>void exportPdf('comparison');$('simPricesPdf').onclick=()=>void exportPdf('prices');
