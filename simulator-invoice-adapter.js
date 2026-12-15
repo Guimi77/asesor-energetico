@@ -178,7 +178,7 @@
          else power[p-1].quantity=q[0];
        }
        const costs=entries.map(e=>decimal(e.amount));
-       const rates=entries.map(e=>decimal(e.unit_price_eur_kw_day??e.price));
+       const rates=entries.map(e=>decimal(e.unit_price_eur_kw_day??e.dailyPrice??e.price));
        if(rates.every(v=>v!==null&&v>0&&v===rates[0]))power[p-1].currentPrice=rates[0];
        if(costs.every(n=>n!==null))power[p-1].currentCost=euro(costs.reduce((sum,n)=>sum+n,0));
      }
@@ -188,6 +188,14 @@
        issues.push(label+': coste de potencia por periodos pendiente de revisión.');
      }
    } else issues.push(label+': desglose fiable del coste de potencia no disponible.');
+   const normalized=row.simulatorNormalized;
+   if(normalized?.validation?.readOk===true&&normalized.invoice?.number===invoice&&cupsKey(normalized.supply?.cups)===cupsKey(cups)&&normalized.invoice?.tariff===access){
+     for(const [kind,rows,field] of [['power',power,'unit_price_eur_kw_day'],['energy',energy,'unit_price_eur_kwh']]){
+       const source=normalized[kind]?.periods;
+       if(normalized.validation.completeness?.[kind+'_price_components']!=='extracted'||!Array.isArray(source))continue;
+       rows.forEach((v,i)=>{const matches=source.filter(x=>Number(x.period)===i+1);if(matches.length===1&&decimal(matches[0][field])!==null)v.currentPrice=matches[0][field];});
+     }
+   }
    // If the parser detected contradictory contracted power, it cannot be used.
    if(issues.some(t=>t.includes('potencias contradictorias')))
      return {ok:false,issues};

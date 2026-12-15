@@ -95,13 +95,14 @@
    const t=document.createElement('table');
    t.className='sim-table';
    const head=document.createElement('thead');
-   head.innerHTML='<tr><th>Término</th><th>Periodo</th><th>Cantidad</th><th>Coste actual (€)</th></tr>';
+   head.innerHTML='<tr><th>Término</th><th>Periodo</th><th>Cantidad</th><th>Precio unitario original</th><th>Coste actual (€)</th></tr>';
    const tbody=document.createElement('tbody');
    for(const kind of ['power','energy']){
      result.draft[kind].forEach((value,i)=>{
        const tr=document.createElement('tr');
        for(const entry of [kind==='power'?'Potencia kW':'Energía kWh','P'+(i+1),
          value.quantity===null?'Pendiente':String(value.quantity),
+         value.currentPrice==null?'—':String(value.currentPrice),
          value.currentCost===null?'Pendiente':String(value.currentCost)]){
          const cell=document.createElement('td');cell.textContent=entry;tr.append(cell);
        }
