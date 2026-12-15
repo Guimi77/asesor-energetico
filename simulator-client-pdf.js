@@ -38,14 +38,10 @@ function render(jsPDF,model,logo=null){
    row(['Base de comparaci\u00f3n','Coste actual','Con la oferta','Ahorro / sobrecoste'],[65,37,37,43],{bold:true,fill:true});
    if(model.annual)row(['Anual estimado ('+model.annual.days+' d\u00edas)',money(model.annual.current),money(model.annual.offered),money(model.annual.saving)],[65,37,37,43],{bold:true});
    row(['\u00daltima factura ('+model.invoice.days+' d\u00edas)',money(model.invoice.current),money(model.invoice.offered),money(model.invoice.saving)],[65,37,37,43],{bold:true});
-   y+=6;
-   paragraph('Factura de referencia: '+model.invoice.number+' | '+labelDate(model.invoice.from)+' a '+labelDate(model.invoice.to)+'. Consumo: '+decimal(model.invoice.totalKwh,2)+' kWh.');
-   if(model.annual)paragraph('Consumo anual: '+decimal(model.annual.consumption.total,2)+' kWh. Fuente: '+model.annual.consumption.source+'.'+(model.annual.consumption.period?' Cobertura: '+labelDate(model.annual.consumption.period.from)+' a '+labelDate(model.annual.consumption.period.to)+'.':''));
-   if(model.annual)paragraph(model.annual.method);paragraph(model.invoice.method);
  }
- if(model.priceState==='pending_commercial_review')paragraph('Oferta preparada con precios declarados, pendiente de validaci\u00f3n comercial.',9,[154,74,25]);
- paragraph(model.scope);
- model.notes.forEach(n=>paragraph(n,8));
+ y+=6;
+ paragraph('Importes de potencia y energía, sin impuestos ni otros conceptos.',8);
+ if(model.priceState==='pending_commercial_review')paragraph('Pendiente de validación comercial.',8,[154,74,25]);
  const pages=doc.internal.getNumberOfPages();
  for(let p=1;p<=pages;p++){doc.setPage(p);doc.setDrawColor(...line);doc.line(14,278,196,278);text('ELECTRICA BT MALLORCA SL',14,284,8,true,teal);text(p+' / '+pages,182,284,8,false,muted);}
  doc.setProperties({title:model.kind==='prices'?'Oferta de precios Energia BT':'Comparativa de oferta Energia BT',author:'ELECTRICA BT MALLORCA SL',subject:'Propuesta comercial'});
