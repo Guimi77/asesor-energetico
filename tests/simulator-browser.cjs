@@ -7,7 +7,7 @@ const path = require('node:path');
 const { chromium } = require(process.env.EBT_PLAYWRIGHT_MODULE || 'playwright');
 const root = path.join(__dirname, '..');
 const scripts = ['simulator-core.js', 'simulator-invoice-adapter.js', 'simulator-tariff-ui.js',
-  'simulator-ui.js', 'simulator-pdf-ui.js', 'simulator-candidate-ui.js'];
+  'simulator-sips-parser.js', 'simulator-documents-ui.js', 'simulator-ui.js', 'simulator-pdf-ui.js', 'simulator-candidate-ui.js'];
 const bootstrap = () => {
   window.ibtCurrentProfile = { id: 'synthetic-admin-a', role: 'admin', active: true };
   if (!crypto.randomUUID) crypto.randomUUID = () => '90000000-0000-4000-8000-000000000001';
