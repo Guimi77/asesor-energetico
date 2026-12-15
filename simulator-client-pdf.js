@@ -12,7 +12,7 @@ function render(jsPDF,model,logo=null){
  function text(s,x,top,size=10,bold=false,color=ink){doc.setFont('helvetica',bold?'bold':'normal');doc.setFontSize(size);doc.setTextColor(...color);doc.text(String(s),x,top);}
  function start(){if(page)doc.addPage();page++;doc.setFillColor(...teal);doc.rect(0,0,210,8,'F');
    if(logo){doc.addImage(logo.data,'JPEG',148,13,48,Math.min(22,48/logo.ratio));}
-   text('ENERGIA BT',14,21,10,true,teal);text(model.kind==='comparison'?'COMPARATIVA CON AHORRO':'COMPARATIVA SIN AHORRO',14,33,18,true);
+   text('ENERGIA BT',14,21,10,true,teal);text('COMPARATIVA'+(model.identity.cups?' '+model.identity.cups:''),14,33,16,true);
    text('Fecha: '+labelDate(model.date)+(model.validUntil?'  |  V\u00e1lida hasta: '+labelDate(model.validUntil):''),14,41,9,false,muted);y=49;
  }
  function need(h){if(y+h>267)start();}
@@ -57,7 +57,7 @@ async function generate(model,{stillCurrent=()=>true}={}){
  const provider=root.IBTHistoryPdfReport;if(!provider?.ensurePdfLibrary)throw Error('Generador PDF no disponible.');
  const jsPDF=await provider.ensurePdfLibrary();if(!stillCurrent())throw Error('La simulaci\u00f3n cambi\u00f3 durante la preparaci\u00f3n.');
  const logo=await brandLogo();if(!stillCurrent())throw Error('La simulaci\u00f3n cambi\u00f3 durante la preparaci\u00f3n.');
- const doc=render(jsPDF,model,logo);return {blob:doc.output('blob'),name:(model.kind==='prices'?'Oferta_precios_EBT_':'Comparativa_EBT_')+model.date+'.pdf'};
+ const doc=render(jsPDF,model,logo);return {blob:doc.output('blob'),name:'Comparativa'+(model.identity.cups?' '+model.identity.cups.replace(/[^A-Za-z0-9]/g,''):'')+'.pdf'};
 }
 const api=Object.freeze({render,generate});if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.EBTClientOfferPdf=api;
 })(globalThis);
