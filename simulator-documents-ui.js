@@ -83,9 +83,9 @@ function mount(){
  $('simRows').before(section);
  const docs=document.createElement('section');docs.className='sim-client-tools';docs.id='simClientDocuments';
  docs.innerHTML='<h3>Documentos para el cliente</h3><div class="sim-sips-fields"><label>Nombre del cliente<input id="simClientName" maxlength="160"></label><label>Direcci\u00f3n del suministro<input id="simClientAddress" maxlength="240"></label><label>Oferta v\u00e1lida hasta (opcional)<input id="simClientValidUntil" type="date"></label></div>'
- +'<p id="simClientEvidence" class="sim-note"></p><p class="sim-note">Comparativa: ahorro anual estimado con consumo anual; ahorro del periodo con la \u00faltima factura revisada y sus d\u00edas reales. El otro PDF muestra solo precios finales, sin ahorro ni datos comerciales internos.</p>'
+ +'<p id="simClientEvidence" class="sim-note"></p><p class="sim-note">Comparativa: ahorro anual estimado si hay reparto anual revisado; ahorro del periodo con la \u00faltima factura revisada y sus d\u00edas reales. El otro PDF muestra solo precios finales, sin ahorro ni datos comerciales internos.</p>'
  +'<label class="sim-check"><input id="simClientReviewed" type="checkbox">He revisado los datos y precios finales que se enviar\u00e1n al cliente.</label>'
- +'<div class="sim-actions"><button class="primary" type="button" id="simComparePdf">Descargar comparativa PDF</button><button class="secondary" type="button" id="simPricesPdf">Descargar oferta de precios PDF</button></div><p id="simClientDocStatus" role="status" aria-live="polite"></p>';
+ +'<div class="sim-actions"><button class="primary" type="button" id="simComparePdf">COMPARATIVA CON AHORRO</button><button class="secondary" type="button" id="simPricesPdf">COMPARATIVA SIN AHORRO</button></div><p id="simClientDocStatus" role="status" aria-live="polite"></p>';
  $('simMessage').before(docs);
  $('simSipsParse').onclick=parseText;$('simSipsApply').onclick=()=>apply(false);$('simSipsUse').onclick=()=>apply(true);
  $('simSipsFields').addEventListener('input',()=>{cancel();$('simSipsAnnual').checked=false;touch();});
