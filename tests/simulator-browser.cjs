@@ -56,7 +56,7 @@ async function fill(page) {
   await page.selectOption('#simOffer', 'ABF 3P 15');
   await page.fill('#simDate', '2026-12-10');
   await page.fill('#simDays', '30');
-  await page.fill('#simAnnual', '30001');
+  await page.fill('#simSipsTotal', '30001');
   for (const [kind, rows] of [['power', [[4, 20, 36.5], [4, 30, 73]]],
     ['energy', [[100, 20, 5], [200, 40, 5], [300, 60, 5]]]]) {
     for (let i = 0; i < rows.length; i++) {
@@ -112,7 +112,7 @@ check('WOLF annual breakdown needs accredited full-year detail and unchanged mea
     };
     window.IBTSimulator.openForSupply({cups:'ES0000000000000001AA0F',supplyId:'synthetic-supply',tariff:'2.0TD'});
   });
-  await page.locator('#simInvoiceList').evaluate(el=>{el.closest('details').open=true;});
+  await page.locator('#simInvoiceList').evaluate(el=>{el.closest('details').hidden=false;el.closest('details').open=true;});
   await page.locator('#simInvoiceList input').check();
   await page.click('#simPreload');
   await page.waitForFunction(()=>document.getElementById('simAnnual').value==='600');
@@ -160,7 +160,11 @@ check('changing PDF selection while reading does not strand the read button', as
   assert.equal(await page.isDisabled('#simPdfRead'), true);
   await page.locator('#simPdf').setInputFiles({ name: 'synthetic-b.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') });
   await page.evaluate(() => window.qa.pdfResolve({}));
-  assert.equal(await page.isDisabled('#simPdfRead'), false);
+  await page.waitForFunction(()=>document.getElementById('simPdfReviewStatus').textContent.includes('Leyendo'));
+  assert.equal(await page.isDisabled('#simPdfRead'), true);
+  await page.evaluate(() => window.qa.pdfResolve({}));
+  await page.waitForFunction(()=>!document.getElementById('simPdfRead').disabled);
+  assert.equal(await page.isDisabled('#simPdfApply'),true);
 });
 check('pending lead preview is invalidated when its simulation is edited', async page => {
   await calculate(page);
