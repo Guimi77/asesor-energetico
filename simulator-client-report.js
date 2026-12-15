@@ -43,28 +43,31 @@ function build({quote,identity={},annual,lastInvoice,kind='prices',validUntil=''
    scope:'Potencia y energ\u00eda. No incluye impuestos, alquiler, servicios, excesos ni energ\u00eda reactiva.',
    notes:['Precios finales ofertados. La contrataci\u00f3n requiere confirmaci\u00f3n comercial.']};
  if(kind==='prices')return model; // Do not even include previous costs or consumption in a price-only report.
- const expected={cups,access:input.access},a=annualEvidence(annual,expected),inv=invoiceEvidence(lastInvoice,expected);
+ const expected={cups,access:input.access},a=annual?annualEvidence(annual,expected):null,inv=invoiceEvidence(lastInvoice,expected);
  const rate=(kind,r)=>core.priceFromCost(kind,r.quantity,r.currentCost,inv.days);
  const monthlyInput={...input,days:inv.days,consumptionBasis:'period',newSupply:false,
    power:input.power.map((r,i)=>({...r,currentCost:inv.power[i].currentCost})),
    energy:inv.energy.map((r,i)=>({...r,fee:input.energy[i].fee}))};
  const periodResult=core.calculate(monthlyInput,tariff);
+ const amounts=r=>({current:r.current,offered:r.proposed,saving:r.difference,percent:r.current>0?r.difference/r.current*100:null});
+ let annualResult=null;
+ if(a){
  const annualDays=a.period?.days||365;
  const annualInput={...input,days:annualDays,consumptionBasis:'annual',newSupply:false,annualConsumption:a.total,
    power:input.power.map((r,i)=>({...r,currentCost:core.costFromPrice('power',inv.power[i].quantity,rate('power',inv.power[i]),annualDays)})),
    energy:input.energy.map((r,i)=>({...r,quantity:a.energy[i],currentCost:a.energy[i]===0?0:core.costFromPrice('energy',a.energy[i],rate('energy',inv.energy[i]),annualDays)}))};
  if([...annualInput.power,...annualInput.energy].some(r=>r.currentCost===null))throw Error('La \u00faltima factura no permite obtener todos los precios actuales para la estimaci\u00f3n anual.');
- const annualResult=core.calculate(annualInput,tariff);
- const amounts=r=>({current:r.current,offered:r.proposed,saving:r.difference,percent:r.current>0?r.difference/r.current*100:null});
+ annualResult=core.calculate(annualInput,tariff);
  model.annual={...amounts(annualResult),consumption:a,days:annualDays,
    method:'Proyecci\u00f3n del consumo anual con los precios efectivos de la factura de referencia y los precios ofertados. No es el gasto anual hist\u00f3rico ni un ahorro garantizado.'};
+ }else model.notes.push('Sin reparto anual revisado: no se calcula ahorro anual.');
  model.invoice={...amounts(periodResult),number:clean(inv.number),from:inv.from,to:inv.to,days:inv.days,
    consumption:inv.energy.map(r=>r.quantity),totalKwh:inv.energy.reduce((s,r)=>s+r.quantity,0),
    method:'Mismos consumos y d\u00edas de la factura de referencia. No se calcula dividiendo el ahorro anual entre doce.'};
  model.notes.push('Los precios actuales se deducen de los importes de potencia y energ\u00eda de la factura revisada, incluidos los ajustes que contenga su desglose.');
- if(!a.datesKnown)model.notes.push('Alcance anual confirmado por el asesor; fechas de cobertura no visibles en la fuente.');
+ if(a&&!a.datesKnown)model.notes.push('Alcance anual confirmado por el asesor; fechas de cobertura no visibles en la fuente.');
  if(inv.days>35)model.notes.push('La factura de referencia cubre '+inv.days+' d\u00edas: el resultado es de ese periodo, no de un mes est\u00e1ndar.');
- if(annualResult.difference<0||periodResult.difference<0)model.notes.push('Un resultado negativo representa un sobrecoste, no un ahorro.');
+ if(annualResult?.difference<0||periodResult.difference<0)model.notes.push('Un resultado negativo representa un sobrecoste, no un ahorro.');
  return model;
 }
 const api=Object.freeze({build,annualEvidence});if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.EBTSimulatorClientReport=api;
