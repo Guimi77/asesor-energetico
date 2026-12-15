@@ -173,7 +173,7 @@ function comparisonView(input, tariff, result) {
      const base=valid(r.base)?(kind==='power' && (tariff?.powerUnit||'EUR_KW_YEAR')==='EUR_KW_YEAR'?r.base/365:r.base):null;
      return {...r,basePrice:base,proposedPrice:base!==null&&valid(r.fee)?base+r.fee/(kind==='power'?365:1000):null,
        currentPrice:priceFromCost(kind,r.quantity,r.currentCost,input.days),
-       current:money(r.currentCost),cost:money(r.proposed)};
+       current:money(r.currentCost),cost:money(r.proposed),commissionView:money(r.commission)};
    });
    const current=input.newSupply?null:sumKnown(rows.map(r=>r.currentCost));
    view.totals[kind]={current:money(current),proposed:money(sumKnown(rows.map(r=>r.proposed))),
@@ -198,7 +198,7 @@ function comparisonView(input, tariff, result) {
    const merge=(target,value)=>{target.annual=value;target.monthly=value===null?null:value/12;};
    view.evidence={kind:'supplement',days:365,total:supplement.total};view.annualAvailable=true;
    for(const kind of ['power','energy']){
-     projected[kind].forEach((r,i)=>{merge(view.rows[kind][i].current,r.currentCost);merge(view.rows[kind][i].cost,r.proposed);});
+     projected[kind].forEach((r,i)=>{merge(view.rows[kind][i].current,r.currentCost);merge(view.rows[kind][i].cost,r.proposed);merge(view.rows[kind][i].commissionView,r.commission);});
      for(const [key,field] of [['current','currentCost'],['proposed','proposed'],['commission','commission']])merge(view.totals[kind][key],sumKnown(projected[kind].map(r=>r[field])));
    }
    for(const key of ['current','proposed','difference','commission'])merge(view[key],projected[key]);
