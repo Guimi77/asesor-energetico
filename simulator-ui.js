@@ -184,9 +184,10 @@
      view.rows[kind].forEach((value,i)=>{
        const row=$('sim-row-'+kind+'-'+i),input=$('sim-'+kind+'-'+i+'-currentCost');
        const output=row.querySelector('[data-amount="current"]');
-       input.hidden=true;output.hidden=false;
+       const editing=document.activeElement===input;
+       input.hidden=display!=='period'||data.newSupply||(!editing&&value.current.period!==null);output.hidden=!input.hidden;
        output.textContent=data.newSupply?'—':showMoney(value.current[display]);
-       if(display==='period'&&!data.newSupply){output.tabIndex=0;output.title='Editar importe';const edit=()=>{output.hidden=true;input.hidden=false;input.focus();};output.onclick=edit;output.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();edit();}};input.onblur=()=>{input.hidden=true;output.hidden=false;};}else{output.removeAttribute('tabindex');output.onclick=null;output.onkeydown=null;}
+       if(display==='period'&&!data.newSupply){output.tabIndex=0;output.title='Editar importe';const edit=()=>{output.hidden=true;input.hidden=false;input.focus();};output.onclick=edit;output.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();edit();}};input.onblur=()=>{const hasValue=input.value.trim()!=='';input.hidden=hasValue;output.hidden=!hasValue;};}else{output.removeAttribute('tabindex');output.onclick=null;output.onkeydown=null;}
        row.querySelector('[data-amount="proposed"]').textContent=showMoney(value.cost[display]);
        row.querySelector('[data-amount="commission"]').textContent=showMoney(value.commissionView?.[display]??(display==='period'?value.commission:null));
        text('sim-'+kind+'-'+i+'-base',decimal(value.basePrice));
