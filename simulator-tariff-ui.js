@@ -251,25 +251,28 @@
     style.textContent += `
       #settingsView #seaTariffSettings{padding:0;min-width:0}
       #seaTariffSettings .sea-tariff-admin{display:grid;grid-template-columns:minmax(0,1fr);padding:0 20px 20px;gap:18px}
-      #seaTariffSettings .sea-tariff-form{display:grid;gap:14px}
+      #seaTariffSettings .sea-tariff-form{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
       #seaTariffSettings .sea-fields{grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:14px}
       #seaTariffSettings label{font-size:.82rem;font-weight:650;color:#52657b}
       #seaTariffSettings input,#seaTariffSettings select{font:inherit;color:#1d292d;background:#fff;border:1px solid var(--line);border-radius:8px;padding:9px 10px;width:100%;min-height:36px}
       #seaTariffSettings input:focus,#seaTariffSettings select:focus{outline:2px solid var(--bt-teal);outline-offset:1px}
       #seaTariffSettings input:read-only,#seaTariffSettings input:disabled{background:#f3f7f7}
-      #seaTariffSettings form{display:grid;gap:16px;border:1px solid var(--line);border-radius:12px;padding:16px}
+      #seaTariffSettings form{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;gap:16px;border:1px solid var(--line);border-radius:12px;padding:16px}
       #seaTariffSettings #seaTariffPeriods{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:16px}
       #seaTariffSettings #seaTariffPeriods section{background:#f6f9f9;border:1px solid var(--line);border-radius:8px;padding:14px}
-      #seaTariffSettings .sea-periods{grid-template-columns:repeat(auto-fit,minmax(95px,1fr));gap:10px}
+      #seaTariffSettings .sea-periods{grid-template-columns:repeat(auto-fit,minmax(min(100%,95px),1fr));gap:10px}
       #seaTariffSettings h3,#seaTariffSettings h4{margin:0 0 12px;font-size:.95rem}
       #seaTariffSettings #seaSaveDraft{justify-self:end}
-      #seaTariffSettings .sea-version{padding:12px;line-height:1.5}
+      #seaTariffSettings .sea-version{padding:12px;line-height:1.5;flex-wrap:wrap;overflow-wrap:anywhere}
       #seaTariffSettings .sea-version:nth-child(odd){background:#f6f9f9}
       #seaTariffSettings summary{cursor:pointer;font-weight:650;color:var(--bt-teal-deep)}
-      #seaTariffSettings .sea-import-panel,#seaTariffSettings .sea-history-panel,#seaTariffSettings details{border:1px solid var(--line);border-radius:8px;padding:12px;margin:0}
+      #seaTariffSettings .sea-import-panel,#seaTariffSettings .sea-history-panel,#seaTariffSettings details{min-width:0;overflow-wrap:anywhere;border:1px solid var(--line);border-radius:8px;padding:12px;margin:0}
       #seaTariffSettings #seaTariffStatus{margin:0;padding:0 20px 16px;font-size:.82rem}
       #seaTariffSettings #seaTariffStatus:empty{display:none}
       #seaTariffSettings [hidden]{display:none!important}
+      #seaTariffSettings #seaTariffPeriods section,#seaTariffSettings label{min-width:0}
+      #seaTariffSettings .sea-pdf-table{min-width:0}
+      @media(max-width:480px){#seaTariffSettings .sea-tariff-admin{padding:0 10px 10px}#seaTariffSettings form{padding:10px}#seaTariffSettings #seaTariffPeriods section{padding:8px}}
     `;
     document.head.append(style);
     $('seaTariffAccess').addEventListener('change',fillOffers);
