@@ -14,12 +14,12 @@ test('typed CUPS uses a bounded read-only lookup and common canonical identity',
   assert.match(ui,/const applied=await preload\(\)/);
   assert.doesNotMatch(ui,/\.(?:insert|upsert|update|delete)\(/);
 });
-test('drop and file picker share limits, parser pipeline and explicit review',()=>{
+test('drop and file picker share limits, parser pipeline and guarded automatic review',()=>{
   assert.match(pdf,/function fileError\(files\)/);
   assert.match(pdf,/error=fileError\(files\)/);
   assert.match(pdf,/dispatchEvent\(new Event\('change',\{bubbles:true\}\)\)/);
   assert.match(pdf,/reader\.readOnly\(file\)/);
-  assert.match(pdf,/applyPdfDraft\(review\.draft\)/);
+  assert.match(pdf,/applyPdfDraft\(draft\)/);
   assert.match(pdf,/pending\.context===context\(\)/);
   assert.doesNotMatch(pdf,/\.(?:insert|upsert|update|delete|upload|rpc)\(/);
 });

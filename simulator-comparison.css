@@ -119,3 +119,7 @@
 
 #simulatorMount .sim-annual-heading{background:#07565b;color:white;padding:10px 12px;border-radius:6px;margin:0 0 12px;font-size:14px}
 #simulatorMount #simSipsFields label[hidden]{display:none}
+
+#simulatorMount .sim-compact-documents{grid-template-columns:minmax(0,1fr)}
+#simulatorMount [hidden]{display:none!important}
+#simulatorMount #simPdfReviewStatus{margin:4px 0}

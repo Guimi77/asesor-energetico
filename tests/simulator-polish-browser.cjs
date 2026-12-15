@@ -158,11 +158,11 @@ check('missing per-period costs remain pending, never allocated or zero-filled',
   await page.evaluate(()=>{window.qa.tables.invoice_energy_periods[1].energy_cost_eur=null;});await lookup(page);await ready(page);
   assert.equal(await page.inputValue('#sim-energy-1-currentCost'),'');assert.equal(await page.inputValue('#sim-energy-1-quantity'),'200');
 });
-check('dropping PDF reads locally but requires explicit application and never invokes the invoice uploader',async page=>{
-  await drop(page);await page.waitForFunction(()=>!document.getElementById('simPdfApply').disabled);
-  assert.equal(await page.inputValue('#simDays'),'');assert.deepEqual(await page.evaluate(()=>window.qa.pdfReads),['synthetic.pdf']);
+check('dropping complete PDF applies locally and never invokes the invoice uploader',async page=>{
+  await drop(page);await page.waitForFunction(()=>document.getElementById('simDays').value==='31');
+  assert.equal(await page.inputValue('#simDays'),'31');assert.deepEqual(await page.evaluate(()=>window.qa.pdfReads),['synthetic.pdf']);
   assert.equal(await page.locator('#fileInput').evaluate(el=>el.files.length),0);
-  await page.click('#simPdfApply');assert.equal(await page.inputValue('#simDays'),'31');
+  assert.equal(await page.isDisabled('#simPdfApply'),true);assert.equal(await page.inputValue('#simDays'),'31');
   assert.equal(await page.locator('#simCups').evaluate(el=>el.readOnly),true);
 });
 check('mixed or oversized file batches do not partially replace the PDF selection',async page=>{
@@ -173,16 +173,16 @@ check('mixed or oversized file batches do not partially replace the PDF selectio
 check('a new dropped selection during parsing is read when the old request finishes',async page=>{
   await page.evaluate(()=>{window.qa.defer.pdf=true;});await drop(page,['first.pdf']);
   await page.waitForFunction(()=>window.qa.pending.pdf?.length);await drop(page,['second.pdf']);await release(page,'pdf');
-  await page.waitForFunction(()=>!document.getElementById('simPdfApply').disabled);
+  await page.waitForFunction(()=>document.getElementById('simDays').value==='31');
   assert.deepEqual(await page.evaluate(()=>window.qa.pdfReads),['first.pdf','second.pdf']);
-  assert.match(await page.textContent('#simPdfReviewList'),/second.pdf/);
+  assert.equal(await page.textContent('#simPdfReviewList'),'');assert.equal(await page.isDisabled('#simPdfApply'),true);
   assert.doesNotMatch(await page.textContent('#simPdfReviewList'),/first.pdf/);
 });
 check('PDF selection wins over an in-flight automatic history load',async page=>{
   await page.evaluate(()=>{window.qa.defer.invoice_energy_periods=true;});await lookup(page);
   await page.waitForFunction(()=>window.qa.pending.invoice_energy_periods?.length);await drop(page);
-  await page.waitForFunction(()=>!document.getElementById('simPdfApply').disabled);
-  await page.click('#simPdfApply');await release(page,'invoice_energy_periods');
+  await page.waitForFunction(()=>document.getElementById('simDays').value==='31');
+  await release(page,'invoice_energy_periods');
   assert.equal(await page.inputValue('#simDays'),'31');assert.equal(await page.inputValue('#sim-power-1-quantity'),'5');
 });
 check('real client action menu contains one working simulation button and closes on click',async page=>{
@@ -277,8 +277,7 @@ check('edited values cancel a pending detail read and an explicit retry can succ
   assert.equal(await page.inputValue('#sim-energy-2-quantity'),'777');
   assert.doesNotMatch(await page.textContent('#simInvoiceStatus'),/Precargados/);
   assert.equal(await page.locator('#simPreload').isDisabled(),false);
-  await page.locator('#simInvoiceList').evaluate(el=>{el.closest('details').open=true;});
-  await page.click('#simPreload');
+  await page.click('#simCupsSearch');
   await page.waitForFunction(()=>document.getElementById('simInvoiceStatus').dataset.state==='loaded');
   assert.equal(await page.inputValue('#sim-energy-2-quantity'),'300');
 });

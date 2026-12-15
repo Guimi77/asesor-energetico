@@ -42,8 +42,7 @@
        const transfer=new DataTransfer();files.forEach(file=>transfer.items.add(file));
        $('simPdf').files=transfer.files;
        $('simPdf').dispatchEvent(new Event('change',{bubbles:true}));
-       if($('simPdfRead').disabled)dropRead={files:stamp(),context:context()};
-       else void readFiles();
+
      }catch(error){status('No se pudo cargar el arrastre. Usa el selector de archivos.');}
    };
  }
@@ -63,6 +62,7 @@
  function clear({notify=false}={}){
    epoch++;
    review=null;dropRead=null;
+   if($('simPdfReviewPanel'))$('simPdfReviewPanel').querySelector('.sim-actions').hidden=false;
    if($('simPdfApply'))$('simPdfApply').disabled=true;
    if($('simPdfReviewList'))$('simPdfReviewList').replaceChildren();
    if(notify)status('PDF pendientes de lectura y revisión. Sin cambios en facturas ni histórico.');
@@ -155,6 +155,7 @@
          ?'Lectura compatible. Comprueba los importes y confirma para precargar el simulador.'
          :'Lectura parcial compatible. Algunos periodos siguen pendientes: revisa y completa antes de calcular.'
        :'Lectura bloqueada por incidencias. Ningún importe se ha precargado.');
+     if(result.ok&&result.draft.complete)apply();
    }catch(error){
      if(token===epoch){
        review=null;
@@ -175,15 +176,19 @@
      status('La selección o el CUPS ha cambiado. Vuelve a leer antes de aplicar.');
      return;
    }
-   const result=window.IBTSimulator.applyPdfDraft(review.draft);
+   const draft=review.draft;
+   const result=window.IBTSimulator.applyPdfDraft(draft);
    if(!result?.ok){status('Precarga rechazada: '+(result?.reason||'inconsistencia'));return;}
+   const summary=draft.sourceInvoices?.map(x=>x.invoiceNumber).filter(Boolean).join(', ')||'PDF';
    $('simPdfApply').disabled=true;
+   $('simPdfReviewList').replaceChildren();
+   $('simPdfReviewPanel').querySelector('.sim-actions').hidden=true;
    status(result.complete
-     ?'Datos revisados y aplicados al formulario. Confirma los FEE y calcula cuando corresponda.'
+     ?'Factura '+summary+' · '+draft.from+' a '+draft.to+' · aplicada'
      :'Datos disponibles aplicados. Los periodos sin lectura/coste siguen vacíos y el cálculo se bloqueará hasta completarlos.');
  }
  document.addEventListener('change',event=>{
-   if(event.target?.id==='simPdf'){mount();clear({notify:true});}
+   if(event.target?.id==='simPdf'){mount();clear({notify:true});if($('simPdf')?.files.length){if($('simPdfRead').disabled)dropRead={files:stamp(),context:context()};else void readFiles();}}
  });
  window.addEventListener('ibt-simulator-context-changed',()=>clear());
  window.addEventListener('ibt-role-changed',()=>{
