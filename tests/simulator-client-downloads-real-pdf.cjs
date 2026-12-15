@@ -51,7 +51,7 @@ const html='<!doctype html><meta charset="utf-8"><style>.hidden,[hidden]{display
   assert.equal((await p.evaluate(d=>IBTSimulator.applyPdfDraft(d),reference)).ok,true);
   await p.evaluate(cups=>IBTSimulator.applyAnnualEvidence({cups,access:'2.0TD',energy:[800,1200,4000],total:6000,annualConfirmed:true}),cups);
   await p.fill('#simClientName','CLIENTE DE EJEMPLO (DATOS FICTICIOS)');await p.check('#simClientReviewed');
-  const comparison=await download('#simComparePdf','comparison.pdf');assert.match(comparison,/SYNTHETIC-REF/);assert.match(comparison,/Anual estimado/);
+  const comparison=await download('#simComparePdf','comparison.pdf');assert.doesNotMatch(comparison,/SYNTHETIC-REF|Factura de referencia|Mismos consumos/);assert.match(comparison,/Anual estimado/);assert.match(comparison,/COMPARATIVA CON AHORRO/);assert.match(comparison,/203|95/);
   console.log('PASS actual comparison PDF download with independent annual and last-invoice savings');
   assert.equal(await p.evaluate(()=>typeof EBTSipsOcr),'undefined');assert.equal(requests.some(r=>/tesseract|tessdata/i.test(r)),false);assert.deepEqual(unexpected,[]);assert.deepEqual(await p.evaluate(()=>qaErrors),[]);
   fs.writeFileSync(path.join(out,'download-verification.json'),JSON.stringify({synthetic:true,downloads:2,unexpectedRequests:0,ocrResourcesRequested:0,usesExistingPdfLoader:true,requests},null,2));
