@@ -80,11 +80,19 @@ function unsupportedFallback(file){return{unsupported:true,file:file?.name||'',i
 function isSampolInvoice(d){return /SAMPOL\s+INGENIER[IÍ]A\s+Y\s+OBRAS\s*,?\s*S\.?\s*A\.?/i.test(d?.text||'')}
 function parseSampolInvoice(d,file){const parser=window.IBTSampolParser;if(parser?.detect?.(d)){const row=parser.parse(d,file,{parserVersion:PARSER_VERSION,readingClassifier:window.IBTReadingStatus?.classify});if(row)return row;}const row=unsupportedFallback(file);row.sourceFormat='sampol';row.retailer='SAMPOL ENERGIA';row.readMessage='Variante SAMPOL no compatible o parser no disponible';row.opportunity=row.readMessage;return row;}
 function parseInvoice(d,file){d=normalizePdfData(d);if(isSampolInvoice(d))return parseSampolInvoice(d,file);const uenergia=window.IBTUenergiaParser;if(uenergia?.detect?.(d))return uenergia.parse(d,file,{parserVersion:PARSER_VERSION,readingClassifier:window.IBTReadingStatus?.classify});const iberdrola=window.IBTIberdrolaParser;if(iberdrola?.detect?.(d))return iberdrola.parse(d,file,{parserVersion:PARSER_VERSION,readingClassifier:window.IBTReadingStatus?.classify});const repsol=window.IBTRepsolParser;if(repsol?.detect?.(d))return repsol.parse(d,file,{parserVersion:PARSER_VERSION,readingClassifier:window.IBTReadingStatus?.classify});const naturgy=window.IBTNaturgyParser;if(naturgy?.detect?.(d))return naturgy.parse(d,file,{parserVersion:PARSER_VERSION,readingClassifier:window.IBTReadingStatus?.classify});const sea=window.IBTSeaParser;if(sea?.detect?.(d))return sea.parse(d,file,{parserVersion:PARSER_VERSION,readingClassifier:window.IBTReadingStatus?.classify});const som=window.IBTSomEnergiaParser;if(som?.detect?.(d))return som.parse(d,file,{parserVersion:PARSER_VERSION,readingClassifier:window.IBTReadingStatus?.classify});const fenie=window.IBTFenieParser;if(fenie?.detect?.(d))return fenie.parse(d,file,{parserVersion:PARSER_VERSION,readingClassifier:window.IBTReadingStatus?.classify});const formats=window.IBTInvoiceFormats;if(!formats?.detect){if(/Endesa\s+Energ[ií]a/i.test(d.text))return unsupportedFallback(file);return unsupportedFallback(file)}const format=formats.detect(d.text);if(format==='endesa')return formats.parseEndesa(d,file,{parserVersion:PARSER_VERSION,readingClassifier:window.IBTReadingStatus?.classify});return formats.unsupportedRow?.(file)||unsupportedFallback(file)}
-async function parseInvoiceFile(file,{recordDiagnostics=true,allowOcr=true,maxPages=Infinity}={}){
+async function parseInvoiceFile(file,{recordDiagnostics=true,allowOcr=true,maxPages=Infinity,includeNormalized=false}={}){
  const original=await pdfData(file,{recordDiagnostics,maxPages});
  if(isSampolInvoice(original))return parseInvoice(original,file);
  if(window.IBTUenergiaParser?.detect?.(original))return parseInvoice(original,file);if(window.IBTIberdrolaParser?.detect?.(original)||window.IBTRepsolParser?.detect?.(original)||window.IBTNaturgyParser?.detect?.(original)||window.IBTSeaParser?.detect?.(original)||window.IBTSomEnergiaParser?.detect?.(original))return parseInvoice(original,file);
- if(!allowOcr)return parseInvoice(original,file);
+ if(!allowOcr){
+  const row=parseInvoice(original,file);
+  const parser=window.IBTFenieParser;
+  if(includeNormalized&&row.readOk&&parser?.parseNormalized&&row.parserRevision===parser.revision){
+   const model=parser.parseNormalized(normalizePdfData(original),file,{parserVersion:PARSER_VERSION,readingClassifier:window.IBTReadingStatus?.classify});
+   if(model?.validation?.readOk&&model.invoice?.number===row.invoiceNumber&&model.supply?.cups===row.cups)row.simulatorNormalized=model;
+  }
+  return row;
+ }
  const fallback=window.IBTFenieOcrFallback;
  if(!fallback?.prepare)return parseInvoice(original,file);
  const prepared=await fallback.prepare(file,original,pdfjsLib);
@@ -116,7 +124,7 @@ async function parseInvoiceFile(file,{recordDiagnostics=true,allowOcr=true,maxPa
    if(!file || typeof file.arrayBuffer!=='function' || !/\.pdf$/i.test(file.name||'') ||
       !Number.isSafeInteger(file.size) || file.size<1 || file.size>15*1024*1024)
      throw Error('PDF no válido o demasiado grande (máximo 15 MB)');
-   const row=await parseInvoiceFile(file,{recordDiagnostics:false,allowOcr:false,maxPages:25});
+   const row=await parseInvoiceFile(file,{recordDiagnostics:false,allowOcr:false,maxPages:25,includeNormalized:true});
    if(!internalReaderAllowed())throw Error('Sesión interna finalizada durante la lectura');
    if(!row || typeof row!=='object')throw Error('Parser sin resultado');
    return structuredClone(row);
