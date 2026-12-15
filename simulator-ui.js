@@ -289,7 +289,8 @@
  function prepareContract(){
    if(!roleOK())return;
    cancelCupsLookup();referenceToken++;invoiceToken++;historyRequest++;
-   hasPdf=false;if($('simPdf'))$('simPdf').value='';clearScreenshot();
+   hasPdf=false;if($('simPdf'))$('simPdf').value='';
+   if($('simLocalReview'))$('simLocalReview').hidden=true;clearScreenshot();
    set('simMode','contract');set('simBasis','annual');basisChange();
    // Explicitly start with zero added margin, shown in editable inputs.
    document.querySelectorAll('#simRows input[id$="-fee"]').forEach(el=>{if(el.value==='')el.value='0';});
@@ -868,7 +869,7 @@
      <label>Relación laboral<select id="simRelationship" title="Dato interno de la simulación. No cambia la ficha ni aplica FEE automáticos."><option value="">Seleccionar</option><option value="ENEMIGO">Enemigo</option><option value="NEUTRAL">Neutral</option><option value="AMIGO">Amigo</option><option value="FAMILIAR">Familiar</option></select></label>
      <label class="sim-view-choice">COSTES<select id="simCostView"><option value="period">Periodo facturado</option><option value="monthly">Media mensual</option><option value="annual">Anual</option></select></label>
    </div>
-   <div class="sim-working-prices"><label>Precios base<select id="simPriceSource"><option value="catalog">Catálogo privado</option><option value="manual">Introducir precios base</option><option value="reference" disabled>HTML local cargado</option></select></label><button id="simLoadReference" class="secondary" type="button">Cargar precios del HTML</button><input id="simReferenceFile" type="file" accept=".html,.htm,text/html" hidden><span id="simReferenceStatus" role="status"></span></div>
+   <div class="sim-working-prices" hidden><label>Precios base<select id="simPriceSource"><option value="catalog">Catálogo privado</option><option value="manual">Introducir precios base</option><option value="reference" disabled>HTML local cargado</option></select></label><button id="simLoadReference" class="secondary" type="button">Cargar precios del HTML</button><input id="simReferenceFile" type="file" accept=".html,.htm,text/html" hidden><span id="simReferenceStatus" role="status"></span></div>
    <div id="simQuoteHighlights" class="sim-quote-highlights" hidden aria-live="polite"><div><span>El cliente pagaría · media mensual</span><strong id="simClientMonthly">—</strong><small>Potencia + energía, FEE incluido</small></div><div><span>Ingreso bruto previsto EBT · mensual</span><strong id="simIncomeMonthly">—</strong><small>FEE de potencia + FEE de energía</small></div><p>Previsión anual ÷ 12. Antes de impuestos, alquiler y servicios. No es beneficio neto ni factura final.</p></div>
    <div class="sim-source-bar"><label>CUPS (opcional)<input id="simCups" placeholder="Escribe o pega el CUPS" autocomplete="off"></label><button id="simCupsSearch" type="button" class="secondary">Buscar última factura</button>
    <div id="simPdfDrop" class="sim-pdf-drop" role="button" tabindex="0" aria-controls="simPdf"><strong>Arrastra facturas PDF</strong><span>o pulsa para elegir · lectura local</span></div></div>
@@ -877,7 +878,7 @@
    <label>Fecha oferta<input id="simDate" type="date"></label><label><span id="simDaysLabel">Días facturados</span><input id="simDays" type="number" step="1" min="1" placeholder="Pendiente"></label>
    <label><span id="simAnnualLabel">Consumo anual acreditado (kWh)</span><input id="simAnnual" type="number" step="any" min="0" placeholder="Sin dato"></label></div>
    <div class="sim-document-tools"><details class="sim-documents"><summary>Facturas del CUPS</summary><div id="simInvoiceList">Sin CUPS seleccionado.</div><button id="simPreload" type="button" class="secondary">Precargar seleccionadas</button><p id="simInvoiceStatus" role="status" aria-live="polite" data-state="idle" aria-busy="false"></p></details>
-   <details class="sim-documents"><summary>PDF y capturas (revisión local)</summary><label>Facturas PDF<input id="simPdf" type="file" accept=".pdf" multiple></label><p id="simPdfStatus"></p><label>Captura<input id="simScreenshot" type="file" accept="image/*"></label><img id="simScreenshotPreview" hidden alt="Captura de consumo para transcripción manual"><p>También puedes pegar una captura. No se reparte el consumo anual por estimación.</p></details></div>
+   <div class="sim-documents" id="simLocalReview" hidden><input id="simPdf" type="file" accept=".pdf" multiple hidden><p id="simPdfStatus"></p><input id="simScreenshot" type="file" accept="image/*" hidden><img id="simScreenshotPreview" hidden alt="Captura de consumo para transcripción manual"></div></div>
    <p id="simValidationStatus" class="sim-validation" role="status" aria-live="polite"></p>
    <section aria-label="Configuración de precios y FEE"><h3>Precios y FEE por periodo</h3><p class="sim-note">Ajusta el FEE para ver el precio final, el coste del cliente y el ingreso bruto EBT. Importes antes de impuestos.</p><div id="simRows"></div></section>
    <div id="simResultPlaceholder" aria-label="Resultados calculables"></div>
@@ -936,6 +937,7 @@
    $('simPdf').addEventListener('change',()=>{
       cancelCupsLookup();
       hasPdf=$('simPdf').files.length>0;
+      $('simLocalReview').hidden=!hasPdf;
       text('simPdfStatus',hasPdf?'PDF pendientes de lectura con parsers comunes. Se bloquea el cálculo hasta retirar o validar los documentos.':'');
       invalidate();
    });
