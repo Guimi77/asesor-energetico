@@ -114,7 +114,13 @@
        set(prefix+'currentCost',cost===null?null:Number(cost.toFixed(8)));
      }
      else {
-       const price=number(row.dataset.explicitPrice)??core().priceFromCost(kind,q,parse($(prefix+'currentCost')),days);
+       const originalCost=parse($(prefix+'currentCost'));
+       const explicit=number(row.dataset.explicitPrice);
+       const price=explicit??core().priceFromCost(kind,q,originalCost,days);
+       if(originalCost===null&&explicit!==null){
+         const derived=core().costFromPrice(kind,q,explicit,days);
+         if(derived!==null)set(prefix+'currentCost',Number(derived.toFixed(8)));
+       }
        set(prefix+'currentPrice',price===null?null:Number(price.toFixed(8)));
        if(price===null)delete row.dataset.currentRawPrice;else row.dataset.currentRawPrice=String(price);
        row.dataset.currentPriceText=$(prefix+'currentPrice').value;
