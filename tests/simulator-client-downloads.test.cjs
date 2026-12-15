@@ -56,7 +56,7 @@ test('incomplete/mismatched evidence blocks savings but not the price-only offer
  const o=opts();o.lastInvoice.energy[1].currentCost=null;assert.throws(()=>reports.build(o));assert.equal(reports.build({...o,kind:'prices'}).kind,'prices');
 });
 test('no annual current price is invented from a zero-consumption invoice period',()=>{
- const o=opts();o.lastInvoice.energy[1]={quantity:0,currentCost:0};assert.throws(()=>reports.build(o),/precios actuales/);
+ const o=opts();o.lastInvoice.energy[1]={quantity:0,currentCost:0};const partial=reports.build(o);assert.equal(partial.annual,undefined);assert.ok(partial.invoice);assert.match(partial.notes.join(' '),/precios actuales/);
  o.annual.energy[1]=0;o.annual.total=4800;assert.ok(reports.build(o));
 });
 test('negative savings remain a surcharge and longer invoices retain their own duration',()=>{
@@ -78,3 +78,5 @@ test('the new modules have exact content-based cache versions',()=>{
  const b=fs.readFileSync(path.join(__dirname,'..',file)),h=crypto.createHash('sha1').update('blob '+b.length+'\0').update(b).digest('hex').slice(0,12);assert.ok(index.includes(file+'?v='+h));
  }
 });
+
+test('missing invoice amount is derived from explicit rate without mutating source',()=>{const o=opts();o.lastInvoice.energy[0].currentCost=null;o.lastInvoice.energy[0].currentPrice=.2;const before=JSON.stringify(o);const m=reports.build(o);near(m.invoice.current,95);assert.equal(JSON.stringify(o),before);});
