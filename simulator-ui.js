@@ -838,6 +838,16 @@
      cups,access:data.access,energy:data.energy.map(r=>r.quantity),total:data.energy.reduce((n,r)=>n+r.quantity,0),period:null};
    return structuredClone({revision:calcRevision,quote:{input:data,tariff},identity:{cups,name:supply?.clientName||supply?.holderName||'',address:supply?.address||''},annual,lastInvoice:reportInvoice,invalid});
  }
+ function setManualAnnual({access,energy,total}){
+   if(!roleOK()||!mounted)return;
+   const count=core().periods[access]?.[1],valid=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=1e9;
+   const compatible=access===$('simAccess').value;
+   const complete=compatible&&count&&energy.length===count&&energy.every(valid)&&valid(total)&&Math.abs(energy.reduce((a,b)=>a+b,0)-total)<=0.01;
+   dataOrigin={...(dataOrigin||{}),annualSupplement:complete?{source:'manual_annual',validationState:'reviewed',annualConfirmed:true,cups:context().cups,access,energy:energy.slice(),total,period:null}:null};
+   set('simAnnual',compatible&&valid(total)?total:'');
+   if(complete&&annualMode())energy.forEach((v,i)=>set('sim-energy-'+i+'-quantity',v));
+   invalidate();
+ }
  function applyAnnualEvidence(evidence,{useForSimulation=false}={}){
    if(!roleOK()||!mounted||hasPdf)throw Error('Revisa primero las facturas pendientes.');
    const reviewed=window.EBTSipsParser.review(evidence,{cups:context().cups,access:$('simAccess').value});
@@ -1000,7 +1010,7 @@
    if(!window.confirm('Se abrirá el simulador con los datos guardados. Los cambios de ficha sin guardar se descartarán.'))return;
    $('cancelClient')?.click();openForSupply(next);
  });
- window.IBTSimulator=Object.freeze({openForSupply,context,applyPdfDraft,reportContext,applyAnnualEvidence,open:()=>{if(roleOK())$('simuladorNav')?.click()}});
+ window.IBTSimulator=Object.freeze({openForSupply,context,applyPdfDraft,reportContext,applyAnnualEvidence,setManualAnnual,open:()=>{if(roleOK())$('simuladorNav')?.click()}});
  window.addEventListener('ibt-role-changed',sync);
  window.addEventListener('ibt-client-classifications-changed',syncRelationship);
  window.addEventListener('ibt-sea-tariffs-changed',()=>{if(roleOK()){paintRates();if(!calculationBusy){if(calculation&&!declaredPrices())invalidate();else if(!calculation)preview();}}});

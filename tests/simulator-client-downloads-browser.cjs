@@ -19,33 +19,24 @@ function bootstrap(){
 }
 async function prices(p){await p.selectOption('#simPriceSource','manual');for(let i=0;i<2;i++){await p.fill('#sim-power-'+i+'-baseInput',i?'.02':'.1');await p.fill('#sim-power-'+i+'-fee','2');}await p.fill('#sim-energy-0-baseInput','.1');await p.fill('#sim-energy-0-fee','10');}
 async function invoice(p){assert.equal((await p.evaluate(d=>IBTSimulator.applyPdfDraft(d),draft())).ok,true);await prices(p);}
-async function sips(p){assert.equal(await p.locator('#simSipsSection').evaluate(el=>el.open),true);await p.click('#simSipsSection details > summary');await p.fill('#simSipsRaw',raw());await p.click('#simSipsParse');}
+async function sips(p){await p.fill('#simSipsP1','800');await p.fill('#simSipsP2','1200');await p.fill('#simSipsP3','4000');}
 async function model(p,kind){await p.check('#simClientReviewed');await p.click(kind==='prices'?'#simPricesPdf':'#simComparePdf');await p.waitForFunction(()=>qa.exports.length>0);return p.evaluate(()=>qa.exports.at(-1));}
 const cases=[],check=(name,fn)=>cases.push({name,fn});
-check('annual SIPS fields are visible and total updates without treating blanks as zero',async p=>{await invoice(p);assert.equal(await p.locator('#simSipsP1').isVisible(),true);assert.equal(await p.locator('#simSipsP4').isVisible(),false);await p.fill('#simSipsP1','100');await p.fill('#simSipsP2','200');assert.equal(await p.textContent('#simSipsComputed'),'Pendiente');await p.fill('#simSipsP3','300');assert.equal(await p.inputValue('#simSipsTotal'),'600');});
-check('SIPS parsing is only a review until explicit annual confirmation and apply',async p=>{
- await invoice(p);await sips(p);assert.equal(await p.inputValue('#simSipsTotal'),'6000');assert.equal(await p.inputValue('#simAnnual'),'');
- await p.click('#simSipsApply');assert.match(await p.textContent('#simSipsStatus'),/Confirma/);await p.check('#simSipsAnnual');await p.click('#simSipsApply');assert.equal(await p.inputValue('#simAnnual'),'6000');assert.equal(await p.inputValue('#sim-energy-2-quantity'),'300');
-});
+check('annual SIPS fields are visible and total updates without treating blanks as zero',async p=>{await invoice(p);assert.equal(await p.locator('#simSipsP1').isVisible(),true);assert.equal(await p.locator('#simSipsP4').isVisible(),false);await p.fill('#simSipsP1','100');await p.fill('#simSipsP2','200');assert.equal(await p.inputValue('#simSipsTotal'),'');await p.fill('#simSipsP3','300');assert.equal(await p.inputValue('#simSipsTotal'),'600');});
+check('manual annual total alone does not invent a breakdown',async p=>{await invoice(p);await p.fill('#simSipsTotal','6,000.00');assert.equal(await p.inputValue('#simAnnual'),'6000');assert.equal(await p.evaluate(()=>IBTSimulator.reportContext().annual),null);assert.equal(await p.inputValue('#sim-energy-2-quantity'),'300');});
 check('complementary annual SIPS and last invoice generate distinct savings and no internal data',async p=>{
- await invoice(p);await sips(p);await p.check('#simSipsAnnual');await p.click('#simSipsApply');const m=await model(p,'comparison');
+ await invoice(p);await sips(p);const m=await model(p,'comparison');
  assert.ok(Math.abs(m.annual.saving-71.3)<1e-8);assert.ok(Math.abs(m.invoice.saving-(95-66-191.2*30/365))<1e-8);
  assert.notEqual(m.annual.saving/12,m.invoice.saving);assert.doesNotMatch(JSON.stringify(m),/"fee"|commission|"base"|ENEMIGO/);assert.equal(m.invoice.number,'SYNTHETIC-REF');
 });
-check('using SIPS annual quantities preserves the original reference invoice and current powers',async p=>{
- await invoice(p);await sips(p);await p.check('#simSipsAnnual');await p.click('#simSipsUse');
- assert.equal(await p.inputValue('#simBasis'),'annual');assert.equal(await p.inputValue('#sim-energy-2-quantity'),'4000');assert.equal(await p.inputValue('#sim-power-0-quantity'),'4');
- const m=await model(p,'comparison');assert.equal(m.invoice.totalKwh,600);assert.equal(m.annual.consumption.total,6000);assert.equal(m.invoice.current,95);
-});
+check('annual input preserves original invoice and current powers',async p=>{await invoice(p);await sips(p);assert.equal(await p.inputValue('#sim-energy-2-quantity'),'300');assert.equal(await p.inputValue('#sim-power-0-quantity'),'4');const m=await model(p,'comparison');assert.equal(m.invoice.totalKwh,600);assert.equal(m.annual.consumption.total,6000);assert.equal(m.invoice.current,95);});
 check('an offer with prices only works without invoice or annual quantities',async p=>{
  await prices(p);const m=await model(p,'prices');assert.equal(m.kind,'prices');assert.equal(m.invoice,undefined);assert.equal(m.annual,undefined);assert.doesNotMatch(JSON.stringify(m),/ahorro|saving|"current"/);
 });
 check('savings document downloads the invoice comparison without an annual source',async p=>{
  await invoice(p);const m=await model(p,'comparison');assert.equal(m.annual,undefined);assert.equal(m.invoice.current,95);assert.ok(Math.abs(m.invoice.saving-(95-66-191.2*30/365))<1e-8);await p.waitForFunction(()=>qa.downloads.length===1);assert.match(m.notes.join(' '),/Sin reparto anual/);
 });
-check('the capture cannot be applied to another CUPS and does not replace invoice figures',async p=>{
- await invoice(p);await sips(p);await p.fill('#simSipsCups','ES0000000000000001AA');await p.check('#simSipsAnnual');await p.click('#simSipsApply');assert.match(await p.textContent('#simSipsStatus'),/CUPS/);assert.equal(await p.inputValue('#simAnnual'),'');assert.equal(await p.inputValue('#sim-energy-2-quantity'),'300');
-});
+check('incompatible annual tariff does not replace invoice figures',async p=>{await invoice(p);await sips(p);await p.selectOption('#simSipsAccess','3.0TD');assert.equal(await p.evaluate(()=>IBTSimulator.reportContext().annual),null);assert.equal(await p.inputValue('#sim-energy-2-quantity'),'300');});
 check('fee edits invalidate the report review and the new final prices are exported on reconfirmation',async p=>{
  await prices(p);await p.check('#simClientReviewed');await p.fill('#sim-energy-0-fee','15');assert.equal(await p.isChecked('#simClientReviewed'),false);
  await p.click('#simPricesPdf');assert.equal(await p.evaluate(()=>qa.exports.length),0);const m=await model(p,'prices');assert.ok(Math.abs(m.rates.energy[0].price-.115)<1e-10);
@@ -57,10 +48,10 @@ check('a late PDF preparation never downloads a quote from before the latest edi
 check('image attachment stays visual and never starts OCR or blocks manual documents',async p=>{
  await prices(p);await p.setInputFiles('#simScreenshot',{name:'synthetic.webp',mimeType:'image/webp',buffer:Buffer.from('synthetic image')});
  assert.equal(await p.locator('#simSipsRead').count(),0);assert.equal(await p.evaluate(()=>typeof EBTSipsOcr),'undefined');
- assert.match(await p.textContent('#simSipsStatus'),/referencia visual/);assert.equal((await model(p,'prices')).kind,'prices');
+ assert.equal(await p.locator('#simScreenshotPreview').isVisible(),true);assert.equal((await model(p,'prices')).kind,'prices');
 });
 check('changing account clears annual sources, reference invoice and client identity',async p=>{
- await invoice(p);await sips(p);await p.check('#simSipsAnnual');await p.click('#simSipsApply');await p.fill('#simClientName','SYNTHETIC PRIVATE NAME');
+ await invoice(p);await sips(p);await p.fill('#simClientName','SYNTHETIC PRIVATE NAME');
  await p.evaluate(()=>{ibtCurrentProfile={id:'synthetic-staff',role:'staff',active:true};dispatchEvent(new Event('ibt-role-changed'));});
  const c=await p.evaluate(()=>IBTSimulator.reportContext());assert.equal(c.lastInvoice,null);assert.equal(c.annual,null);assert.equal(await p.inputValue('#simClientName'),'');
 });
@@ -71,7 +62,7 @@ check('client and inactive sessions cannot create client documents through the i
  }
 });
 check('seven widths remain bounded and private review is excluded from print',async p=>{
- await invoice(p);await sips(p);await p.check('#simSipsAnnual');await p.click('#simSipsApply');
+ await invoice(p);await sips(p);
  for(const width of [320,390,720,900,1200,1440,1920]){await p.setViewportSize({width,height:1300});assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);}
  await p.emulateMedia({media:'print'});assert.equal(await p.isVisible('#simClientDocuments'),false);await p.emulateMedia({media:'screen'});
  if(process.env.EBT_QA_DIR){fs.mkdirSync(process.env.EBT_QA_DIR,{recursive:true});await p.setViewportSize({width:1440,height:1800});await p.locator('#simulatorMount').screenshot({path:path.join(process.env.EBT_QA_DIR,'sips-client-documents.png')});}
