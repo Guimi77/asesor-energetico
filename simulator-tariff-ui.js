@@ -234,10 +234,10 @@
     card.innerHTML='<div class="section-head"><div><p class="eyebrow">Configuración comercial privada</p><h2>Tarifario SEA</h2><p class="subtitle">Importación manual, revisión y versiones. Solo administradores. Ningún precio se publica en GitHub.</p></div></div>'
       +'<div class="sea-tariff-admin"><div class="sea-tariff-form"><div class="sea-import-panel"><h3>Importar tarifario PDF</h3><label>Seleccionar PDF (lectura local)<input id="seaPdfInput" type="file" accept=".pdf,application/pdf"></label>'
       +'<div id="seaPdfReview" class="sea-pdf-review" hidden><p id="seaPdfSummary" role="status"></p><label>Oferta detectada<select id="seaPdfOffers"></select></label><div id="seaPdfTable" class="sea-pdf-table" tabindex="0" role="region" aria-label="Precios extra\u00eddos por periodo"></div><p id="seaPdfOfferNote"></p><button id="seaPdfApply" type="button" class="secondary" disabled>Pasar oferta al formulario</button></div>'
-      +'<details><summary>Texto original extra\u00eddo (auditor\u00eda)</summary><pre id="seaPdfText" class="sea-pdf-preview"></pre></details></div>'
+      +'<details class="sea-audit"><summary>Texto original extra\u00eddo (auditor\u00eda)</summary><pre id="seaPdfText" class="sea-pdf-preview"></pre></details></div>'
       +'<form id="seaTariffForm"><div class="sea-fields"><label>Tarifa<select id="seaTariffAccess"><option>2.0TD</option><option>3.0TD</option><option>6.1TD</option></select></label>'
-      +'<label>Oferta<select id="seaTariffOffer"></select></label><label>Versión<input id="seaTariffVersion" maxlength="100" required placeholder="Ej. 2026-11"></label>'
-      +'<label>Documento fuente<input id="seaTariffSource" maxlength="200" required placeholder="Nombre del PDF oficial"></label>'
+      +'<label>Oferta<select id="seaTariffOffer"></select></label><label class="sea-metadata">Versión<input id="seaTariffVersion" maxlength="100" required placeholder="Ej. 2026-11"></label>'
+      +'<label class="sea-metadata">Documento fuente<input id="seaTariffSource" maxlength="200" required placeholder="Nombre del PDF oficial"></label>'
       +'<label>Fecha del documento<input id="seaTariffDocumentDate" type="date"></label><label>Vigente desde<input id="seaTariffFrom" type="date" required></label>'
       +'<label>Vigente hasta (si se acredita)<input id="seaTariffUntil" type="date"></label></div>'
       +'<div id="seaTariffPeriods"></div><p id="seaTariffHint"></p>'
@@ -269,6 +269,15 @@
       #seaTariffSettings .sea-import-panel,#seaTariffSettings .sea-history-panel,#seaTariffSettings details{min-width:0;overflow-wrap:anywhere;border:1px solid var(--line);border-radius:8px;padding:12px;margin:0}
       #seaTariffSettings #seaTariffStatus{margin:0;padding:0 20px 16px;font-size:.82rem}
       #seaTariffSettings #seaTariffStatus:empty{display:none}
+      #seaTariffSettings .sea-audit{margin-top:8px;font-size:.75rem}
+      
+      #seaTariffSettings .sea-fields{grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));max-width:1050px}
+      #seaTariffSettings .sea-periods{grid-template-columns:repeat(auto-fit,minmax(min(100%,95px),140px))}
+      #seaTariffSettings #seaTariffPeriods{max-width:1050px}
+      #seaTariffSettings .sea-import-panel{max-width:1050px}
+      #seaTariffSettings .sea-import-panel input[type=file]{max-width:480px}
+      #seaTariffSettings .sea-metadata{font-size:.72rem}
+      #seaTariffSettings .sea-tariff-form,#seaTariffSettings form{gap:10px}
       #seaTariffSettings [hidden]{display:none!important}
       #seaTariffSettings #seaTariffPeriods section,#seaTariffSettings label{min-width:0}
       #seaTariffSettings .sea-pdf-table{min-width:0}
