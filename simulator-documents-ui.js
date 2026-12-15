@@ -23,7 +23,7 @@ function fillReview(data){
  $('simSipsTotal').value=data.total==null?'':String(data.total).replace('.',',');
  $('simSipsReading').value=data.lastReading||'';
  $('simSipsFrom').value='';$('simSipsTo').value='';$('simSipsAnnual').checked=false;
- touch();status('Resumen extra\u00eddo, pendiente de revisar. '+data.issues.join(' '));
+ updateSipsTotal();touch();status('Resumen extra\u00eddo, pendiente de revisar. '+data.issues.join(' '));
 }
 function parseText(){
  if(!allowed())return;cancel();resetReview();touch();rawText=$('simSipsRaw').value;
@@ -42,8 +42,18 @@ function apply(useForSimulation){
    refreshEvidence();
  }catch(e){status('No aplicado: '+e.message);}
 }
+function updateSipsTotal(){
+ const access=$('simSipsAccess').value||$('simAccess').value;
+ const n=root.EBTSimulatorCore.periods[access]?.[1]||6;
+ for(let i=0;i<6;i++)$('simSipsP'+(i+1)).closest('label').hidden=i>=n;
+ const values=Array.from({length:n},(_,i)=>parser().numeric($('simSipsP'+(i+1)).value));
+ const total=values.every(v=>typeof v==='number'&&Number.isFinite(v)&&v>=0)?values.reduce((a,b)=>a+b,0):null;
+ $('simSipsComputed').textContent=total===null?'Pendiente':total.toLocaleString('es-ES')+' kWh/año';
+ return total;
+}
 function refreshEvidence(){
  if(!allowed()||!$('simClientEvidence'))return;
+ updateSipsTotal();
  try{const c=ctx(),a=c.annual,i=c.lastInvoice;
    $('simClientEvidence').textContent=(a?'Consumo anual disponible: '+a.total.toLocaleString('es-ES')+' kWh. ':'Consumo anual pendiente. ')+(i?'Factura de referencia: '+i.number+' ('+i.from+' a '+i.to+', '+i.days+' d\u00edas).':'Factura de referencia pendiente: se puede generar la oferta de precios sin ahorro.');
  }catch(e){$('simClientEvidence').textContent=e.message;}
@@ -71,14 +81,14 @@ async function exportPdf(kind){
 function mount(){
  if(!allowed()||!$('simRows')||$('simSipsSection'))return;
  const section=document.createElement('section');section.className='sim-client-tools';
- section.innerHTML='<details id="simSipsSection"><summary>Consumo anual SIPS: entrada revisada</summary>'
+ section.innerHTML='<details id="simSipsSection" open><summary>Consumo anual SIPS: entrada revisada</summary>'
  +'<p>Usa el resumen Consumo (kWh). Las lecturas paginadas no se suman como si fueran un a\u00f1o. El SIPS complementa las facturas: no duplica su consumo.</p>'
  +'<p class="sim-note">Introduce los consumos anuales revisados o pega el texto de WOLF. No necesitas una captura ni OCR para descargar los documentos.</p>'
  +'<details><summary>Pegar texto de WOLF o consultar lectura</summary><textarea id="simSipsRaw" rows="5" maxlength="150000" aria-label="Texto SIPS"></textarea><button type="button" class="secondary" id="simSipsParse">Interpretar texto SIPS</button></details>'
  +'<div id="simSipsFields" class="sim-sips-fields"><label>CUPS de la captura<input id="simSipsCups" maxlength="30"></label><label>Tarifa<select id="simSipsAccess"><option value="">Revisar</option><option>2.0TD</option><option>3.0TD</option><option>6.1TD</option></select></label>'
  +Array.from({length:6},(_,i)=>'<label>P'+(i+1)+' (kWh/a\u00f1o)<input id="simSipsP'+(i+1)+'" inputmode="decimal" placeholder="Sin dato"></label>').join('')
  +'<label>Total (kWh/a\u00f1o)<input id="simSipsTotal" inputmode="decimal" placeholder="Sin dato"></label><label>\u00daltima lectura (no es el periodo anual)<input id="simSipsReading" type="date"></label><label>Cobertura desde (si consta)<input id="simSipsFrom" type="date"></label><label>Hasta, incluido (si consta)<input id="simSipsTo" type="date"></label></div>'
- +'<label class="sim-check"><input type="checkbox" id="simSipsAnnual">He revisado los periodos y confirmo que el resumen corresponde a consumo anual.</label>'
+ +'<p><strong>Total anual calculado: <span id="simSipsComputed">Pendiente</span></strong></p><label class="sim-check"><input type="checkbox" id="simSipsAnnual">He revisado los periodos y confirmo que el resumen corresponde a consumo anual.</label>'
  +'<div class="sim-actions"><button type="button" class="secondary" id="simSipsApply">Usar como complemento anual</button><button type="button" class="secondary" id="simSipsUse">Simular con este consumo anual</button></div><p id="simSipsStatus" role="status" aria-live="polite"></p></details>';
  $('simRows').before(section);
  const docs=document.createElement('section');docs.className='sim-client-tools';docs.id='simClientDocuments';
@@ -88,7 +98,7 @@ function mount(){
  +'<div class="sim-actions"><button class="primary" type="button" id="simComparePdf">COMPARATIVA CON AHORRO</button><button class="secondary" type="button" id="simPricesPdf">COMPARATIVA SIN AHORRO</button></div><p id="simClientDocStatus" role="status" aria-live="polite"></p>';
  $('simMessage').before(docs);
  $('simSipsParse').onclick=parseText;$('simSipsApply').onclick=()=>apply(false);$('simSipsUse').onclick=()=>apply(true);
- $('simSipsFields').addEventListener('input',()=>{cancel();$('simSipsAnnual').checked=false;touch();});
+ $('simSipsFields').addEventListener('input',event=>{cancel();$('simSipsAnnual').checked=false;const total=updateSipsTotal();if(/^simSipsP[1-6]$/.test(event.target.id)&&total!==null)$('simSipsTotal').value=String(total).replace('.',',');touch();});
  $('simSipsRaw').oninput=()=>{cancel();resetReview();touch();};$('simSipsAnnual').onchange=touch;
  for(const id of ['simClientName','simClientAddress','simClientValidUntil'])$(id).oninput=touch;
  $('simComparePdf').onclick=()=>void exportPdf('comparison');$('simPricesPdf').onclick=()=>void exportPdf('prices');
