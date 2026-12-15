@@ -43,7 +43,7 @@ async function fillAnnual(page){
   for(let i=0;i<rows.length;i++)for(const [j,key] of ['quantity','currentPrice','fee'].entries())if(rows[i][j]!==null)await page.fill('#sim-'+kind+'-'+i+'-'+key,String(rows[i][j]));
  }
 }
-async function calculate(page){await page.click('#simCalculate');await page.waitForFunction(()=>!document.getElementById('simResults').hidden&&!document.getElementById('simCopy').disabled);}
+async function calculate(page){assert.equal(await page.isVisible('#simCalculate'),false);await page.waitForFunction(()=>!document.getElementById('simResults').hidden&&!document.getElementById('simCopy').disabled);}
 async function historical(page){
  await page.evaluate(()=>{
   window.qa.tables.invoices=[{id:'synthetic-invoice',invoice_number:'SYNTHETIC-30',billing_start:'2026-10-19',billing_end:'2026-11-18',billing_days:30,tariff:'2.0TD',validation_status:'valid',superseded_by:null,consumption_kwh:600,energy_cost_eur:120,power_cost_eur:50}];
@@ -67,12 +67,12 @@ check('annual prices, weighted averages and monthly annual summaries match domai
  assert.equal(await page.textContent('#simCommissionAnnual'),'44,00\u00a0\u20ac');assert.equal(await page.textContent('[data-average="proposed"]'),'0,155000');
  assert.match(await page.textContent('#simCoverageNote'),/declarados/);assert.equal(await page.locator('#simDifferenceRow').evaluate(e=>e.classList.contains('sim-negative')),true);
 });
-check('single-price fees link all energy periods and preview needs explicit validation before save',async page=>{
+check('single-price fees link all energy periods and automatically validate after edits',async page=>{
  await fillAnnual(page);await calculate(page);await page.fill('#sim-energy-0-fee','8');
  assert.equal(await page.inputValue('#sim-energy-2-fee'),'8');assert.equal(await page.locator('#sim-energy-2-fee').evaluate(e=>e.readOnly),true);
  assert.equal(await page.textContent('#sim-energy-2-proposedPrice'),'0,158000');assert.equal(await page.isVisible('#simResults'),true);
  assert.equal(await page.isDisabled('#simSave'),true);assert.equal(await page.isDisabled('#simCopy'),true);
- assert.match(await page.textContent('#simPreviewNote'),/Vista previa/);
+ await calculate(page);assert.equal(await page.isDisabled('#simCopy'),false);assert.equal(await page.isDisabled('#simSave'),false);assert.equal(await page.textContent('#sim-energy-2-proposedPrice'),'0,158000');
 });
 check('monthly annual display switch changes display only, not entered inputs or totals',async page=>{
  await fillAnnual(page);await calculate(page);
@@ -119,14 +119,14 @@ check('annual WOLF copy declares manual origin and excludes relationship classif
  await fillAnnual(page);await page.selectOption('#simRelationship','ENEMIGO');await calculate(page);await page.click('#simCopy');
  const text=await page.evaluate(()=>window.qa.clipboard);assert.match(text,/ANUAL DECLARADO/);assert.match(text,/P1 anual: 1200 kWh \(declarado\)/);assert.doesNotMatch(text,/ENEMIGO|Relaci/);
 });
-check('manual calculation saves original business input and private metadata only after click',async page=>{
+check('automatic calculation saves original business input and private metadata only after click',async page=>{
  await fillAnnual(page);await page.selectOption('#simRelationship','NEUTRAL');await calculate(page);
  assert.equal(await page.evaluate(()=>window.qa.calls.filter(x=>x.name==='save_ebt_simulation').length),0);
  await page.click('#simSave');const saved=await page.evaluate(()=>window.qa.calls.find(x=>x.name==='save_ebt_simulation').args);
  assert.equal(saved.p_input.consumptionBasis,'annual');assert.equal(saved.p_input.internalRelationship,'NEUTRAL');assert.equal(saved.p_result.proposed,1299.2);
 });
 check('indexed and 6.1TD never display illustrative proposed costs',async page=>{
- await fillAnnual(page);await calculate(page);await page.selectOption('#simAccess','6.1TD');await page.click('#simCalculate');
+ await fillAnnual(page);await calculate(page);await page.selectOption('#simAccess','6.1TD');
  assert.equal(await page.isVisible('#simResults'),false);assert.equal(await page.textContent('#sim-energy-0-base'),'\u2014');
  assert.equal(await page.locator('#simRows tr[data-kind="power"]').count(),6);assert.equal(await page.isDisabled('#simCopy'),true);
 });
