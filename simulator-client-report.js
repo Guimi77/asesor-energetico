@@ -56,13 +56,13 @@ function build({quote,identity={},annual,lastInvoice,kind='prices',validUntil=''
  if(a){
  const annualDays=a.period?.days||365;
  const annualInput={...input,days:annualDays,consumptionBasis:'annual',newSupply:false,annualConsumption:a.total,
-   power:input.power.map((r,i)=>({...r,currentCost:core.costFromPrice('power',inv.power[i].quantity,rate('power',inv.power[i]),annualDays)})),
+   power:input.power.map((r,i)=>({...r,quantity:inv.power[i].quantity,currentCost:core.costFromPrice('power',inv.power[i].quantity,rate('power',inv.power[i]),annualDays)})),
    energy:input.energy.map((r,i)=>({...r,quantity:a.energy[i],currentCost:a.energy[i]===0?0:core.costFromPrice('energy',a.energy[i],rate('energy',inv.energy[i]),annualDays)}))};
- if([...annualInput.power,...annualInput.energy].some(r=>r.currentCost===null))throw Error('La \u00faltima factura no permite obtener todos los precios actuales para la estimaci\u00f3n anual.');
+ if([...annualInput.power,...annualInput.energy].some(r=>r.currentCost===null)){model.notes.push('Sin precios actuales suficientes para estimar ahorro anual.');}else{
  annualResult=core.calculate(annualInput,tariff);
  model.annual={...amounts(annualResult),consumption:a,days:annualDays,
    method:'Proyecci\u00f3n del consumo anual con los precios efectivos de la factura de referencia y los precios ofertados. No es el gasto anual hist\u00f3rico ni un ahorro garantizado.'};
- }else model.notes.push('Sin reparto anual revisado: no se calcula ahorro anual.');
+ }}else model.notes.push('Sin reparto anual revisado: no se calcula ahorro anual.');
  model.invoice={...amounts(periodResult),number:clean(inv.number),from:inv.from,to:inv.to,days:inv.days,
    consumption:inv.energy.map(r=>r.quantity),totalKwh:inv.energy.reduce((s,r)=>s+r.quantity,0),
    method:'Mismos consumos y d\u00edas de la factura de referencia. No se calcula dividiendo el ahorro anual entre doce.'};
