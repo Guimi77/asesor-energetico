@@ -186,6 +186,23 @@ function comparisonView(input, tariff, result) {
    proposed:quantity&&view.totals.energy.proposed.period!==null?view.totals.energy.proposed.period/quantity:null};
  view.current=money(result.current);view.proposed=money(result.proposed);
  view.difference=money(result.difference);view.commission=money(result.commission);
+ const supplement=input.sourceProvenance?.annualSupplement;
+ if(!annual&&supplement?.access===input.access&&supplement.annualConfirmed===true&&supplement.validationState==='reviewed'&&Array.isArray(supplement.energy)&&supplement.energy.length===periods[input.access][1]&&supplement.energy.every(valid)&&valid(supplement.total)&&Math.abs(supplement.energy.reduce((a,b)=>a+b,0)-supplement.total)<=0.01){
+   const annualInput={...input,days:365,consumptionBasis:'annual',annualConsumption:supplement.total};
+   for(const kind of ['power','energy'])annualInput[kind]=input[kind].map((r,i)=>{
+     const quantity=kind==='energy'?supplement.energy[i]:r.quantity;
+     const price=valid(r.currentPrice)?r.currentPrice:priceFromCost(kind,r.quantity,r.currentCost,input.days);
+     return {...r,quantity,currentCost:costFromPrice(kind,quantity,price,365)};
+   });
+   const projected=preview(annualInput,tariff).result;
+   const merge=(target,value)=>{target.annual=value;target.monthly=value===null?null:value/12;};
+   view.evidence={kind:'supplement',days:365,total:supplement.total};view.annualAvailable=true;
+   for(const kind of ['power','energy']){
+     projected[kind].forEach((r,i)=>{merge(view.rows[kind][i].current,r.currentCost);merge(view.rows[kind][i].cost,r.proposed);});
+     for(const [key,field] of [['current','currentCost'],['proposed','proposed'],['commission','commission']])merge(view.totals[kind][key],sumKnown(projected[kind].map(r=>r[field])));
+   }
+   for(const key of ['current','proposed','difference','commission'])merge(view[key],projected[key]);
+ }
  view.ratio=result.current>0&&result.difference!==null?result.difference/result.current:null;
  return view;
 }
