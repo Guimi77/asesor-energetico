@@ -294,7 +294,7 @@
    set('simMode','contract');set('simBasis','annual');basisChange();
    // Explicitly start with zero added margin, shown in editable inputs.
    document.querySelectorAll('#simRows input[id$="-fee"]').forEach(el=>{if(el.value==='')el.value='0';});
-   if(!selectedPrices())set('simPriceSource',referenceOffers.length?'reference':'manual');
+   if(!selectedPrices()){set('simPriceSource',referenceOffers.length?'reference':'manual');$('simAdvancedPrices').open=true;}
    syncBaseInputs();feedbackRequested=false;validationInterrupted=false;invalidate();
    text('simPdfStatus','');invoiceStatus('idle','');
    window.dispatchEvent(new Event('ibt-simulator-context-changed'));
@@ -869,7 +869,7 @@
      <label>Relación laboral<select id="simRelationship" title="Dato interno de la simulación. No cambia la ficha ni aplica FEE automáticos."><option value="">Seleccionar</option><option value="ENEMIGO">Enemigo</option><option value="NEUTRAL">Neutral</option><option value="AMIGO">Amigo</option><option value="FAMILIAR">Familiar</option></select></label>
      <label class="sim-view-choice">COSTES<select id="simCostView"><option value="period">Periodo facturado</option><option value="monthly">Media mensual</option><option value="annual">Anual</option></select></label>
    </div>
-   <div class="sim-working-prices" hidden><label>Precios base<select id="simPriceSource"><option value="catalog">Catálogo privado</option><option value="manual">Introducir precios base</option><option value="reference" disabled>HTML local cargado</option></select></label><button id="simLoadReference" class="secondary" type="button">Cargar precios del HTML</button><input id="simReferenceFile" type="file" accept=".html,.htm,text/html" hidden><span id="simReferenceStatus" role="status"></span></div>
+   <details class="sim-documents" id="simAdvancedPrices"><summary>Ajustes de precios</summary><div class="sim-working-prices"><label>Precios base<select id="simPriceSource"><option value="catalog">Catálogo privado</option><option value="manual">Introducir precios base</option><option value="reference" disabled>HTML local cargado</option></select></label><button id="simLoadReference" class="secondary" type="button">Cargar precios del HTML</button><input id="simReferenceFile" type="file" accept=".html,.htm,text/html" hidden><span id="simReferenceStatus" role="status"></span></div></details>
    <div id="simQuoteHighlights" class="sim-quote-highlights" hidden aria-live="polite"><div><span>El cliente pagaría · media mensual</span><strong id="simClientMonthly">—</strong><small>Potencia + energía, FEE incluido</small></div><div><span>Ingreso bruto previsto EBT · mensual</span><strong id="simIncomeMonthly">—</strong><small>FEE de potencia + FEE de energía</small></div><p>Previsión anual ÷ 12. Antes de impuestos, alquiler y servicios. No es beneficio neto ni factura final.</p></div>
    <div class="sim-source-bar"><label>CUPS (opcional)<input id="simCups" placeholder="Escribe o pega el CUPS" autocomplete="off"></label><button id="simCupsSearch" type="button" class="secondary">Buscar última factura</button>
    <div id="simPdfDrop" class="sim-pdf-drop" role="button" tabindex="0" aria-controls="simPdf"><strong>Arrastra facturas PDF</strong><span>o pulsa para elegir · lectura local</span></div></div>
