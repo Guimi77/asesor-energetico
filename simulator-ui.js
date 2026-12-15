@@ -900,7 +900,13 @@
    const partialPanel=$('simResults').cloneNode(true);
    for(const node of [partialPanel,...partialPanel.querySelectorAll('[id]')])node.id=node.id.replace(/^sim/,'simLive');
    partialPanel.hidden=false;$('simResultPlaceholder').append(partialPanel);
-   set('simDate',today());offerChange();
+   set('simDate',today());
+   if(!core()?.periods){
+     text('simValidationStatus','No se ha cargado el motor del simulador. Recarga la aplicación antes de calcular.');
+     $('simCalculate').disabled=true;
+     return;
+   }
+   offerChange();
    $('simAccess').addEventListener('change',()=>{markEdited();offerChange();invalidate();});
    $('simCups').addEventListener('input',cupsEdited);
    $('simCups').addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();void lookupCups();}});
