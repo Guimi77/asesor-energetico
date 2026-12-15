@@ -141,7 +141,7 @@
    const srcPeriods=row.periods||{};
    for(let p=1;p<=ne;p++){
      const item=srcPeriods['P'+p]||{};
-     energy.push({quantity:decimal(item.consumption),currentCost:decimal(item.cost)});
+     energy.push({quantity:decimal(item.consumption),currentCost:decimal(item.cost),...(decimal(item.price)!==null&&item.price>0?{currentPrice:item.price}:{})});
    }
    if(energy.every(p=>p.quantity!==null) && decimal(row.kwh)!==null){
      const total=energy.reduce((n,p)=>n+p.quantity,0);
@@ -178,6 +178,8 @@
          else power[p-1].quantity=q[0];
        }
        const costs=entries.map(e=>decimal(e.amount));
+       const rates=entries.map(e=>decimal(e.unit_price_eur_kw_day??e.price));
+       if(rates.every(v=>v!==null&&v>0&&v===rates[0]))power[p-1].currentPrice=rates[0];
        if(costs.every(n=>n!==null))power[p-1].currentCost=euro(costs.reduce((sum,n)=>sum+n,0));
      }
      if(decimal(row.power)===null||power.some(p=>p.currentCost===null) ||
@@ -229,6 +231,7 @@
    const energy=Array.from({length:ne},(_,i)=>{
      const values=parsed.map(row=>row.energy[i]);
      return {
+       ...(values.every(v=>v.currentPrice!==undefined&&v.currentPrice===values[0].currentPrice)?{currentPrice:values[0].currentPrice}:{}),
        quantity:values.every(x=>x.quantity!==null)?values.reduce((sum,x)=>sum+x.quantity,0):null,
        currentCost:values.every(x=>x.currentCost!==null)?euro(values.reduce((sum,x)=>sum+x.currentCost,0)):null
      };
@@ -240,6 +243,7 @@
        quantities.every(x=>Math.abs(x-quantities[0])<=0.0001);
      if(!consistent)issues.push('Potencia P'+(i+1)+' distinta o incompleta entre facturas: revisar manualmente.');
      return {
+       ...(values.every(v=>v.currentPrice!==undefined&&v.currentPrice===values[0].currentPrice)?{currentPrice:values[0].currentPrice}:{}),
        quantity:consistent?quantities[0]:null,
        currentCost:values.every(v=>v.currentCost!==null)?euro(values.reduce((sum,x)=>sum+x.currentCost,0)):null
      };
