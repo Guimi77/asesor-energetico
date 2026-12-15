@@ -119,6 +119,14 @@ async function parseInvoiceFile(file,{recordDiagnostics=true,allowOcr=true,maxPa
    const row=await parseInvoiceFile(file,{recordDiagnostics:false,allowOcr:false,maxPages:25});
    if(!internalReaderAllowed())throw Error('Sesión interna finalizada durante la lectura');
    if(!row || typeof row!=='object')throw Error('Parser sin resultado');
+   const providers=[window.IBTFenieParser,window.IBTSeaParser,window.IBTUenergiaParser,window.IBTIberdrolaParser,window.IBTRepsolParser,window.IBTNaturgyParser,window.IBTSomEnergiaParser,window.IBTSampolParser];
+   const provider=providers.find(p=>p?.parseNormalized&&p.revision&&p.revision===row.parserRevision);
+   if(row.readOk&&provider){
+     const original=await pdfData(file,{recordDiagnostics:false,maxPages:25});
+     if(!internalReaderAllowed())throw Error('Sesión interna finalizada durante la lectura');
+     const model=provider.parseNormalized(normalizePdfData(original),file,{parserVersion:PARSER_VERSION,readingClassifier:window.IBTReadingStatus?.classify});
+     if(model?.validation?.readOk&&model.invoice?.number===row.invoiceNumber&&model.supply?.cups===row.cups)row.simulatorNormalized=model;
+   }
    return structuredClone(row);
   },
   // Private tariff PDF preview: reuse the already loaded PDF.js runtime;
