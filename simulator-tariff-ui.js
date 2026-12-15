@@ -232,9 +232,9 @@
     const card=document.createElement('section');
     card.id='seaTariffSettings'; card.className='card';card.hidden=true;
     card.innerHTML='<div class="section-head"><div><p class="eyebrow">Configuración comercial privada</p><h2>Tarifario SEA</h2><p class="subtitle">Importación manual, revisión y versiones. Solo administradores. Ningún precio se publica en GitHub.</p></div></div>'
-      +'<div class="sea-tariff-admin"><div class="sea-tariff-form"><label>Leer tarifario PDF (local, sin subir el archivo)<input id="seaPdfInput" type="file" accept=".pdf,application/pdf"></label>'
+      +'<div class="sea-tariff-admin"><div class="sea-tariff-form"><details><summary>Importar tarifario PDF</summary><label>Seleccionar PDF (lectura local)<input id="seaPdfInput" type="file" accept=".pdf,application/pdf"></label>'
       +'<div id="seaPdfReview" class="sea-pdf-review" hidden><p id="seaPdfSummary" role="status"></p><label>Oferta detectada<select id="seaPdfOffers"></select></label><div id="seaPdfTable" class="sea-pdf-table" tabindex="0" role="region" aria-label="Precios extra\u00eddos por periodo"></div><p id="seaPdfOfferNote"></p><button id="seaPdfApply" type="button" class="secondary" disabled>Pasar oferta al formulario</button></div>'
-      +'<details><summary>Texto original extra\u00eddo (auditor\u00eda)</summary><pre id="seaPdfText" class="sea-pdf-preview"></pre></details>'
+      +'<details><summary>Texto original extra\u00eddo (auditor\u00eda)</summary><pre id="seaPdfText" class="sea-pdf-preview"></pre></details></details>'
       +'<form id="seaTariffForm"><div class="sea-fields"><label>Tarifa<select id="seaTariffAccess"><option>2.0TD</option><option>3.0TD</option><option>6.1TD</option></select></label>'
       +'<label>Oferta<select id="seaTariffOffer"></select></label><label>Versión<input id="seaTariffVersion" maxlength="100" required placeholder="Ej. 2026-11"></label>'
       +'<label>Documento fuente<input id="seaTariffSource" maxlength="200" required placeholder="Nombre del PDF oficial"></label>'
@@ -242,12 +242,35 @@
       +'<label>Vigente hasta (si se acredita)<input id="seaTariffUntil" type="date"></label></div>'
       +'<div id="seaTariffPeriods"></div><p id="seaTariffHint"></p>'
       +'<button class="primary" type="submit" id="seaSaveDraft">Guardar borrador</button></form></div>'
-      +'<div><h3>Histórico de versiones</h3><div id="seaTariffHistory" class="sea-history"></div></div></div>'
+      +'<details><summary>Histórico de versiones</summary><div id="seaTariffHistory" class="sea-history"></div></details></div>'
       +'<p id="seaTariffStatus" role="status" aria-live="polite"></p>';
     $('settingsView').append(card);
     const style=document.createElement('style'); style.textContent=
       '.sea-tariff-admin{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:20px;align-items:start}.sea-fields,.sea-periods{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}.sea-fields label,.sea-periods label,.sea-tariff-form>label{display:grid;gap:4px}.sea-pdf-preview{max-height:160px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;max-width:100%;margin:12px 0}.sea-history{max-height:470px;overflow:auto}.sea-version{display:flex;align-items:center;gap:12px;justify-content:space-between;padding:10px 0;border-bottom:1px solid #d5e0df;font-size:13px}.sea-version button{flex-shrink:0}';
     style.textContent+='.sea-pdf-review{border:1px solid #95c8bf;border-radius:8px;padding:12px;margin:12px 0;min-width:0}.sea-pdf-review label{display:grid;gap:6px}.sea-pdf-table{overflow:auto;max-width:100%;margin:12px 0}.sea-pdf-table table{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums}.sea-pdf-table th,.sea-pdf-table td{padding:7px;border-bottom:1px solid #d5e0df;white-space:nowrap;text-align:right}.sea-pdf-table th:first-child{text-align:left}.sea-tariff-form{min-width:0}.sea-tariff-form select,.sea-tariff-form input{max-width:100%;min-width:0}.sea-tariff-form details{margin:12px 0}@media print{#seaTariffSettings{display:none!important}}';
+    style.textContent += `
+      #settingsView #seaTariffSettings{padding:0;min-width:0}
+      #seaTariffSettings .sea-tariff-admin{display:grid;grid-template-columns:minmax(0,1fr);padding:0 20px 20px;gap:18px}
+      #seaTariffSettings .sea-tariff-form{display:grid;gap:14px}
+      #seaTariffSettings .sea-fields{grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:14px}
+      #seaTariffSettings label{font-size:.82rem;font-weight:650;color:#52657b}
+      #seaTariffSettings input,#seaTariffSettings select{font:inherit;color:#1d292d;background:#fff;border:1px solid var(--line);border-radius:8px;padding:9px 10px;width:100%;min-height:36px}
+      #seaTariffSettings input:focus,#seaTariffSettings select:focus{outline:2px solid var(--bt-teal);outline-offset:1px}
+      #seaTariffSettings input:read-only,#seaTariffSettings input:disabled{background:#f3f7f7}
+      #seaTariffSettings form{display:grid;gap:16px;border:1px solid var(--line);border-radius:12px;padding:16px}
+      #seaTariffSettings #seaTariffPeriods{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:16px}
+      #seaTariffSettings #seaTariffPeriods section{background:#f6f9f9;border:1px solid var(--line);border-radius:8px;padding:14px}
+      #seaTariffSettings .sea-periods{grid-template-columns:repeat(auto-fit,minmax(95px,1fr));gap:10px}
+      #seaTariffSettings h3,#seaTariffSettings h4{margin:0 0 12px;font-size:.95rem}
+      #seaTariffSettings #seaSaveDraft{justify-self:end}
+      #seaTariffSettings .sea-version{padding:12px;line-height:1.5}
+      #seaTariffSettings .sea-version:nth-child(odd){background:#f6f9f9}
+      #seaTariffSettings summary{cursor:pointer;font-weight:650;color:var(--bt-teal-deep)}
+      #seaTariffSettings details{border:1px solid var(--line);border-radius:8px;padding:12px;margin:0}
+      #seaTariffSettings #seaTariffStatus{margin:0;padding:0 20px 16px;font-size:.82rem}
+      #seaTariffSettings #seaTariffStatus:empty{display:none}
+      #seaTariffSettings [hidden]{display:none!important}
+    `;
     document.head.append(style);
     $('seaTariffAccess').addEventListener('change',fillOffers);
     $('seaTariffOffer').addEventListener('change',renderPeriods);
