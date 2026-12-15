@@ -171,7 +171,7 @@
  function renderComparison(data,tariff,result,{provisional=false,partial=false}={}){
    const prefix=partial?'simLive':'sim';
    const view=core().comparisonView(data,tariff,result),display=$('simCostView').value;
-   const primary=view.annualAvailable?'monthly':'period';
+   const primary=view.annualAvailable&&view.evidence.kind!=='supplement'?'monthly':'period';
    const costLabel={period:'del periodo',monthly:'Mensual',annual:'Anual'}[display];
    document.querySelectorAll('#simRows [data-cost-heading]').forEach(el=>el.textContent='Coste '+costLabel+' '+(el.dataset.costHeading==='current'?'Actual':'ENERGÍA BT'));
    for(const kind of ['power','energy']){
@@ -181,7 +181,7 @@
        input.hidden=display!=='period'||data.newSupply;output.hidden=!input.hidden;
        output.textContent=data.newSupply?'—':showMoney(value.current[display]);
        row.querySelector('[data-amount="proposed"]').textContent=showMoney(value.cost[display]);
-       row.querySelector('[data-amount="commission"]').textContent=showMoney(value.commission==null?null:display==='period'?value.commission:view.annualAvailable?value.commission/(display==='monthly'?12:1):null);
+       row.querySelector('[data-amount="commission"]').textContent=showMoney(value.commissionView?.[display]??(display==='period'?value.commission:null));
        text('sim-'+kind+'-'+i+'-base',decimal(value.basePrice));
        text('sim-'+kind+'-'+i+'-proposedPrice',decimal(value.proposedPrice));
      });
@@ -197,8 +197,8 @@
    $(prefix+'DifferenceRow').classList.toggle('sim-positive',result.difference!==null&&result.difference>=0);
    updateProposalHighlights(view,data);
    $(prefix+'DifferenceRow').hidden=data.newSupply;$(prefix+'CurrentRow').hidden=data.newSupply;
-   document.querySelectorAll('#'+prefix+'Results [data-primary-heading]').forEach(el=>el.textContent=view.annualAvailable?'Media mensual':'Periodo ('+data.days+' días)');
-   text(prefix+'CoverageNote',view.annualAvailable?(view.evidence.kind==='declared'?'Consumos anuales declarados, pendientes de revisión. ':'Consumo anual acreditado por el histórico. ')+'Media mensual = anual ÷ 12.':'Comparación de '+data.days+' días. Sin reparto anual acreditado: no se extrapolan consumos ni ahorros mensuales/anuales.');
+   document.querySelectorAll('#'+prefix+'Results [data-primary-heading]').forEach(el=>el.textContent=primary==='monthly'?'Media mensual':'Periodo ('+data.days+' días)');
+   text(prefix+'CoverageNote',view.annualAvailable?(view.evidence.kind==='supplement'?'Previsión anual con consumos introducidos y precios actuales disponibles. ':view.evidence.kind==='declared'?'Consumos anuales declarados, pendientes de revisión. ':'Consumo anual acreditado por el histórico. ')+'Media mensual = anual ÷ 12.':'Comparación de '+data.days+' días. Sin reparto anual acreditado: no se extrapolan consumos ni ahorros mensuales/anuales.');
    text(prefix+'PreviewNote',provisional?'Vista previa actualizada. Pulsa Calcular para validar antes de guardar o copiar.':tariff?.sourceType==='declared'?'Cálculo con precios declarados, pendiente de revisión comercial.':'Cálculo revisado con el tarifario indicado.');
    $('simResults').hidden=partial;$('simResultPlaceholder').hidden=!partial;
    $('simLiveResults').hidden=!partial;
@@ -213,7 +213,7 @@
      try{return parse(el);}catch(error){invalid.push(error.message);el.setAttribute('aria-invalid','true');return null;}
    };
    const access=$('simAccess').value,[np,ne]=core().periods[access],fresh=noPrevious();
-   const rows=(kind,n)=>Array.from({length:n},(_,i)=>({quantity:read('sim-'+kind+'-'+i+'-quantity'),fee:read('sim-'+kind+'-'+i+'-fee'),currentCost:fresh?null:read('sim-'+kind+'-'+i+'-currentCost')}));
+   const rows=(kind,n)=>Array.from({length:n},(_,i)=>({quantity:read('sim-'+kind+'-'+i+'-quantity'),fee:read('sim-'+kind+'-'+i+'-fee'),currentPrice:fresh?null:read('sim-'+kind+'-'+i+'-currentPrice'),currentCost:fresh?null:read('sim-'+kind+'-'+i+'-currentCost')}));
    const data={access,offer:$('simOffer').value,date:$('simDate').value,days:read('simDays'),newSupply:fresh,
      annualConsumption:read('simAnnual'),power:rows('power',np),energy:rows('energy',ne)};
    if(annualMode())data.consumptionBasis='annual';
