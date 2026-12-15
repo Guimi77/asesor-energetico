@@ -65,7 +65,7 @@ test('PDF reading uses shared parsers without enabling OCR or mutating invoice d
  assert.match(app,/if\(!allowOcr\)return parseInvoice\(original,file\)/);
  assert.match(pdfUI,/reader\.readOnly\(file\)/);
  assert.match(pdfUI,/adapter\.aggregate\(rows/);
- assert.match(pdfUI,/applyPdfDraft\(review\.draft\)/);
+ assert.match(pdfUI,/applyPdfDraft\(draft\)/);
  assert.match(pdfUI,/simPdfApply/);
  assert.doesNotMatch(pdfUI,/\.(?:insert|upsert|update|delete|upload|rpc)\(/);
  assert.match(invoiceAdapter,/no se distribuye el total/i);
