@@ -44,7 +44,7 @@ function build({quote,identity={},annual,lastInvoice,kind='prices',validUntil=''
    notes:['Precios finales ofertados. La contrataci\u00f3n requiere confirmaci\u00f3n comercial.']};
  if(kind==='prices')return model; // Do not even include previous costs or consumption in a price-only report.
  const expected={cups,access:input.access},a=annual?annualEvidence(annual,expected):null,inv=invoiceEvidence(lastInvoice,expected);
- const rate=(kind,r)=>core.priceFromCost(kind,r.quantity,r.currentCost,inv.days);
+ const rate=(kind,r)=>valid(r.currentPrice)?r.currentPrice:core.priceFromCost(kind,r.quantity,r.currentCost,inv.days);
  const monthlyInput={...input,days:inv.days,consumptionBasis:'period',newSupply:false,
    power:input.power.map((r,i)=>({...r,currentCost:inv.power[i].currentCost})),
    energy:inv.energy.map((r,i)=>({...r,fee:input.energy[i].fee}))};
