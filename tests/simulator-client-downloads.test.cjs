@@ -50,8 +50,9 @@ test('price-only document requires neither invoice, annual consumption nor power
  for(const k of ['power','energy'])o.quote.input[k].forEach(r=>{r.quantity=null;r.currentCost=null;});
  const m=reports.build(o);assert.equal(m.invoice,undefined);assert.equal(m.annual,undefined);assert.doesNotMatch(JSON.stringify(m),/saving|ahorro|current|consumption|commission|"fee"/);
 });
+test('missing annual evidence permits invoice-only comparison',()=>{const m=reports.build({...opts(),annual:null});assert.equal(m.annual,undefined);near(m.invoice.current,95);near(m.invoice.offered,66+191.2*30/365);assert.match(m.notes.join(' '),/Sin reparto anual/);});
 test('incomplete/mismatched evidence blocks savings but not the price-only offer',()=>{
- for(const change of [{annual:null},{lastInvoice:null},{identity:{cups:'ES0000000000000001AA'}}])assert.throws(()=>reports.build({...opts(),...change}));
+ for(const change of [{annual:{validationState:'pending'}},{lastInvoice:null},{identity:{cups:'ES0000000000000001AA'}}])assert.throws(()=>reports.build({...opts(),...change}));
  const o=opts();o.lastInvoice.energy[1].currentCost=null;assert.throws(()=>reports.build(o));assert.equal(reports.build({...o,kind:'prices'}).kind,'prices');
 });
 test('no annual current price is invented from a zero-consumption invoice period',()=>{

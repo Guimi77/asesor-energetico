@@ -39,8 +39,8 @@ check('using SIPS annual quantities preserves the original reference invoice and
 check('an offer with prices only works without invoice or annual quantities',async p=>{
  await prices(p);const m=await model(p,'prices');assert.equal(m.kind,'prices');assert.equal(m.invoice,undefined);assert.equal(m.annual,undefined);assert.doesNotMatch(JSON.stringify(m),/ahorro|saving|"current"/);
 });
-check('savings document is blocked with an explanation when the annual source is missing',async p=>{
- await invoice(p);await p.check('#simClientReviewed');await p.click('#simComparePdf');assert.match(await p.textContent('#simClientDocStatus'),/consumo anual/);assert.equal(await p.evaluate(()=>qa.exports.length),0);
+check('savings document downloads the invoice comparison without an annual source',async p=>{
+ await invoice(p);const m=await model(p,'comparison');assert.equal(m.annual,undefined);assert.equal(m.invoice.current,95);assert.ok(Math.abs(m.invoice.saving-(95-66-191.2*30/365))<1e-8);await p.waitForFunction(()=>qa.downloads.length===1);assert.match(m.notes.join(' '),/Sin reparto anual/);
 });
 check('the capture cannot be applied to another CUPS and does not replace invoice figures',async p=>{
  await invoice(p);await sips(p);await p.fill('#simSipsCups','ES0000000000000001AA');await p.check('#simSipsAnnual');await p.click('#simSipsApply');assert.match(await p.textContent('#simSipsStatus'),/CUPS/);assert.equal(await p.inputValue('#simAnnual'),'');assert.equal(await p.inputValue('#sim-energy-2-quantity'),'300');
