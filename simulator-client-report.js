@@ -21,7 +21,9 @@ function invoiceEvidence(inv,expected){
  const diff=(Date.parse(inv.to)-Date.parse(inv.from))/86400000;
  if(![diff,diff+1].includes(inv.days))throw Error('Las fechas y los d\u00edas de la factura no coinciden.');
  if(inv.access!==expected.access||!expected.cups||key(inv.cups)!==key(expected.cups))throw Error('La factura y la propuesta deben tener el mismo CUPS y tarifa.');
+ inv=structuredClone(inv);
  const shape=engine().periods[expected.access];
+ for(const kind of ['power','energy'])if(Array.isArray(inv[kind]))for(const row of inv[kind])if(row&&row.currentCost==null&&valid(row.currentPrice)&&valid(row.quantity))row.currentCost=engine().costFromPrice(kind,row.quantity,row.currentPrice,inv.days);
  for(const [i,kind] of ['power','energy'].entries())if(!Array.isArray(inv[kind])||inv[kind].length!==shape[i]||!inv[kind].every(r=>valid(r.quantity)&&valid(r.currentCost)))throw Error('La factura no tiene cantidades e importes completos por periodo.');
  return inv;
 }
@@ -46,7 +48,7 @@ function build({quote,identity={},annual,lastInvoice,kind='prices',validUntil=''
  const expected={cups,access:input.access},a=annual?annualEvidence(annual,expected):null,inv=invoiceEvidence(lastInvoice,expected);
  const rate=(kind,r)=>valid(r.currentPrice)?r.currentPrice:core.priceFromCost(kind,r.quantity,r.currentCost,inv.days);
  const monthlyInput={...input,days:inv.days,consumptionBasis:'period',newSupply:false,
-   power:input.power.map((r,i)=>({...r,currentCost:inv.power[i].currentCost})),
+   power:inv.power.map((r,i)=>({...r,fee:input.power[i].fee})),
    energy:inv.energy.map((r,i)=>({...r,fee:input.energy[i].fee}))};
  const periodResult=core.calculate(monthlyInput,tariff);
  const amounts=r=>({current:r.current,offered:r.proposed,saving:r.difference,percent:r.current>0?r.difference/r.current*100:null});
@@ -54,13 +56,13 @@ function build({quote,identity={},annual,lastInvoice,kind='prices',validUntil=''
  if(a){
  const annualDays=a.period?.days||365;
  const annualInput={...input,days:annualDays,consumptionBasis:'annual',newSupply:false,annualConsumption:a.total,
-   power:input.power.map((r,i)=>({...r,currentCost:core.costFromPrice('power',inv.power[i].quantity,rate('power',inv.power[i]),annualDays)})),
+   power:input.power.map((r,i)=>({...r,quantity:inv.power[i].quantity,currentCost:core.costFromPrice('power',inv.power[i].quantity,rate('power',inv.power[i]),annualDays)})),
    energy:input.energy.map((r,i)=>({...r,quantity:a.energy[i],currentCost:a.energy[i]===0?0:core.costFromPrice('energy',a.energy[i],rate('energy',inv.energy[i]),annualDays)}))};
- if([...annualInput.power,...annualInput.energy].some(r=>r.currentCost===null))throw Error('La \u00faltima factura no permite obtener todos los precios actuales para la estimaci\u00f3n anual.');
+ if([...annualInput.power,...annualInput.energy].some(r=>r.currentCost===null)){model.notes.push('Sin precios actuales suficientes para estimar ahorro anual.');}else{
  annualResult=core.calculate(annualInput,tariff);
  model.annual={...amounts(annualResult),consumption:a,days:annualDays,
    method:'Proyecci\u00f3n del consumo anual con los precios efectivos de la factura de referencia y los precios ofertados. No es el gasto anual hist\u00f3rico ni un ahorro garantizado.'};
- }else model.notes.push('Sin reparto anual revisado: no se calcula ahorro anual.');
+ }}else model.notes.push('Sin reparto anual revisado: no se calcula ahorro anual.');
  model.invoice={...amounts(periodResult),number:clean(inv.number),from:inv.from,to:inv.to,days:inv.days,
    consumption:inv.energy.map(r=>r.quantity),totalKwh:inv.energy.reduce((s,r)=>s+r.quantity,0),
    method:'Mismos consumos y d\u00edas de la factura de referencia. No se calcula dividiendo el ahorro anual entre doce.'};

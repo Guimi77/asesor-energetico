@@ -57,10 +57,10 @@ check('switching offers uses selected prices immediately and preserves current i
  assert.equal(await p.textContent('#simProposedAnnual'),'1188,80\u00a0\u20ac');
 });
 check('editing quantities and days recomputes actual costs using the unrounded source price',async p=>{
- await fill(p);await p.selectOption('#simCostView','period');await p.fill('#sim-power-0-currentCost','12.345678');await p.fill('#sim-power-0-quantity','8');
+ await fill(p);await p.selectOption('#simCostView','period');if(!await p.isVisible('#sim-power-0-currentCost'))await p.click('#sim-row-power-0 [data-amount="current"]');await p.fill('#sim-power-0-currentCost','12.345678');await p.fill('#sim-power-0-quantity','8');
  assert.equal(await p.inputValue('#sim-power-0-currentCost'),'24.691356');await p.fill('#sim-power-0-fee','3');
  assert.equal(await p.inputValue('#sim-power-0-currentCost'),'24.691356');
- await p.selectOption('#simBasis','period');await p.fill('#simDays','30');await p.fill('#sim-power-0-quantity','4');await p.fill('#sim-power-0-currentCost','12');
+ await p.selectOption('#simBasis','period');await p.fill('#simDays','30');await p.fill('#sim-power-0-quantity','4');if(!await p.isVisible('#sim-power-0-currentCost'))await p.click('#sim-row-power-0 [data-amount="current"]');await p.fill('#sim-power-0-currentCost','12');
  await p.fill('#simDays','60');assert.equal(await p.inputValue('#sim-power-0-currentCost'),'24');await p.fill('#sim-power-0-quantity','8');
  assert.equal(await p.inputValue('#sim-power-0-currentCost'),'48');
 });

@@ -140,7 +140,7 @@ check('zero price is not absence and zero total current avoids NaN ratios',async
  assert.doesNotMatch(await page.textContent('#simulatorMount'),/NaN|Infinity/);
 });
 check('current cost precision survives changing fee and the visible effective price',async page=>{
- await historical(page);await page.fill('#sim-power-0-currentCost','12.345678');await page.fill('#sim-power-0-fee','9');
+ await historical(page);await page.click('#sim-row-power-0 [data-amount="current"]');await page.fill('#sim-power-0-currentCost','12.345678');await page.fill('#sim-power-0-fee','9');assert.match(await page.textContent('#sim-row-power-0 [data-amount="current"]'),/12,35\s*€/);
  assert.equal(await page.inputValue('#sim-power-0-currentCost'),'12.345678');await calculate(page);
 });
 check('session change removes commercial data and private classification read access',async page=>{
