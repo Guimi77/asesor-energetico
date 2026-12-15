@@ -102,9 +102,9 @@
  function syncCurrent(row,edited){
    if(!row)return;
    const kind=row.dataset.kind,i=row.dataset.index,prefix='sim-'+kind+'-'+i+'-';
-   if(edited==='currentPrice'){row.dataset.currentBasis='price';delete row.dataset.currentRawPrice;delete row.dataset.currentPriceText;}
+   if(edited==='currentPrice'){delete row.dataset.explicitPrice;row.dataset.currentBasis='price';delete row.dataset.currentRawPrice;delete row.dataset.currentPriceText;}
    if(edited==='quantity'||edited==='days')row.dataset.currentBasis='price';
-   if(edited==='currentCost')row.dataset.currentBasis='cost';
+   if(edited==='currentCost'){row.dataset.currentBasis='cost';delete row.dataset.explicitPrice;}
    try{
      const q=parse($(prefix+'quantity')),days=parse($('simDays'));
      if(row.dataset.currentBasis==='price'){
@@ -114,7 +114,7 @@
        set(prefix+'currentCost',cost===null?null:Number(cost.toFixed(8)));
      }
      else {
-       const price=core().priceFromCost(kind,q,parse($(prefix+'currentCost')),days);
+       const price=number(row.dataset.explicitPrice)??core().priceFromCost(kind,q,parse($(prefix+'currentCost')),days);
        set(prefix+'currentPrice',price===null?null:Number(price.toFixed(8)));
        if(price===null)delete row.dataset.currentRawPrice;else row.dataset.currentRawPrice=String(price);
        row.dataset.currentPriceText=$(prefix+'currentPrice').value;
@@ -801,6 +801,7 @@
      draft[kind].forEach((row,i)=>{
        set('sim-'+kind+'-'+i+'-quantity',row.quantity);
        set('sim-'+kind+'-'+i+'-currentCost',row.currentCost);
+       if(typeof row.currentPrice==='number'&&Number.isFinite(row.currentPrice)&&row.currentPrice>=0)$('sim-row-'+kind+'-'+i).dataset.explicitPrice=String(row.currentPrice);
        if(fees[kind] && fees[kind][i])set('sim-'+kind+'-'+i+'-fee',fees[kind][i]);
      });
    }
