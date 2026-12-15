@@ -25,7 +25,14 @@
  const markEdited=()=>{if(dataOrigin)dataOrigin.userModified=true;};
  const set=(id,v)=>{if($(id)){$(id).value=v==null?'':String(v);if(id==='simRelationship')$(id).dataset.value=$(id).value;}};
  const text=(id,v)=>{if($(id))$(id).textContent=v};
+ let autoCalculationTimer=null;
+ function scheduleCalculation(){
+   clearTimeout(autoCalculationTimer);
+   const revision=calcRevision;
+   autoCalculationTimer=setTimeout(()=>{if(roleOK()&&mounted&&revision===calcRevision&&!calculationBusy&&!calculation&&!hasPdf)void calculate();},350);
+ }
  function invalidate({render=true}={}){
+   clearTimeout(autoCalculationTimer);
    calcRevision++;
    if(calculationBusy)validationInterrupted=true;
    calculationBusy=false;
@@ -47,7 +54,7 @@
      $('simWarning').hidden=!(val!==null&&val>30000&&['2.0TD','3.0TD'].includes(access));
      text('simWarning',access==='3.0TD'?'Más de 30.000 kWh/año. Solicitar autorización a SEA. Revisa también las agrupaciones de consumos.':'Más de 30.000 kWh/año. Solicitar autorización a SEA como cautela comercial interna; el límite del documento se indica para 3.0TD.');
    }
-   if(render)preview();
+   if(render){const draft=preview();if(draft?.complete)scheduleCalculation();}
  }
  function clearScreenshot(){
    if(previewUrl)URL.revokeObjectURL(previewUrl);
@@ -242,7 +249,7 @@
      const shown=notices.slice(0,3),more=notices.length-shown.length;
      if(proposalMode()&&complete){readyQuote={input:structuredClone(data),tariff:structuredClone(draft.tariff),result:core().calculate(data,draft.tariff)};$('simCopy').disabled=false;}
      else readyQuote=null;
-     const message=complete?(proposalMode()?'Propuesta actualizada. Puedes copiar para WOLF; no se ha guardado ni contratado nada.':'Vista previa actualizada al editar. Calcular valida antes de guardar o copiar.'):
+     const message=complete?(proposalMode()?'Propuesta actualizada. Puedes copiar para WOLF; no se ha guardado ni contratado nada.':'Datos completos. Validación automática antes de guardar o copiar.'):
        'Resultados parciales. '+shown.join(' ')+(more>0?' ('+more+' comprobaciones adicionales pendientes.)':'');
      text('simValidationStatus',message);
      $('simValidationStatus').dataset.state=complete?'ready':'pending';
@@ -383,6 +390,7 @@
    return data;
  }
  async function calculate(){
+   clearTimeout(autoCalculationTimer);
    if(!roleOK())return;
    feedbackRequested=true;
    invalidate({render:false});validationInterrupted=false;
@@ -906,7 +914,7 @@
        <tr><th scope="row">Comisión total EBT</th><td id="simCommission" class="sim-after"></td><td id="simCommissionAnnual" class="sim-after"></td></tr></tfoot></table></section>
      </div><p id="simCoverageNote" class="sim-note"></p><p id="simPreviewNote" class="sim-note"></p><p id="simVersionUsed" class="sim-note"></p>
    </div>
-   <div class="sim-actions"><button class="primary" id="simCalculate" type="button">Calcular</button><button class="secondary" id="simCopy" disabled type="button">Copiar para WOLF</button><button class="secondary" id="simSave" disabled type="button">Guardar simulación</button><button class="secondary" id="simDraftDownload" disabled type="button">Descargar borrador local</button><button class="secondary" id="simSaved" type="button">Consultar simulaciones guardadas</button></div><div id="simSavedList"></div>
+   <div class="sim-actions"><button class="primary" id="simCalculate" type="button" hidden>Calcular</button><button class="secondary" id="simCopy" disabled type="button">Copiar para WOLF</button><button class="secondary" id="simSave" disabled type="button">Guardar simulación</button><button class="secondary" id="simDraftDownload" disabled type="button">Descargar borrador local</button><button class="secondary" id="simSaved" type="button">Consultar simulaciones guardadas</button></div><div id="simSavedList"></div>
    <p id="simWarning" hidden class="sim-warning">Más de 30.000 kWh/año. Solicitar autorización a SEA.</p>
    <p id="simMessage" role="status" aria-live="polite">Revisa los datos antes de calcular.</p><p id="simFeeHint" class="sim-note"></p><p id="simTariffSource" class="sim-note"></p><p id="simModeHelp" class="sim-note"></p><p class="sim-note">Los originales y el histórico no se modifican. Relación laboral y FEE: información interna, no destinada a informes de cliente.</p>`;
    // Reuse the same result component for partial values without marking them validated.
@@ -1013,6 +1021,6 @@
  window.IBTSimulator=Object.freeze({openForSupply,context,applyPdfDraft,reportContext,applyAnnualEvidence,setManualAnnual,open:()=>{if(roleOK())$('simuladorNav')?.click()}});
  window.addEventListener('ibt-role-changed',sync);
  window.addEventListener('ibt-client-classifications-changed',syncRelationship);
- window.addEventListener('ibt-sea-tariffs-changed',()=>{if(roleOK()){paintRates();if(!calculationBusy){if(calculation&&!declaredPrices())invalidate();else if(!calculation)preview();}}});
+ window.addEventListener('ibt-sea-tariffs-changed',()=>{if(roleOK()){paintRates();if(!calculationBusy){if(calculation&&!declaredPrices())invalidate();else if(!calculation){const draft=preview();if(draft?.complete)scheduleCalculation();}}}});
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',sync,{once:true});else sync();
 })();
