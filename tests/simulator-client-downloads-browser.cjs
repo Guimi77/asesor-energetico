@@ -19,9 +19,10 @@ function bootstrap(){
 }
 async function prices(p){await p.selectOption('#simPriceSource','manual');for(let i=0;i<2;i++){await p.fill('#sim-power-'+i+'-baseInput',i?'.02':'.1');await p.fill('#sim-power-'+i+'-fee','2');}await p.fill('#sim-energy-0-baseInput','.1');await p.fill('#sim-energy-0-fee','10');}
 async function invoice(p){assert.equal((await p.evaluate(d=>IBTSimulator.applyPdfDraft(d),draft())).ok,true);await prices(p);}
-async function sips(p){await p.click('#simSipsSection > summary');await p.click('#simSipsSection details > summary');await p.fill('#simSipsRaw',raw());await p.click('#simSipsParse');}
+async function sips(p){assert.equal(await p.locator('#simSipsSection').evaluate(el=>el.open),true);await p.click('#simSipsSection details > summary');await p.fill('#simSipsRaw',raw());await p.click('#simSipsParse');}
 async function model(p,kind){await p.check('#simClientReviewed');await p.click(kind==='prices'?'#simPricesPdf':'#simComparePdf');await p.waitForFunction(()=>qa.exports.length>0);return p.evaluate(()=>qa.exports.at(-1));}
 const cases=[],check=(name,fn)=>cases.push({name,fn});
+check('annual SIPS fields are visible and total updates without treating blanks as zero',async p=>{await invoice(p);assert.equal(await p.locator('#simSipsP1').isVisible(),true);assert.equal(await p.locator('#simSipsP4').isVisible(),false);await p.fill('#simSipsP1','100');await p.fill('#simSipsP2','200');assert.equal(await p.textContent('#simSipsComputed'),'Pendiente');await p.fill('#simSipsP3','300');assert.equal(await p.inputValue('#simSipsTotal'),'600');});
 check('SIPS parsing is only a review until explicit annual confirmation and apply',async p=>{
  await invoice(p);await sips(p);assert.equal(await p.inputValue('#simSipsTotal'),'6000');assert.equal(await p.inputValue('#simAnnual'),'');
  await p.click('#simSipsApply');assert.match(await p.textContent('#simSipsStatus'),/Confirma/);await p.check('#simSipsAnnual');await p.click('#simSipsApply');assert.equal(await p.inputValue('#simAnnual'),'6000');assert.equal(await p.inputValue('#sim-energy-2-quantity'),'300');
