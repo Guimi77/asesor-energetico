@@ -66,16 +66,16 @@
      return `<section class="sim-detail" aria-labelledby="sim-${kind}-title">
        <div class="sim-heading"><h3 id="sim-${kind}-title">${label}</h3><span>${power?'Precios en €/kW/día · Fees en €/kW/año':'Precios en €/kWh · Fees en €/MWh'}</span></div>
        <div class="sim-scroll" tabindex="0" role="region" aria-label="Detalle de ${label.toLowerCase()}"><table class="sim-table">
-       <thead><tr><th>Periodo</th><th data-quantity-label="${kind}">${power?'kW':annualMode()?'kWh/año':'kWh del periodo'}</th><th>Precio actual</th><th title="Precio base sin FEE">Precio fee 0<small class="sim-unit-hint">Sin FEE</small></th><th title="Precio final con FEE incluido">Precio EBT<small class="sim-unit-hint">Con FEE</small></th><th>Fee</th><th data-cost-heading="current">Coste Actual</th><th data-cost-heading="proposed">Coste ENERGÍA BT</th></tr></thead><tbody>
+       <thead><tr><th>Periodo</th><th data-quantity-label="${kind}">${power?'kW':annualMode()?'kWh/año':'kWh del periodo'}</th><th>Precio actual</th><th title="Precio base sin FEE">Precio fee 0<small class="sim-unit-hint">Sin FEE</small></th><th title="Precio final con FEE incluido">Precio EBT<small class="sim-unit-hint">Con FEE</small></th><th>FEE editable</th><th data-cost-heading="current">Coste Actual</th><th data-cost-heading="proposed">Coste ENERGÍA BT</th><th>Ingreso bruto EBT</th></tr></thead><tbody>
        ${Array.from({length:n},(_,i)=>`<tr id="sim-row-${kind}-${i}" data-kind="${kind}" data-index="${i}" data-current-basis="${sources.get('sim-row-'+kind+'-'+i)?.basis||'cost'}">
        <th scope="row">P${i+1}</th><td><input id="sim-${kind}-${i}-quantity" class="sim-amount" inputmode="decimal" type="text" placeholder="Pendiente" aria-label="${kind} quantity P${i+1}"></td>
        <td><input id="sim-${kind}-${i}-currentPrice" class="sim-unit-price" inputmode="decimal" type="text" placeholder="Pendiente" aria-label="Precio actual ${label.toLowerCase()} P${i+1}"><span data-no-current-price hidden>—</span></td>
        <td class="sim-rate"><span id="sim-${kind}-${i}-base">—</span><input id="sim-${kind}-${i}-baseInput" class="sim-unit-price" inputmode="decimal" type="text" placeholder="Precio base" aria-label="Precio base sin FEE ${label.toLowerCase()} P${i+1}" hidden></td><td id="sim-${kind}-${i}-proposedPrice" class="sim-rate sim-after">—</td>
        <td><input id="sim-${kind}-${i}-fee" class="sim-amount" inputmode="decimal" type="text" placeholder="Pendiente" aria-label="${kind} fee P${i+1}"></td>
        <td><input id="sim-${kind}-${i}-currentCost" class="sim-cost-input" inputmode="decimal" type="text" placeholder="Pendiente" aria-label="${kind} currentCost P${i+1}" title="Importe real del periodo. No se altera el dato de la factura."><span data-amount="current" hidden>—</span></td>
-       <td class="sim-after" data-amount="proposed">—</td></tr>`).join('')}</tbody>
-       <tfoot>${power?'':`<tr><th scope="row">Precio medio</th><td data-average="quantity">—</td><td data-average="current">—</td><td data-average="base">—</td><td class="sim-after" data-average="proposed">—</td><td colspan="3"></td></tr>`}
-       <tr><th colspan="6" scope="row">Total ${label.toLowerCase()}</th><td data-total="${kind}-current">—</td><td class="sim-after" data-total="${kind}-proposed">—</td></tr></tfoot></table></div></section>`;
+       <td class="sim-after" data-amount="proposed">—</td><td data-amount="commission">—</td></tr>`).join('')}</tbody>
+       <tfoot>${power?'':`<tr><th scope="row">Precio medio</th><td data-average="quantity">—</td><td data-average="current">—</td><td data-average="base">—</td><td class="sim-after" data-average="proposed">—</td><td colspan="4"></td></tr>`}
+       <tr><th colspan="6" scope="row">Total ${label.toLowerCase()}</th><td data-total="${kind}-current">—</td><td class="sim-after" data-total="${kind}-proposed">—</td><td data-total="${kind}-commission">—</td></tr></tfoot></table></div></section>`;
    };
    $('simRows').innerHTML=table('power',np)+table('energy',ne);
    for(const [id,value] of previous)if($(id))$(id).value=value;
@@ -181,10 +181,11 @@
        input.hidden=display!=='period'||data.newSupply;output.hidden=!input.hidden;
        output.textContent=data.newSupply?'—':showMoney(value.current[display]);
        row.querySelector('[data-amount="proposed"]').textContent=showMoney(value.cost[display]);
+       row.querySelector('[data-amount="commission"]').textContent=showMoney(value.commission==null?null:display==='period'?value.commission:view.annualAvailable?value.commission/(display==='monthly'?12:1):null);
        text('sim-'+kind+'-'+i+'-base',decimal(value.basePrice));
        text('sim-'+kind+'-'+i+'-proposedPrice',decimal(value.proposedPrice));
      });
-     for(const key of ['current','proposed'])document.querySelector('[data-total="'+kind+'-'+key+'"]').textContent=showMoney(view.totals[kind][key][display]);
+     for(const key of ['current','proposed','commission'])document.querySelector('[data-total="'+kind+'-'+key+'"]').textContent=showMoney(view.totals[kind][key][display]);
    }
    for(const [key,value] of Object.entries(view.average))document.querySelector('[data-average="'+key+'"]').textContent=key==='quantity'&&value!==null?value.toLocaleString('es-ES',{maximumFractionDigits:6}):decimal(value);
    for(const [id,value] of [['Current',view.current],['Proposed',view.proposed],['Difference',view.difference],['PowerCommission',view.totals.power.commission],['EnergyCommission',view.totals.energy.commission],['Commission',view.commission]]){
@@ -878,7 +879,7 @@
    <div class="sim-document-tools"><details class="sim-documents"><summary>Facturas del CUPS</summary><div id="simInvoiceList">Sin CUPS seleccionado.</div><button id="simPreload" type="button" class="secondary">Precargar seleccionadas</button><p id="simInvoiceStatus" role="status" aria-live="polite" data-state="idle" aria-busy="false"></p></details>
    <details class="sim-documents"><summary>PDF y capturas (revisión local)</summary><label>Facturas PDF<input id="simPdf" type="file" accept=".pdf" multiple></label><p id="simPdfStatus"></p><label>Captura<input id="simScreenshot" type="file" accept="image/*"></label><img id="simScreenshotPreview" hidden alt="Captura de consumo para transcripción manual"><p>También puedes pegar una captura. No se reparte el consumo anual por estimación.</p></details></div>
    <p id="simValidationStatus" class="sim-validation" role="status" aria-live="polite"></p>
-   <div id="simRows"></div>
+   <section aria-label="Configuración de precios y FEE"><h3>Precios y FEE por periodo</h3><p class="sim-note">Ajusta el FEE para ver el precio final, el coste del cliente y el ingreso bruto EBT. Importes antes de impuestos.</p><div id="simRows"></div></section>
    <div id="simResultPlaceholder" aria-label="Resultados calculables"></div>
    <div id="simResults" hidden>
      <div class="sim-summary">
@@ -899,7 +900,13 @@
    const partialPanel=$('simResults').cloneNode(true);
    for(const node of [partialPanel,...partialPanel.querySelectorAll('[id]')])node.id=node.id.replace(/^sim/,'simLive');
    partialPanel.hidden=false;$('simResultPlaceholder').append(partialPanel);
-   set('simDate',today());offerChange();
+   set('simDate',today());
+   if(!core()?.periods){
+     text('simValidationStatus','No se ha cargado el motor del simulador. Recarga la aplicación antes de calcular.');
+     $('simCalculate').disabled=true;
+     return;
+   }
+   offerChange();
    $('simAccess').addEventListener('change',()=>{markEdited();offerChange();invalidate();});
    $('simCups').addEventListener('input',cupsEdited);
    $('simCups').addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();void lookupCups();}});
