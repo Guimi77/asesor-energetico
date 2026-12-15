@@ -59,7 +59,7 @@
  function periodRows({preserve=false}={}){
    const previous=new Map(preserve
      ? [...$('simRows').querySelectorAll('input')].map(el=>[el.id,el.value]) : []);
-   const sources=new Map(preserve?[...$('simRows').querySelectorAll('tr[data-kind]')].map(el=>[el.id,{basis:el.dataset.currentBasis,price:el.dataset.currentRawPrice,text:el.dataset.currentPriceText}]):[]);
+   const sources=new Map(preserve?[...$('simRows').querySelectorAll('tr[data-kind]')].map(el=>[el.id,{basis:el.dataset.currentBasis,price:el.dataset.currentRawPrice,text:el.dataset.currentPriceText,explicit:el.dataset.explicitPrice}]):[]);
    const [np,ne]=core().periods[$('simAccess').value];
    const table=(kind,n)=>{
      const power=kind==='power',label=power?'Potencia':'Energía';
@@ -79,7 +79,7 @@
    };
    $('simRows').innerHTML=table('power',np)+table('energy',ne);
    for(const [id,value] of previous)if($(id))$(id).value=value;
-   for(const [id,value] of sources)if($(id)&&value.price!==undefined){$(id).dataset.currentRawPrice=value.price;$(id).dataset.currentPriceText=value.text;}
+   for(const [id,value] of sources)if($(id)&&value.price!==undefined){$(id).dataset.currentRawPrice=value.price;$(id).dataset.currentPriceText=value.text;if(value.explicit!==undefined)$(id).dataset.explicitPrice=value.explicit;}
    if($('simOffer').value.startsWith('ABF 1P')){
      // A single-price offer cannot silently adopt one of several different fees.
      const fees=Array.from({length:3},(_,i)=>$('sim-energy-'+i+'-fee').value);
