@@ -12,14 +12,14 @@ function render(jsPDF,model,logo=null){
  const num=(v,d=6)=>v==null?'—':decimal(v,d);
  const qty=v=>v==null?'—':new Intl.NumberFormat('es-ES',{maximumFractionDigits:3}).format(v);
  function text(s,x,top,size=10,bold=false,color=ink,align='left'){doc.setFont('helvetica',bold?'bold':'normal');doc.setFontSize(size);doc.setTextColor(...color);doc.text(String(s),x,top,{align});}
- function start(){if(page)doc.addPage();page++;if(logo){const w=Math.min(23,19*logo.ratio);doc.addImage(logo.data,'JPEG',15,14.5,w,w/logo.ratio);}
+ function start(){if(page)doc.addPage();page++;if(logo){const w=Math.min(22.225,17.8*logo.ratio);doc.addImage(logo.data,'JPEG',15,14.5,w,w/logo.ratio);}
  text('ENERGÍA BT / ESTUDIO ENERGÉTICO',44,17.5,8,true,muted);
  text('Tu electricidad, más clara',44,27,24,true,teal);
  text(model.annual?'Comparativa anual de suministro eléctrico':'Comparativa de suministro eléctrico',44,33,10,false,muted);y=44;}
  function need(h){if(y+h>273)start();}
  function paragraph(s,size=9,color=muted){doc.setFont('helvetica','normal');doc.setFontSize(size);const lines=doc.splitTextToSize(String(s),180);need(lines.length*4+2);for(const l of lines){text(l,15,y,size,false,color);y+=4;}y+=2;}
- function heading(s){need(15);text(s,15,y,12,true,teal);y+=5;}
- function row(values,widths,{header=false,shade=false,bold=false}={}){need(7.5);if(header||shade){doc.setFillColor(...(header?teal:pale));doc.rect(15,y,180,7.5,'F');}let x=15;values.forEach((v,i)=>{text(v,i?x+widths[i]-3:x+3,y+5,8.5,header||bold,header?[255,255,255]:ink,i?'right':'left');x+=widths[i];});y+=7.5;}
+ function heading(s){need(15);text(s,15,y,13,true,teal);y+=5;}
+ function row(values,widths,{header=false,shade=false,bold=false}={}){need(7.5);if(header||shade){doc.setFillColor(...(header?teal:pale));doc.rect(15,y,180,7.5,'F');}let x=15;values.forEach((v,i)=>{text(v,i?x+widths[i]-3:x+3,y+5,header?8.3:9.2,header||bold,header?[255,255,255]:ink,i?'right':'left');x+=widths[i];});y+=7.5;}
  start();
  text(model.identity.name||'Suministro eléctrico',15,y,12,true,teal);y+=7;
  if(model.identity.address)paragraph('Suministro · '+model.identity.address);
@@ -27,15 +27,15 @@ function render(jsPDF,model,logo=null){
  paragraph('Oferta: '+model.offer+' · '+labelDate(model.date)+(model.validUntil?' · Válida hasta '+labelDate(model.validUntil):''));
  const compare=model.kind==='comparison',summary=model.annual||model.invoice;
  if(compare){
- y+=3;need(39);
+ y+=6;need(39);
  const cards=[['COSTE ACTUAL',summary.current,'Comercializadora actual'],['COSTE PROPUESTO',summary.offered,'Energía BT'],[summary.saving<0?'SOBRECOSTE ESTIMADO':'AHORRO ESTIMADO',summary.saving,summary.percent==null?'':num(summary.percent,2)+' %']];
- cards.forEach((c,i)=>{const x=15+i*61;doc.setFillColor(...(i===2?mint:[255,255,255]));doc.setDrawColor(193,222,219);doc.rect(x,y,58,31,i===2?'F':'FD');text(c[0],x+4,y+7,8,true,teal);text(money(c[1]),x+4,y+18,17,true,i?teal:ink);text(c[2],x+4,y+25,8,false,muted);});y+=34;
+ cards.forEach((c,i)=>{const x=15+i*61;doc.setFillColor(...(i===2?mint:[255,255,255]));doc.setDrawColor(193,222,219);doc.rect(x,y,58,31,i===2?'F':'FD');text(c[0],x+4,y+7,8,true,teal);text(money(c[1]),x+4,y+18,19,true,i?teal:ink);text(c[2],x+4,y+25,8,false,muted);});y+=34;
  paragraph(model.annual?'Anual estimado ('+model.annual.days+' días) · Potencia y energía antes de impuestos.':'Última factura ('+model.invoice.days+' días) · Potencia y energía antes de impuestos.',8);
  }
  for(const kind of ['power','energy']){
  y+=5;heading(kind==='power'?'Potencia contratada':'Energía consumida');
  const unit=kind==='power'?'€/kW/día':'€/kWh';
- const widths=compare?[31,37,57,55]:[45,135];
+ const widths=compare?[36,31.4,57.1,55.5]:[45,135];
  row(compare?['Periodo',kind==='power'?'Potencia (kW)':model.annual?'Consumo anual (kWh)':'Consumo periodo (kWh)','Actual ('+unit+')','Energía BT ('+unit+')']:['Periodo','Energía BT ('+unit+')'],widths,{header:true});
  model.rates[kind].forEach((r,i)=>{const d=model.detail?.[kind]?.[i];row(compare?['P'+r.period,qty(d?.quantity),num(d?.currentPrice),num(r.price)]:['P'+r.period,num(r.price)],widths,{shade:i%2===1});});
  if(compare&&kind==='energy'){const rows=model.detail.energy,total=rows.reduce((s,r)=>s+r.quantity,0);row(['Total y precio medio',qty(total),total?num(rows.reduce((s,r)=>s+r.current,0)/total):'—',total?num(rows.reduce((s,r)=>s+r.offered,0)/total):'—'],widths,{shade:true,bold:true});}
