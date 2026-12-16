@@ -4,11 +4,27 @@
 const periods = Object.freeze({"2.0TD":[2,3],"3.0TD":[6,6],"3.0TDVE":[6,6],"6.1TD":[6,6]});
 const valid = n => typeof n === "number" && Number.isFinite(n) && n >= 0;
 const dateOK = s => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(s+"T00:00:00Z").toISOString().slice(0,10) === s;
+const singleEnergyOffer=offer=>/^ABF 1P (?:15|10|4|P0)$/.test(offer);
+const seaFixedOffers=Object.freeze({
+ '2.0TD':Object.freeze(['ABF 1P 15','ABF 1P 10','ABF 1P 4','ABF 3P 15','ABF 3P 10','ABF 3P 4']),
+ '3.0TD':Object.freeze(['ABF 6P','ABF 1P P0','ABF 6P P0']),
+ '6.1TD':Object.freeze(['ABF 6P P0'])
+});
+function annualLimit(access,tariff){
+ if(tariff?.sourceType==='fenie_fixed')return null;
+ const n=tariff?.annualKwhMax;
+ if(Number.isSafeInteger(n)&&n>0)return n;
+ return ['2.0TD','3.0TD'].includes(access)?30000:null;
+}
+function needsAuthorization(access,tariff,consumption){
+ const limit=annualLimit(access,tariff);
+ return limit!==null&&valid(consumption)&&consumption-limit>1e-9;
+}
 function checkTariff(input, tariff) {
  // A declared price is a working proposal, not an activated catalog version.
  // It is explicitly tagged in the input and result, and never enables catalog saving.
  if(input?.priceSource==='declared' && tariff?.sourceType==='declared'){
-   const fixed=input.access==='2.0TD'?/^ABF (1P|3P) (15|10|4)$/.test(input.offer):input.access==='3.0TD'&&input.offer==='ABF 6P';
+   const fixed=seaFixedOffers[input.access]?.includes(input.offer);
    if(!fixed||tariff.access!==input.access||tariff.offer!==input.offer||!tariff.version||
        !dateOK(input.date)||tariff.asOf!==input.date||tariff.indexed===true||
        !['EUR_KW_DAY','EUR_KW_YEAR'].includes(tariff.powerUnit)||tariff.energyUnit!=='EUR_KWH')
@@ -70,14 +86,14 @@ function preview(input, tariff) {
      result[kind].push({period:i+1,...value});
    }
  }
- if(input.access==='2.0TD'&&/^ABF 1P (15|10|4)$/.test(input.offer)){
+ if(singleEnergyOffer(input.offer)){
    const rows=result.energy;
    if(rows.some(r=>r.fee!==rows[0].fee)){
-     add('energy.fee','FEE de energ\u00eda ABF 1P debe ser \u00fanico para P1-P3');
+     add('energy.fee','FEE de energ\u00eda ABF 1P debe ser \u00fanico para todos los periodos');
      rows.forEach(r=>{r.proposed=null;r.commission=null;});
    }
    if(applicable&&result.energy.some(r=>r.base!==result.energy[0].base)){
-     add('tariff.energy','Precio base ABF 1P debe ser \u00fanico para P1-P3');
+     add('tariff.energy','Precio base ABF 1P debe ser \u00fanico para todos los periodos');
      rows.forEach(r=>{r.base=null;r.proposed=null;});
    }
  }
@@ -85,7 +101,7 @@ function preview(input, tariff) {
  result.current=input.newSupply?null:sumKnown(all.map(r=>r.currentCost));
  result.proposed=sumKnown(all.map(r=>r.proposed));result.commission=sumKnown(all.map(r=>r.commission));
  result.difference=result.current===null||result.proposed===null?null:result.current-result.proposed;
- result.authorizationRequired=['2.0TD','3.0TD'].includes(input.access)&&valid(input.annualConsumption)&&input.annualConsumption>30000;
+ result.authorizationRequired=needsAuthorization(input.access,applicable,input.annualConsumption);
  return {result,issues,complete:issues.length===0&&result.proposed!==null&&(input.newSupply||result.current!==null),tariff:applicable};
 }
 function calculate(input, tariff) {
@@ -120,23 +136,27 @@ function calculate(input, tariff) {
      if (!input.newSupply) result.current+=currentCost;
    });
  }
- if (input.access==="2.0TD" && /^ABF 1P (15|10|4)$/.test(input.offer)) {
+ if (singleEnergyOffer(input.offer)) {
    if (result.energy.some(row=>row.fee!==result.energy[0].fee))
-     throw Error("FEE de energía ABF 1P debe ser único para P1-P3");
+     throw Error("FEE de energía ABF 1P debe ser único para todos los periodos");
    if (tariff.energy.some(price=>price!==tariff.energy[0]))
-     throw Error("Precio base ABF 1P debe ser único para P1-P3");
+     throw Error("Precio base ABF 1P debe ser único para todos los periodos");
  }
  if(tariff.sourceType==='declared')result.priceSource='declared';
  result.difference=result.current===null?null:result.current-result.proposed;
- result.authorizationRequired=["2.0TD","3.0TD"].includes(input.access)&&valid(input.annualConsumption)&&input.annualConsumption>30000;
+ result.authorizationRequired=needsAuthorization(input.access,tariff,input.annualConsumption);
  return result;
 }
 function selectTariff(tariffs, access, offer, date) {
  if (!Array.isArray(tariffs)||!dateOK(date)) return null;
- const matches=tariffs.filter(t=>t&&t.access===access&&t.offer===offer&&t.verified===true&&t.active===true &&
-   dateOK(t.from)&&t.from<=date&&(!t.until||(dateOK(t.until)&&t.until>=date)));
- matches.sort((a,b)=>b.from.localeCompare(a.from) || String(b.version).localeCompare(String(a.version)));
- return matches[0]||null;
+ const versions=tariffs.filter(t=>t&&t.access===access&&t.verified===true&&t.active===true&&dateOK(t.from)&&t.from<=date);
+ // January's P0 replaces the legacy six-period name; it remains available for earlier dates only.
+ if(access==='3.0TD'&&offer==='ABF 6P'&&versions.some(t=>t.offer==='ABF 6P P0'&&Number.isSafeInteger(t.annualKwhMax)))return null;
+ const matches=versions.filter(t=>t.offer===offer).sort((a,b)=>b.from.localeCompare(a.from)||String(b.version).localeCompare(String(a.version)));
+ const inForce=t=>!t.until||(dateOK(t.until)&&t.until>=date);
+ // The new agent sheet supersedes rates with the same name; do not revive its predecessor after expiry.
+ if(Number.isSafeInteger(matches[0]?.annualKwhMax)&&!inForce(matches[0]))return null;
+ return matches.find(inForce)||null;
 }
 // Display and price conversions share the domain module, never the DOM or exports.
 function costFromPrice(kind, quantity, price, days) {
@@ -206,7 +226,7 @@ function comparisonView(input, tariff, result) {
  view.ratio=result.current>0&&result.difference!==null?result.difference/result.current:null;
  return view;
 }
-const api=Object.freeze({calculate,preview,periods,selectTariff,costFromPrice,priceFromCost,annualEvidence,comparisonView});
+const api=Object.freeze({calculate,preview,periods,selectTariff,costFromPrice,priceFromCost,annualEvidence,comparisonView,seaFixedOffers,annualLimit,needsAuthorization,singleEnergyOffer});
 if (typeof module!=="undefined"&&module.exports) module.exports=api;
 else root.EBTSimulatorCore=api;
 })(globalThis);

@@ -6,8 +6,8 @@
   const internal = () => ['admin','staff'].includes(window.ibtCurrentProfile?.role) && window.ibtCurrentProfile?.active !== false;
   const offers = {
     '2.0TD':['ABF 1P 15','ABF 1P 10','ABF 1P 4','ABF 3P 15','ABF 3P 10','ABF 3P 4','ABI'],
-    '3.0TD':['ABF 6P','ABI'],
-    '6.1TD':['ABI']
+    '3.0TD':['ABF 6P','ABF 1P P0','ABF 6P P0','ABI'],
+    '6.1TD':['ABF 6P P0','ABI']
   };
   const safe = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   let catalog = [];
@@ -79,6 +79,7 @@
       text.textContent=[entry.access,entry.offer,entry.version,entry.from,
         entry.until ? 'a '+entry.until : 'sin fin indicado',
         entry.state === 'active' ? 'ACTIVA' : 'BORRADOR',
+        entry.annualKwhMax ? ('Límite anual '+entry.annualKwhMax.toLocaleString('es-ES')+' kWh') : '',
         entry.source_label || ''].join(' · ');
       article.append(text);
       if(entry.state==='draft'){
@@ -110,7 +111,7 @@
       energy[0].addEventListener('input',()=>{
         for(const target of energy.slice(1)) target.value=energy[0].value;
       });
-      for(const field of energy.slice(1)){field.readOnly=true;field.title='Precio único P1-P3';}
+      for(const field of energy.slice(1)){field.readOnly=true;field.title='Precio único en todos los periodos';}
     }
     $('seaTariffHint').textContent=offer==='ABI'
       ?'Oferta indexada: guardar borrador sin inventar precios de mercado. Su activación queda bloqueada hasta validar la fórmula.'
@@ -140,7 +141,13 @@
       };
       if(!date(payload.p_from) || !payload.p_source || payload.p_version.length<2)
         throw Error('Indica versión, documento y fecha de entrada en vigor comprobadas.');
-      const {data,error}=await api().rpc('create_sea_tariff_draft',payload);
+      const limit=$('seaTariffAnnualLimit').value;
+      if(limit){
+        const maximum=Number(limit);
+        if(!Number.isSafeInteger(maximum)||maximum<1||maximum>1000000)throw Error('Límite anual no válido.');
+        payload.p_annual_kwh_max=maximum;
+      }else if(payload.p_offer.endsWith(' P0'))throw Error('Indica el límite anual de la oferta P0.');
+      const {data,error}=await api().rpc(limit?'create_sea_tariff_draft_with_limit':'create_sea_tariff_draft',payload);
       if(error) throw error;
       if(data?.ok!==true) throw Error(data?.reason||'Guardado rechazado');
       await refresh();
@@ -191,6 +198,9 @@
     if(formDirty&&!window.confirm('Se sustituir\u00e1 el formulario por la oferta del PDF. No se modificar\u00e1 ninguna versi\u00f3n guardada. \u00bfContinuar?'))return;
     $('seaTariffAccess').value=entry.access;fillOffers();$('seaTariffOffer').value=entry.offer;renderPeriods();
     $('seaTariffVersion').value=pdfReview.documentMonth;
+    // Legacy limits keep their historical rules; newer document conditions are versioned.
+    $('seaTariffAnnualLimit').value=pdfReview.parser==='sea-agent-tables-v2'?
+      pdfReview.conditions.find(c=>c.access===entry.access)?.annualKwhMax??'':'';
     $('seaTariffSource').value=pdfName.slice(0,200);
     // A month heading and a filename are not evidence of an exact effective date.
     for(const id of ['seaTariffDocumentDate','seaTariffFrom','seaTariffUntil'])$(id).value='';
@@ -239,7 +249,7 @@
       +'<div id="seaPdfReview" class="sea-pdf-review" hidden><p id="seaPdfSummary" role="status"></p><label>Oferta detectada<select id="seaPdfOffers"></select></label><div id="seaPdfTable" class="sea-pdf-table" tabindex="0" role="region" aria-label="Precios extra\u00eddos por periodo"></div><p id="seaPdfOfferNote"></p><button id="seaPdfApply" type="button" class="secondary" disabled>Pasar oferta al formulario</button></div>'
       +'<details class="sea-audit" hidden><summary>Texto original extra\u00eddo (auditor\u00eda)</summary><pre id="seaPdfText" class="sea-pdf-preview"></pre></details></div>'
       +'<form id="seaTariffForm"><div class="sea-fields"><label>Tarifa<select id="seaTariffAccess"><option>2.0TD</option><option>3.0TD</option><option>6.1TD</option></select></label>'
-      +'<label>Oferta<select id="seaTariffOffer"></select></label><label class="sea-metadata">Versión<input id="seaTariffVersion" maxlength="100" required placeholder="Ej. 2026-11"></label>'
+      +'<label>Oferta<select id="seaTariffOffer"></select></label><label class="sea-metadata">Versión<input id="seaTariffVersion" maxlength="100" required placeholder="Ej. 2026-11"></label><label>Límite anual (kWh)<input id="seaTariffAnnualLimit" type="number" step="1" min="1" max="1000000" placeholder="Regla anterior si se deja vacío"></label>'
       +'<label class="sea-metadata">Documento fuente<input id="seaTariffSource" maxlength="200" required placeholder="Nombre del PDF oficial"></label>'
       +'<label>Fecha del documento<input id="seaTariffDocumentDate" type="date"></label><label>Vigente desde<input id="seaTariffFrom" type="date" required></label>'
       +'<label>Vigente hasta (si se acredita)<input id="seaTariffUntil" type="date"></label></div>'

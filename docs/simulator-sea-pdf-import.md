@@ -45,3 +45,19 @@ ni identificadores del documento del usuario en el codigo o las pruebas publicas
 Las pruebas del navegador usan extraccion simulada y datos sinteticos. El contraste
 privado contra el PDF real se realiza localmente. La pantalla privada se excluye de
 impresion. No hay escritura en produccion ni activacion automatica.
+
+
+## Formato P0 de enero de 2027
+
+El formato nuevo añade los fijos ABF 1P P0 y ABF 6P P0 de 3.0TD y el fijo
+ABF 6P P0 de 6.1TD. Los nueve fijos conservan la potencia diaria tal como
+está impresa y el precio de energía de cada periodo (los seis precios
+del 1P deben coincidir). Las tres ABI solo se conservan como borradores:
+no representan precios fijos ni se recomiendan. Los límites de consumo o
+agrupación se guardan por versión, sin cambiar ni reactivar tarifas antiguas.
+
+La fecha efectiva y su fin los confirma administración: un mes en el
+encabezado no acredita las condiciones comerciales. La importación de
+mantenimiento requiere acceso directo privilegiado a la base, guarda un
+registro de auditoría con el principal real y nunca reescribe las tarifas
+existentes. No sube el PDF original ni introduce precios comerciales en Git.
