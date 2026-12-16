@@ -134,5 +134,9 @@
 #simBestResults { min-width:0; max-width:100%; overflow:auto; }
 #simBestResults table { width:100%; min-width:650px; border-collapse:collapse; }
 #simBestResults th,#simBestResults td { padding:.45rem; border-bottom:1px solid #dbe7e6; text-align:left; }
-#simBestResults tbody tr:first-child { background:#e9f7f3; }
+#simBestResults tbody tr.sim-best-lowest { background:#e9f7f3; }
+#simBestResults th .sim-best-sort {
+  display:inline-flex; align-items:center; gap:.3em; white-space:nowrap; cursor:pointer;
+}
+#simBestResults th .sim-best-sort:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
 #simBestResults details { margin-top:.6rem; }

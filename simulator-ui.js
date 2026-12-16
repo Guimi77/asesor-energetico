@@ -372,14 +372,49 @@
        (providers.has('SEA')&&results.seaFeesDefaulted?'SEA: los FEE no informados se calculan a cero; confirma el precio final antes de contratar. ':'')+
        (results.baseline!==null?'Se aplican los precios unitarios de referencia al consumo anual; no es el gasto anual histórico.':''));
      const table=make('table'),head=make('thead'),titles=make('tr'),body=make('tbody');
-     for(const title of ['Comercializadora','Oferta','Potencia/año','Energía/año','Total/año','Ahorro/año','Selección'])titles.append(make('th',title));
-     head.append(titles);table.append(head,body);
-     for(const row of results.offers){
+     let sortKey='total',descending=false;
+     const sortable=[];
+     const rows=results.offers.map((row,index)=>{
        const tr=make('tr');
+       tr.classList.toggle('sim-best-lowest',row===best);
        for(const value of [label(row),row.name,eur(row.powerCost),eur(row.energyCost),eur(row.total),row.annualSavings===null?'—':eur(row.annualSavings)])tr.append(make('td',value));
        const cell=make('td'),button=make('button','Usar oferta');button.className='secondary';button.type='button';
-       button.addEventListener('click',()=>applyBestOffer(row));cell.append(button);tr.append(cell);body.append(tr);
+       button.addEventListener('click',()=>applyBestOffer(row));cell.append(button);tr.append(cell);
+       return {row,tr,index};
+     });
+     function sortRows(){
+       const direction=descending?'descending':'ascending';
+       for(const {key,th,mark} of sortable){
+         if(key===sortKey)th.setAttribute('aria-sort',direction);
+         else th.removeAttribute('aria-sort');
+         mark.textContent=key===sortKey?(descending?'▼':'▲'):'↕';
+       }
+       const ordered=rows.slice().sort((a,b)=>{
+         const x=a.row[sortKey],y=b.row[sortKey];
+         if(!Number.isFinite(x))return Number.isFinite(y)?1:a.index-b.index;
+         if(!Number.isFinite(y))return -1;
+         return (descending?y-x:x-y)||a.index-b.index;
+       });
+       body.replaceChildren(...ordered.map(entry=>entry.tr));
      }
+     for(const [title,key,defaultDescending] of [
+       ['Comercializadora'],['Oferta'],['Potencia/año','powerCost'],['Energía/año','energyCost'],
+       ['Total/año','total'],['Ahorro/año','annualSavings',true],['Selección']
+     ]){
+       const th=make('th');th.scope='col';
+       if(key){
+         const button=make('button');button.type='button';button.className='sim-best-sort';
+         const mark=make('span');mark.setAttribute('aria-hidden','true');
+         button.append(make('span',title),mark);th.append(button);
+         button.addEventListener('click',()=>{
+           descending=sortKey===key?!descending:Boolean(defaultDescending);
+           sortKey=key;sortRows();
+         });
+         sortable.push({key,th,mark});
+       }else th.textContent=title;
+       titles.append(th);
+     }
+     head.append(titles);table.append(head,body);sortRows();
      target.append(note,table);
    }
    if(results.excluded.length){
