@@ -1018,7 +1018,17 @@
    if(!window.confirm('Se abrirá el simulador con los datos guardados. Los cambios de ficha sin guardar se descartarán.'))return;
    $('cancelClient')?.click();openForSupply(next);
  });
- window.IBTSimulator=Object.freeze({openForSupply,context,applyPdfDraft,reportContext,applyAnnualEvidence,setManualAnnual,open:()=>{if(roleOK())$('simuladorNav')?.click()}});
+ // Read only the quantities shared with the independent Feníe comparison.
+ function fenieInputs(){
+   if(!roleOK()||!mounted||hasPdf)return null;
+   const {data,invalid}=collectDraft();
+   const costs=[...data.power,...data.energy].map(row=>row.currentCost);
+   if(invalid.length)return null;
+   return {access:data.access,date:data.date,days:data.days,annualConsumption:data.annualConsumption,
+     power:data.power.map(row=>row.quantity),energy:data.energy.map(row=>row.quantity),
+     currentCost:!annualMode()&&!data.newSupply&&costs.every(x=>Number.isFinite(x)&&x>=0)?costs.reduce((a,b)=>a+b,0):null};
+ }
+ window.IBTSimulator=Object.freeze({openForSupply,context,applyPdfDraft,reportContext,applyAnnualEvidence,setManualAnnual,fenieInputs,open:()=>{if(roleOK())$('simuladorNav')?.click()}});
  window.addEventListener('ibt-role-changed',sync);
  window.addEventListener('ibt-client-classifications-changed',syncRelationship);
  window.addEventListener('ibt-sea-tariffs-changed',()=>{if(roleOK()){paintRates();if(!calculationBusy){if(calculation&&!declaredPrices())invalidate();else if(!calculation)preview();}}});

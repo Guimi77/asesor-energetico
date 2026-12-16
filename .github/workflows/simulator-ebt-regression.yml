@@ -10,6 +10,7 @@ on:
       - 'master-v2.js'
       - 'client-archive-integrated.js'
       - 'index.html'
+      - 'supabase/migrations/*private_fenie_fixed_tariffs.sql'
       - 'supabase/migrations/*private_sea_tariff_catalog.sql'
       - 'supabase/migrations/*private_ebt_*.sql'
       - 'supabase/tests/simulator-*.sql'
@@ -24,6 +25,7 @@ on:
       - 'master-v2.js'
       - 'client-archive-integrated.js'
       - 'index.html'
+      - 'supabase/migrations/*private_fenie_fixed_tariffs.sql'
       - 'supabase/migrations/*private_sea_tariff_catalog.sql'
       - 'supabase/migrations/*private_ebt_*.sql'
       - 'supabase/tests/simulator-*.sql'
@@ -73,6 +75,7 @@ jobs:
       - run: node tests/simulator-live-controls-browser.cjs
       - run: node tests/simulator-contract-proposal-browser.cjs
       - run: node tests/simulator-sea-pdf-browser.cjs
+      - run: node tests/simulator-fenie-browser.cjs
   postgres-roles:
     runs-on: ubuntu-latest
     timeout-minutes: 10
