@@ -49,9 +49,9 @@ function render(jsPDF,model,logo=null){
  return doc;
 }
 async function brandLogo(){
- const image=new Image();image.src='assets/energia-bt-lateral.jpg';
- await new Promise((ok,no)=>{image.onload=ok;image.onerror=()=>no(Error('No se pudo cargar el logotipo.'));});
- const canvas=document.createElement('canvas');canvas.width=image.naturalWidth;canvas.height=image.naturalHeight;canvas.getContext('2d').drawImage(image,0,0);
+ const image=new Image();
+ await new Promise((ok,no)=>{image.onload=ok;image.onerror=()=>no(Error('No se pudo cargar el logotipo.'));image.src='assets/logo_triangular_EBT.png';});
+ const canvas=document.createElement('canvas');canvas.width=image.naturalWidth;canvas.height=image.naturalHeight;const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(image,0,0);
  return {data:canvas.toDataURL('image/jpeg',.95),ratio:canvas.width/canvas.height};
 }
 async function generate(model,{stillCurrent=()=>true}={}){
