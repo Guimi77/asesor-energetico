@@ -76,6 +76,7 @@ jobs:
       - run: node tests/simulator-contract-proposal-browser.cjs
       - run: node tests/simulator-sea-pdf-browser.cjs
       - run: node tests/simulator-fenie-browser.cjs
+      - run: node tests/simulator-best-offer-browser.cjs
   postgres-roles:
     runs-on: ubuntu-latest
     timeout-minutes: 10

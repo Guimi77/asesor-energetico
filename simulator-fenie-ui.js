@@ -66,21 +66,33 @@ function paintVersions(){
   target.append(row);
  }
 }
-async function refresh(){
- if(!internal()||!window.ibtSupabase||catalogPending)return;
- const rev=revision,k=key();catalogPending=true;
- try{
-  const {data,error}=await table().select('id,effective_from,state,offers').order('effective_from',{ascending:false});
-  if(!same(rev,k))return;
-  if(error||!Array.isArray(data))throw Error();
-  versions=data;paintVersions();calculate(false);
- }catch{
-  if(same(rev,k)){
-   versions=[];paintVersions();
-   status('fenieAdminStatus','Catálogo privado no disponible.');
-   status('fenieResult','Catálogo privado no disponible.');
+function refresh(){
+ if(!internal()||!window.ibtSupabase)return Promise.resolve([]);
+ if(catalogPending)return catalogPending;
+ const rev=revision,k=key();
+ catalogPending=(async()=>{
+  await Promise.resolve();
+  try{
+   const {data,error}=await table().select('id,effective_from,state,offers').order('effective_from',{ascending:false});
+   if(!same(rev,k))return [];
+   if(error||!Array.isArray(data))throw Error();
+   versions=data;paintVersions();calculate(false);
+   return structuredClone(versions);
+  }catch{
+   if(same(rev,k)){
+    versions=[];paintVersions();
+    status('fenieAdminStatus','Catálogo privado no disponible.');
+    status('fenieResult','Catálogo privado no disponible.');
+   }
+   return [];
+  }finally{
+   if(same(rev,k)){
+    catalogPending=false;
+    window.dispatchEvent(new Event('ibt-fenie-tariffs-changed'));
+   }
   }
- }finally{if(same(rev,k))catalogPending=false;}
+ })();
+ return catalogPending;
 }
 async function save(event){
  event.preventDefault();
@@ -150,7 +162,7 @@ function mountScenario(){
  $('fenieProduct').addEventListener('change',paintFields);
  $('fenieCalculate').addEventListener('click',()=>calculate(true));
  $('fenieCopyInputs').addEventListener('click',copyInputs);
- view.addEventListener('input',()=>status('fenieResult',''));
+ view.addEventListener('input',()=>{status('fenieResult','');window.dispatchEvent(new Event('ibt-fenie-evidence-changed'));});
  view.addEventListener('toggle',()=>{if(view.open)void refresh();});
  paintFields();
 }
@@ -207,6 +219,25 @@ function sync(){
  }
  if(internal()){mountSettings();mountScenario();}else{$('fenieSettings')?.remove();$('fenieScenario')?.remove();}
 }
+function openScenario(id,{preserve=false}={}){
+ if(!internal())return false;
+ mountScenario();
+ if(!$('fenieScenario')||!catalog.products.some(p=>p.id===id))return false;
+ $('fenieScenario').open=true;if(!preserve||$('fenieProduct').value!==id){$('fenieProduct').value=id;paintFields();copyInputs();}
+ $('fenieScenario').querySelector('summary').focus();
+ return true;
+}
+function commercialEvidence(){
+ if(!internal())return {};
+ const p=chosen();
+ if(p?.mode!=='commercial'||!$('fenieBands')?.checked||![365,366].includes(read('fenieDays')))return {};
+ const energy=[read('fenieEnergy0'),read('fenieEnergy1')];
+ return energy.every(Number.isFinite)?{[p.id]:{energy,verified:true}}:{};
+}
+window.IBTFenieTariffs=Object.freeze({
+ refresh,getVersions:()=>internal()?structuredClone(versions):[],
+ select:(p,date)=>internal()?domain.select(versions,p,date):null,openScenario,commercialEvidence
+});
 window.addEventListener('ibt-role-changed',sync);
 window.addEventListener('ibt-simulator-context-changed',()=>{if(internal())paintFields();});
 $('settingsNav')?.addEventListener('click',()=>{sync();if(admin())void refresh();});

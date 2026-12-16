@@ -1,7 +1,7 @@
 /* EBT simulation domain engine. No DOM, storage, network or commercial data. */
 (function (root) {
 "use strict";
-const periods = Object.freeze({"2.0TD":[2,3],"3.0TD":[6,6],"6.1TD":[6,6]});
+const periods = Object.freeze({"2.0TD":[2,3],"3.0TD":[6,6],"3.0TDVE":[6,6],"6.1TD":[6,6]});
 const valid = n => typeof n === "number" && Number.isFinite(n) && n >= 0;
 const dateOK = s => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(s+"T00:00:00Z").toISOString().slice(0,10) === s;
 function checkTariff(input, tariff) {

@@ -1,0 +1,78 @@
+'use strict';
+// Exercise the ordinary simulator with an anonymous synthetic invoice and catalogs.
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const {chromium}=require(process.env.EBT_PLAYWRIGHT_MODULE||'playwright');
+const root=path.join(__dirname,'..'),source=f=>fs.readFileSync(path.join(root,f),'utf8');
+const caseDate='2027-01-03';
+const current=[
+ {quantity:4,currentPrice:.14,currentCost:16.8},{quantity:4,currentPrice:.09,currentCost:10.8},
+ {quantity:100,currentPrice:.30,currentCost:30},{quantity:200,currentPrice:.25,currentCost:50},{quantity:300,currentPrice:.20,currentCost:60}
+];
+const annual=[1200,2400,3600];
+(async()=>{
+ const browser=await chromium.launch({executablePath:process.env.EBT_CHROMIUM_PATH||undefined,headless:true});
+ try{
+  const c=await browser.newContext();await c.route('**/*',r=>r.abort());
+  const p=await c.newPage();p.setDefaultTimeout(5000);const errors=[];p.on('pageerror',e=>errors.push(e.message));
+  await p.setContent('<!doctype html><meta charset="utf-8"><style>'+source('simulator-comparison.css')+'</style><button id="simuladorNav">Simulador</button><button id="settingsNav">Ajustes</button><div id="simuladorView"><div id="simulatorMount"></div></div><div id="settingsView"></div>');
+  await p.evaluate(()=>{
+   window.ibtCurrentProfile={id:'synthetic-admin',role:'admin',active:true};window.qa={reads:[],defer:false};
+   window.ibtSupabase={
+    rpc:async(name)=>{
+     if(name!=='get_sea_tariff_catalog')throw Error('unexpected RPC '+name);
+     qa.reads.push(name);
+     const data=[{id:'sea-test',access:'2.0TD',offer:'ABF 3P 10',version:'sea-test',active:true,verified:true,from:'2027-01-01',until:'2027-12-31',powerUnit:'EUR_KW_DAY',energyUnit:'EUR_KWH',power:[.10,.10],energy:[.28,.25,.24]}];
+     if(qa.defer)return new Promise(resolve=>qa.release=()=>resolve({data}));
+     return {data};
+    },
+    from:table=>{
+     if(table!=='fenie_fixed_tariff_versions')throw Error('unexpected table');
+     return {select:()=>({order:async()=>{qa.reads.push(table);return {data:[{
+      state:'active',effective_from:'2027-01-01',offers:[
+       {offer:'2.0TD:Fijo Energético 1P',until:'2027-12-31',power:[.1,.1],energy:[.14,.14,.14]},
+       {offer:'2.0TD:Fijo 3P',until:'2026-12-31',power:[0,0],energy:[0,0,0]}
+      ]
+     }]};}})};
+    }
+   };
+  });
+  for(const name of ['simulator-core','simulator-invoice-adapter','simulator-tariff-ui','simulator-sips-parser','simulator-documents-ui','simulator-fenie-catalog','simulator-fenie-scenario','simulator-best-offer','simulator-ui','simulator-fenie-ui'])await p.addScriptTag({content:source(name+'.js')});
+  await p.click('#simuladorNav');
+  const applied=await p.evaluate(rows=>IBTSimulator.applyPdfDraft({access:'2.0TD',days:30,cups:'ES0001000000000000ZZ',power:rows.slice(0,2),energy:rows.slice(2),from:'2026-11-01',to:'2026-12-01',
+   sourceInvoices:[{invoiceNumber:'synthetic-1'}],complete:true}),current);
+  assert.equal(applied.ok,true);
+  await p.fill('#simDate',caseDate);
+  await p.click('#simBestOffer');await p.waitForFunction(()=>document.querySelector('#simBestStatus').textContent.includes('consumo anual'));
+  for(let i=0;i<annual.length;i++)await p.fill('#simSipsP'+(i+1),String(annual[i]));
+  await p.click('#simBestOffer');await p.waitForFunction(()=>document.querySelector('#simBestResults tbody tr'));
+  const top=p.locator('#simBestResults tbody tr').first();
+  assert.match(await top.textContent(),/Feníe.*Fijo Energético 1P.*1300,00/);
+  assert.match(await p.textContent('#simBestStatus'),/Ahorro estimado/);
+  assert.match(await p.textContent('#simBestResults'),/FEE no informados/);
+  assert.equal(await p.locator('#simBestResults tbody tr').count(),2);
+  assert.equal(await p.inputValue('#sim-energy-0-quantity'),'100');
+  await top.getByRole('button',{name:'Usar oferta'}).click();
+  assert.equal(await p.inputValue('#simProvider'),'FENIE');
+  assert.equal(await p.inputValue('#simOffer'),'2.0TD:Fijo Energético 1P');
+  assert.equal(await p.inputValue('#sim-energy-0-currentPrice'),'0.3');
+  assert.equal(await p.inputValue('#simSipsP1'),'1200');
+  await p.selectOption('#simCostView','annual');
+  assert.match(await p.textContent('#sim-row-energy-0 [data-amount="proposed"]'),/168,00/);
+  assert.equal(await p.isDisabled('#simSave'),true);
+  assert.equal(await p.isDisabled('#simCopy'),true);
+  assert.equal(await p.isVisible('#simClientDocuments'),false);
+  await p.selectOption('#simBasis','annual');
+  assert.equal(await p.inputValue('#sim-energy-0-quantity'),'');
+  assert.equal(await p.inputValue('#sim-energy-0-currentPrice'),'0.3');
+  for(let i=0;i<annual.length;i++)await p.fill('#sim-energy-'+i+'-quantity',String(annual[i]));
+  await p.click('#simCalculate');await p.waitForFunction(()=>document.querySelector('#simValidationStatus').textContent.includes('Comparación Feníe calculada'));
+  assert.equal(await p.isDisabled('#simCopy'),true);
+  // A late response cannot restore a previous ranking after a newer edit.
+  await p.evaluate(()=>qa.defer=true);await p.click('#simBestOffer');await p.waitForFunction(()=>!!qa.release);
+  await p.fill('#sim-energy-0-quantity','1300');await p.evaluate(()=>qa.release());
+  await p.waitForFunction(()=>!document.querySelector('#simBestOffer').disabled);
+  assert.equal(await p.locator('#simBestResults tbody tr').count(),0);
+  assert.deepEqual(errors,[]);
+  console.log('PASS Feníe selection, annual SEA/Feníe ranking, invoice unit prices, and stale-result isolation.');
+ }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});
