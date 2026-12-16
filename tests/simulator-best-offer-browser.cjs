@@ -38,7 +38,7 @@ const annual=[1200,2400,3600];
   });
   for(const name of ['simulator-core','simulator-invoice-adapter','simulator-tariff-ui','simulator-sips-parser','simulator-documents-ui','simulator-fenie-catalog','simulator-fenie-scenario','simulator-best-offer','simulator-ui','simulator-fenie-ui'])await p.addScriptTag({content:source(name+'.js')});
   await p.click('#simuladorNav');
-  const applied=await p.evaluate(rows=>IBTSimulator.applyPdfDraft({access:'2.0TD',days:30,cups:'ES0001000000000000ZZ',power:rows.slice(0,2),energy:rows.slice(2),from:'2026-11-01',to:'2026-12-01',
+  const applied=await p.evaluate(rows=>IBTSimulator.applyPdfDraft({access:'2.0TD',days:30,cups:'ES0000000000000001AA',power:rows.slice(0,2),energy:rows.slice(2),from:'2026-11-01',to:'2026-12-01',
    sourceInvoices:[{invoiceNumber:'synthetic-1'}],complete:true}),current);
   assert.equal(applied.ok,true);
   await p.fill('#simDate',caseDate);
