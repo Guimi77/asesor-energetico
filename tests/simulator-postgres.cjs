@@ -36,7 +36,8 @@ const migrations = [
   'supabase/migrations/20261210144500_private_sea_tariff_catalog.sql',
   'supabase/migrations/20261210150500_private_ebt_simulations.sql',
   'supabase/migrations/20261210153500_private_ebt_possible_clients.sql',
-  'supabase/migrations/20261216135239_private_fenie_fixed_tariffs.sql'
+  'supabase/migrations/20261216135239_private_fenie_fixed_tariffs.sql',
+  'supabase/migrations/20261216143125_extend_private_sea_p0_catalog.sql'
 ];
 const db = new Client({ connectionString });
 let tariffId, savedId, failed = 0, passed = 0;
@@ -91,6 +92,37 @@ const register = (id = savedId, cups = '') => rpc('register_ebt_possible_client'
     const saved = await save(); assert.equal(saved.ok, true); savedId = saved.id;
     await db.query('reset role');
     const historic = (await db.query('select jsonb_agg(i order by id) as data from public.invoices i')).rows[0].data;
+    await check('new SEA agent snapshot is restricted, atomic, versioned and idempotent', async () => {
+      const byAccess={
+        '2.0TD':['ABF 1P 15','ABF 3P 15','ABF 1P 10','ABF 3P 10','ABF 1P 4','ABF 3P 4','ABI'],
+        '3.0TD':['ABF 1P P0','ABF 6P P0','ABI'],'6.1TD':['ABF 6P P0','ABI']
+      };
+      const rows=Object.entries(byAccess).flatMap(([access,names])=>names.map(offer=>({
+        access,offer,power:Array(access==='2.0TD'?2:6).fill(.23456),energy:Array(access==='2.0TD'?3:6).fill(offer==='ABI'?null:.45678)
+      })));
+      const load=(list=rows)=>db.query("select private.import_reviewed_sea_p0_snapshot($1,'2027-01','2026-12-16','2027-12-31',100000,'Synthetic P0 QA') as data",[JSON.stringify(list)]);
+      for(const role of ['anon','client','staff','admin']){await actor(role);await denied(load);}
+      await db.query('reset role');
+      const invalid=structuredClone(rows);invalid.find(r=>r.offer==='ABF 1P P0').energy[5]=.56789;
+      await db.query('savepoint bad_p0');
+      await assert.rejects(()=>load(invalid),e=>e.code==='23514');
+      await db.query('rollback to savepoint bad_p0');
+      assert.equal((await db.query("select count(*)::int as n from private.sea_tariff_versions where version_label='2027-01'")).rows[0].n,0);
+      assert.deepEqual((await load()).rows[0].data,{ok:true,fixed_active:9,indexed_drafts:3,inserted:12});
+      assert.equal((await load()).rows[0].data.inserted,0);
+      assert.equal((await db.query('select count(*)::int as n from private.sea_catalog_maintenance_imports')).rows[0].n,1);
+      const old=(await db.query("select annual_kwh_max from private.sea_tariff_versions where version_label='SYNTHETIC-ROLE-QA'")).rows[0];
+      assert.equal(old.annual_kwh_max,null);
+      await actor('staff');
+      const official=(await rpc('get_sea_tariff_catalog')).filter(o=>o.version==='2027-01');
+      assert.equal(official.filter(o=>o.active).length,9);
+      assert.equal(official.filter(o=>o.indexed && !o.active).length,3);
+      assert.ok(official.every(o=>o.annualKwhMax===100000&&o.from==='2026-12-16'&&o.until==='2027-12-31'));
+      await denied(()=>rpc('create_sea_tariff_draft_with_limit',['3.0TD','ABF 1P P0','staff P0','2027-01-01',null,'Synthetic P0',null,rows[7].power,rows[7].energy,100000]));
+      await actor('admin');
+      assert.equal((await rpc('create_sea_tariff_draft_with_limit',['3.0TD','ABF 1P P0','admin P0','2027-01-01',null,'Synthetic P0',null,rows[7].power,rows[7].energy,100000])).ok,true);
+      assert.equal((await rpc('activate_sea_tariff',[official.find(o=>o.indexed).id])).reason,'indexed_formula_unverified');
+    });
     await check('Feníe catalog is structured, draft-first, append-only and internal', async () => {
       const offerList=fenieCatalog.products.map(product=>fenieScenario.stored(fenieParser.parsePage(fenieFixture({product}))));
       const insert = payload => db.query("insert into public.fenie_fixed_tariff_versions(effective_from,offers) values ('2027-01-01',$1) returning id,state", [JSON.stringify(payload)]);

@@ -4,7 +4,7 @@
  const $=id=>document.getElementById(id);
  const roleOK=()=>['admin','staff'].includes(window.ibtCurrentProfile?.role) && window.ibtCurrentProfile?.active!==false;
  const core=()=>window.EBTSimulatorCore;
- const offers={'2.0TD':['ABF 1P 15','ABF 1P 10','ABF 1P 4','ABF 3P 15','ABF 3P 10','ABF 3P 4','ABI'],'3.0TD':['ABF 6P','ABI'],'3.0TDVE':[],'6.1TD':['ABI']};
+ const offers={'2.0TD':['ABF 1P 15','ABF 1P 10','ABF 1P 4','ABF 3P 15','ABF 3P 10','ABF 3P 4','ABI'],'3.0TD':['ABF 6P','ABF 1P P0','ABF 6P P0','ABI'],'3.0TDVE':[],'6.1TD':['ABF 6P P0','ABI']};
  const today=()=>{const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10)};
  const number=v=>v==null||v===''?null:Number.isFinite(Number(v))?Number(v):null;
  const parse=el=>{const s=String(el?.value??'').trim().replace(',','.');if(!s)return null;if(!/^(?:\d+(?:\.\d{1,8})?|\.\d{1,8})$/.test(s)||Number(s)>1e9)throw Error('Valor no válido en '+el.getAttribute('aria-label'));return Number(s)};
@@ -57,8 +57,9 @@
    const val=number($('simAnnual')?.value);
    if($('simWarning')){
      const access=$('simAccess')?.value;
-     $('simWarning').hidden=fenieMode()||!(val!==null&&val>30000&&['2.0TD','3.0TD'].includes(access));
-     text('simWarning',access==='3.0TD'?'Más de 30.000 kWh/año. Solicitar autorización a SEA. Revisa también las agrupaciones de consumos.':'Más de 30.000 kWh/año. Solicitar autorización a SEA como cautela comercial interna; el límite del documento se indica para 3.0TD.');
+     const t=!fenieMode()&&mounted?selectedPrices():null,limit=core().annualLimit(access,t);
+     $('simWarning').hidden=fenieMode()||!core().needsAuthorization(access,t,val);
+     if(limit!==null)text('simWarning','Más de '+new Intl.NumberFormat('es-ES').format(limit)+' kWh/año. Solicitar autorización a SEA y revisar el consumo de la agrupación.');
    }
    if(render)preview();
  }
@@ -99,14 +100,14 @@
    for(const [id,value] of sources)if($(id)&&value.price!==undefined){$(id).dataset.currentRawPrice=value.price;$(id).dataset.currentPriceText=value.text;if(value.explicit!==undefined)$(id).dataset.explicitPrice=value.explicit;}
    if($('simOffer').value.startsWith('ABF 1P')){
      // A single-price offer cannot silently adopt one of several different fees.
-     const fees=Array.from({length:3},(_,i)=>$('sim-energy-'+i+'-fee').value);
+     const fees=Array.from({length:ne},(_,i)=>$('sim-energy-'+i+'-fee').value);
      if(preserve && fees.some(value=>value!==fees[0])){
-       for(let i=0;i<3;i++)set('sim-energy-'+i+'-fee','');
+       for(let i=0;i<ne;i++)set('sim-energy-'+i+'-fee','');
        msg('FEE por periodos distintos: indica el FEE único de la oferta ABF 1P.');
      }
      const first=$('sim-energy-0-fee');
-     first.addEventListener('input',()=>{for(let i=1;i<3;i++)$('sim-energy-'+i+'-fee').value=first.value;});
-     for(let i=1;i<3;i++){$('sim-energy-'+i+'-fee').readOnly=true;$('sim-energy-'+i+'-fee').title='Fee único de energía';}
+     first.addEventListener('input',()=>{for(let i=1;i<ne;i++)$('sim-energy-'+i+'-fee').value=first.value;});
+     for(let i=1;i<ne;i++){$('sim-energy-'+i+'-fee').readOnly=true;$('sim-energy-'+i+'-fee').title='Fee único de energía';}
    }
    $('simRows').querySelectorAll('input').forEach(el=>el.addEventListener('input',()=>{
      if(el.id.endsWith('-baseInput'))updateBaseInput(el);
@@ -200,7 +201,7 @@
      text('simTariffSource',tariff?'Feníe · Catálogo privado · Vigente desde '+tariff.from+' hasta '+tariff.until:fenieProduct()?.mode==='commercial'?'Este fijo usa dos franjas propias de Feníe, no los seis periodos regulados.':'No hay tarifario fijo Feníe activo para la fecha seleccionada.');
      return;
    }
-   text('simTariffSource',tariff?.sourceType==='declared'?'Precios de trabajo ('+tariff.source+'). No son una oferta activada; revisar antes de contratar.':tariff?'Tarifario '+tariff.version+' · '+(tariff.source_label||'Catálogo privado')+' · Vigente desde '+tariff.from+(tariff.access==='3.0TD'?' · Verificar consumo anual del suministro o agrupación (hasta 30 MWh/año).':''):'Pendiente de tarifario privado vigente, validado y activado.');
+   text('simTariffSource',tariff?.sourceType==='declared'?'Precios de trabajo ('+tariff.source+'). No son una oferta activada; revisar antes de contratar.':tariff?'Tarifario '+tariff.version+' · '+(tariff.source_label||'Catálogo privado')+' · Vigente desde '+tariff.from+(core().annualLimit(tariff.access,tariff)!==null?' · Límite del suministro o agrupación: '+core().annualLimit(tariff.access,tariff).toLocaleString('es-ES')+' kWh/año.':''):'Pendiente de tarifario privado vigente, validado y activado.');
  }
  function renderComparison(data,tariff,result,{provisional=false,partial=false}={}){
    const prefix=partial?'simLive':'sim';
@@ -448,7 +449,7 @@
      el.hidden=!manual;$(p+'base').hidden=manual;
      set(el.id,entry?.[row.dataset.kind]?.[Number(row.dataset.index)]??null);
      const linked=manual&&row.dataset.kind==='energy'&&$('simOffer').value.startsWith('ABF 1P')&&Number(row.dataset.index)>0;
-     el.readOnly=linked;el.title=linked?'Precio base único P1-P3':'Precio base sin FEE: no incluye nuestro margen.';
+     el.readOnly=linked;el.title=linked?'Precio base único en todos los periodos':'Precio base sin FEE: no incluye nuestro margen.';
    }
  }
  function updateBaseInput(el){
@@ -651,7 +652,7 @@
      lines.push('Importes antes de impuestos, alquiler y servicios. El FEE ya está incluido, no se suma de nuevo.');
      lines.push('T\u00e9rminos propuestos '+calculation.proposed.toFixed(2)+' EUR (periodo simulado)');
      if(!projected.annualAvailable)lines.push('Comisi\u00f3n del periodo simulado '+calculation.commission.toFixed(2)+' EUR; no es una comisi\u00f3n anual estimada.');
-     if(calculation.authorizationRequired)lines.push('M\u00e1s de 30.000 kWh/a\u00f1o. Solicitar autorizaci\u00f3n a SEA.');
+     if(calculation.authorizationRequired)lines.push('Consumo superior a '+core().annualLimit(data.access,chosenTariff).toLocaleString('es-ES')+' kWh/año. Solicitar autorización a SEA.');
      await copyText(lines.join('\n'));
      msg('Datos copiados para transcripci\u00f3n manual en WOLF. Revisa los campos anuales pendientes.');
    }catch(error){msg('No se pudo copiar: '+error.message);}
@@ -904,8 +905,9 @@
      }
      if($('simOffer').value.startsWith('ABF 1P')){
        const source=$('sim-energy-0-fee')?.value;
-       if(source && ['1','2'].some(i=>$('sim-energy-'+i+'-fee')?.value!==source)){
-         ['1','2'].forEach(i=>set('sim-energy-'+i+'-fee',''));
+       const linked=Array.from({length:shape[1]-1},(_,i)=>i+1);
+       if(source && linked.some(i=>$('sim-energy-'+i+'-fee')?.value!==source)){
+         linked.forEach(i=>set('sim-energy-'+i+'-fee',''));
          msg('FEE de energía por periodos distintos. Revisa el FEE único de la oferta ABF 1P.');
        }
      }
@@ -1238,7 +1240,27 @@
  window.IBTSimulator=Object.freeze({openForSupply,context,applyPdfDraft,reportContext,applyAnnualEvidence,setManualAnnual,fenieInputs,open:()=>{if(roleOK())$('simuladorNav')?.click()}});
  window.addEventListener('ibt-role-changed',sync);
  window.addEventListener('ibt-client-classifications-changed',syncRelationship);
- window.addEventListener('ibt-sea-tariffs-changed',()=>{if(roleOK()){paintRates();if(!calculationBusy){if(calculation&&!declaredPrices()&&!fenieMode())invalidate({keepRanking:true});else if(!calculation)preview();}}});
+ function syncSeaCatalog(){
+   if(!roleOK()||!mounted)return;
+   // At the cutover, the active P0 replaces the older 3.0TD name. Historical dates and manual quotes remain unchanged.
+   const access=$('simAccess').value;
+   if(!fenieMode()&&!declaredPrices()&&!calculationBusy&&!$('simBestOffer').disabled&&access==='3.0TD'&&$('simOffer').value==='ABF 6P'&&
+      !selectedPrices()&&window.IBTSeaTariffs?.selectTariff(access,'ABF 6P P0',$('simDate').value)){
+     set('simOffer','ABF 6P P0');periodRows({preserve:true});return;
+   }
+   paintRates();
+   if($('simWarning')){
+     const t=selectedPrices(),limit=core().annualLimit(access,t);
+     $('simWarning').hidden=fenieMode()||!core().needsAuthorization(access,t,number($('simAnnual')?.value));
+     if(limit!==null)text('simWarning','Más de '+limit.toLocaleString('es-ES')+' kWh/año. Solicitar autorización a SEA y revisar la agrupación.');
+   }
+   if(!calculationBusy){
+     if(calculation&&!declaredPrices()&&!fenieMode())invalidate({keepRanking:true});
+     else if(!calculation)preview();
+   }
+ }
+ window.addEventListener('ibt-sea-tariffs-changed',syncSeaCatalog);
+
  window.addEventListener('ibt-fenie-tariffs-changed',()=>{
    if(roleOK()&&mounted&&fenieMode()){paintRates();if(!calculationBusy)preview();}
  });

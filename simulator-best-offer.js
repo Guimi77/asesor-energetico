@@ -9,10 +9,7 @@ const valid=n=>typeof n==='number'&&Number.isFinite(n)&&n>=0;
 const sum=values=>values.reduce((a,b)=>a+b,0);
 const vector=(values,n)=>Array.isArray(values)&&values.length===n&&Array.from(values).every(valid);
 const sameTotal=(a,b)=>Math.abs(a-b)<=0.01;
-const fixedSEA=Object.freeze({
- '2.0TD':['ABF 1P 15','ABF 1P 10','ABF 1P 4','ABF 3P 15','ABF 3P 10','ABF 3P 4'],
- '3.0TD':['ABF 6P']
-});
+const fixedSEA=core.seaFixedOffers;
 
 function annualBasis(input,ne){
  const direct=core.annualEvidence(input);
@@ -52,7 +49,7 @@ function compareCurrent(input,power,energy,days){
 
 function rank({input,seaCatalog=[],fenieVersions=[],fenieEvidence={}}={}){
  const access=input?.access;
- const [np,ne]=({ '2.0TD':[2,3], '3.0TD':[6,6], '3.0TDVE':[6,6] })[access]||[];
+ const [np,ne]=({ '2.0TD':[2,3], '3.0TD':[6,6], '3.0TDVE':[6,6], '6.1TD':[6,6] })[access]||[];
  if(!np)throw Error('Esta tarifa de acceso no tiene ofertas fijas comparables.');
  if(!fenie.date(input.date))throw Error('Indica una fecha de oferta válida.');
  if(!Array.isArray(input.power)||!vector(input.power.map(row=>row?.quantity),np))throw Error('Completa la potencia contratada de todos los periodos.');
@@ -79,7 +76,10 @@ function rank({input,seaCatalog=[],fenieVersions=[],fenieEvidence={}}={}){
   if(!entry||entry.indexed===true){skip('SEA',offer,name,'Sin una versión fija activa y vigente.');continue;}
   // Keep the existing conservative internal caution for 2.0TD, and the
   // documented 3.0TD restriction. A quote requiring approval isn't a winner.
-  if(total>30000&&fenieEvidence.seaAuthorized!==true){skip('SEA',offer,name,'Más de 30.000 kWh/año: consultar autorización a SEA.');continue;}
+  if(core.needsAuthorization(access,entry,total)&&fenieEvidence.seaAuthorized!==true){
+   const limit=core.annualLimit(access,entry).toLocaleString('es-ES');
+   skip('SEA',offer,name,'Más de '+limit+' kWh/año: consultar autorización a SEA para el consumo o agrupación.');continue;
+  }
   if(fees.some(x=>x!=null&&x!==''&&!valid(x))){skip('SEA',offer,name,'FEE indicado no válido.');continue;}
   try{
    const rows=(kind,values)=>values.map((quantity,i)=>({quantity,fee:feeAmounts[kind][i]||0}));

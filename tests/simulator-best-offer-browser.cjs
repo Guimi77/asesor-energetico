@@ -72,6 +72,16 @@ const annual=[1200,2400,3600];
   await p.fill('#sim-energy-0-quantity','1300');await p.evaluate(()=>qa.release());
   await p.waitForFunction(()=>!document.querySelector('#simBestOffer').disabled);
   assert.equal(await p.locator('#simBestResults tbody tr').count(),0);
+  await p.evaluate(()=>qa.defer=false);
+  await p.selectOption('#simProvider','SEA');
+  await p.selectOption('#simAccess','3.0TD');
+  await p.selectOption('#simOffer','ABF 1P P0');
+  await p.fill('#sim-energy-0-fee','7');
+  assert.equal(await p.inputValue('#sim-energy-5-fee'),'7');
+  assert.equal(await p.locator('#sim-energy-5-fee').getAttribute('readonly'),'');
+  await p.selectOption('#simAccess','6.1TD');
+  await p.selectOption('#simOffer','ABF 6P P0');
+  assert.equal(await p.locator('#simRows input[id^="sim-energy-"][id$="-quantity"]').count(),6);
   assert.deepEqual(errors,[]);
   console.log('PASS Feníe selection, annual SEA/Feníe ranking, invoice unit prices, and stale-result isolation.');
  }finally{await browser.close();}

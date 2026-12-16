@@ -1,8 +1,8 @@
 /* Portable, data-only inputs for commercial proposals. No prices or identities bundled. */
 (function(root){
 'use strict';
-const shapes={'2.0TD':[2,3],'3.0TD':[6,6]};
-const permitted=(access,offer)=>access==='2.0TD'?/^ABF (1P|3P) (15|10|4)$/.test(offer):access==='3.0TD'&&offer==='ABF 6P';
+const shapes={'2.0TD':[2,3],'3.0TD':[6,6],'6.1TD':[6,6]};
+const permitted=(access,offer)=>access==='2.0TD'?/^ABF (1P|3P) (15|10|4)$/.test(offer):access==='3.0TD'?['ABF 6P','ABF 1P P0','ABF 6P P0'].includes(offer):access==='6.1TD'&&offer==='ABF 6P P0';
 const nonnegative=n=>typeof n==='number'&&Number.isFinite(n)&&n>=0&&n<=1e9;
 function declaredOffer(access,offer,date,values,{version='Precios introducidos',source='manual',powerUnit='EUR_KW_DAY'}={}){
  if(!permitted(access,offer))throw Error('La propuesta necesita una oferta fija soportada.');
