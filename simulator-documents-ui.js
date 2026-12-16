@@ -64,7 +64,7 @@ async function exportPdf(kind){
 function mount(){
  if(!allowed()||!$('simRows')||$('simSipsSection'))return;
  const section=document.createElement('section');section.className='sim-client-tools';
- section.innerHTML='<div id="simSipsSection"><h3 class="sim-annual-heading">CONSUMOS ANUALES</h3><div id="simSipsFields" class="sim-sips-fields"><label>Tarifa<select id="simSipsAccess"><option>2.0TD</option><option>3.0TD</option><option>6.1TD</option></select></label>'
+ section.innerHTML='<div id="simSipsSection"><h3 class="sim-annual-heading">CONSUMOS ANUALES</h3><div id="simSipsFields" class="sim-sips-fields"><label>Tarifa<select id="simSipsAccess"><option>2.0TD</option><option>3.0TD</option><option>6.1TD</option><option>3.0TDVE</option></select></label>'
  +Array.from({length:6},(_,i)=>'<label>P'+(i+1)+' (kWh/año)<input id="simSipsP'+(i+1)+'" inputmode="decimal" placeholder="Sin dato"></label>').join('')
  +'<label>Total (kWh/año)<input id="simSipsTotal" inputmode="decimal" placeholder="Sin dato"></label></div></div>';
  $('simRows').before(section);

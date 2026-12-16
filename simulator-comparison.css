@@ -130,3 +130,9 @@
 #fenieSettings label,#fenieScenario label { margin:.25rem; }
 #fenieSettings [hidden],#fenieScenario [hidden] { display:none!important; }
 @media print { #fenieSettings,#fenieScenario { display:none!important; } }
+
+#simBestResults { min-width:0; max-width:100%; overflow:auto; }
+#simBestResults table { width:100%; min-width:650px; border-collapse:collapse; }
+#simBestResults th,#simBestResults td { padding:.45rem; border-bottom:1px solid #dbe7e6; text-align:left; }
+#simBestResults tbody tr:first-child { background:#e9f7f3; }
+#simBestResults details { margin-top:.6rem; }
