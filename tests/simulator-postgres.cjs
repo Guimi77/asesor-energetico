@@ -6,6 +6,10 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { Client } = require('pg');
 const { calculate } = require('../simulator-core.js');
+const fenieCatalog = require('../simulator-fenie-catalog.js');
+const fenieParser = require('../simulator-fenie-pdf-parser.js');
+const fenieScenario = require('../simulator-fenie-scenario.js');
+const fenieFixture = require('./helpers/fenie-tariff-synthetic.cjs');
 const connectionString = process.env.SIMULATOR_TEST_DATABASE_URL;
 if (!connectionString) throw Error('SIMULATOR_TEST_DATABASE_URL is required');
 const url = new URL(connectionString);
@@ -31,7 +35,8 @@ const migrations = [
   'supabase/migrations/20261119114837_explicit_empty_supply_and_holder_fields.sql',
   'supabase/migrations/20261210144500_private_sea_tariff_catalog.sql',
   'supabase/migrations/20261210150500_private_ebt_simulations.sql',
-  'supabase/migrations/20261210153500_private_ebt_possible_clients.sql'
+  'supabase/migrations/20261210153500_private_ebt_possible_clients.sql',
+  'supabase/migrations/20261216135239_private_fenie_fixed_tariffs.sql'
 ];
 const db = new Client({ connectionString });
 let tariffId, savedId, failed = 0, passed = 0;
@@ -86,6 +91,38 @@ const register = (id = savedId, cups = '') => rpc('register_ebt_possible_client'
     const saved = await save(); assert.equal(saved.ok, true); savedId = saved.id;
     await db.query('reset role');
     const historic = (await db.query('select jsonb_agg(i order by id) as data from public.invoices i')).rows[0].data;
+    await check('Feníe catalog is structured, draft-first, append-only and internal', async () => {
+      const offerList=fenieCatalog.products.map(product=>fenieScenario.stored(fenieParser.parsePage(fenieFixture({product}))));
+      const insert = payload => db.query("insert into public.fenie_fixed_tariff_versions(effective_from,offers) values ('2027-01-01',$1) returning id,state", [JSON.stringify(payload)]);
+      const read = () => db.query("select * from public.fenie_fixed_tariff_versions");
+      const activate = id => db.query("update public.fenie_fixed_tariff_versions set state='active' where id=$1", [id]);
+      await actor('admin');
+      const draft=(await insert(offerList)).rows[0];assert.equal(draft.state,'draft');
+      for(const role of ['staff','client','inactive','missing']){
+        await actor(role);
+        assert.equal((await read()).rowCount,0);
+        await denied(()=>insert(offerList));
+        assert.equal((await activate(draft.id)).rowCount,0);
+      }
+      await actor('anon');await denied(read);
+      await actor('admin');
+      await denied(()=>db.query("update public.fenie_fixed_tariff_versions set offers='[]' where id=$1",[draft.id]));
+      await denied(()=>db.query("delete from public.fenie_fixed_tariff_versions where id=$1",[draft.id]));
+      assert.equal((await activate(draft.id)).rowCount,1);
+      const conflicting=(await insert(offerList)).rows[0];
+      await db.query('savepoint fenie_conflict');
+      await assert.rejects(()=>activate(conflicting.id), e=>e.code==='23505');
+      await db.query('rollback to savepoint fenie_conflict');
+      for(const invalid of [offerList.slice(1),[...offerList.slice(1),offerList.at(-1)],offerList.map((o,i)=>i===0?{...o,extra:'not allowed'}:o)]){
+        await db.query('savepoint fenie_bad');
+        await assert.rejects(()=>insert(invalid), e=>e.code==='23514');
+        await db.query('rollback to savepoint fenie_bad');
+      }
+      await actor('staff');
+      assert.deepEqual((await read()).rows.map(v=>v.state),['active']);
+      for(const role of ['client','inactive','missing']){await actor(role);assert.equal((await read()).rowCount,0);}
+      await actor('anon');await denied(read);
+    });
     await check('admin and staff read catalog and save pending_review without direct private access', async () => {
       for (const name of ['admin','staff']) {
         await actor(name);

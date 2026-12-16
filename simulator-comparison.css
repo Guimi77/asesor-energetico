@@ -123,3 +123,10 @@
 #simulatorMount .sim-compact-documents{grid-template-columns:minmax(0,1fr)}
 #simulatorMount [hidden]{display:none!important}
 #simulatorMount #simPdfReviewStatus{margin:4px 0}
+
+/* The internal Feníe tariff review and scenario are excluded from print exports. */
+#fenieSettings table { width:100%; min-width:760px; }
+#fenieSettings th,#fenieSettings td { padding:.45rem; text-align:left; }
+#fenieSettings label,#fenieScenario label { margin:.25rem; }
+#fenieSettings [hidden],#fenieScenario [hidden] { display:none!important; }
+@media print { #fenieSettings,#fenieScenario { display:none!important; } }

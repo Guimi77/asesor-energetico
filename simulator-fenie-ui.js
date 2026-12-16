@@ -1,0 +1,215 @@
+/* Private admin import and independent fixed Feníe comparison. No source PDF leaves the browser. */
+(()=>{
+'use strict';
+const $=id=>document.getElementById(id);
+const catalog=window.EBTFenieCatalog, domain=window.EBTFenieScenario;
+const profile=()=>window.ibtCurrentProfile;
+const internal=()=>['admin','staff'].includes(profile()?.role)&&profile()?.active!==false;
+const admin=()=>internal()&&profile()?.role==='admin';
+const key=()=>JSON.stringify([profile()?.id,profile()?.role,profile()?.active]);
+const status=(id,value)=>{if($(id))$(id).textContent=value;};
+const el=(tag,txt)=>{const node=document.createElement(tag);if(txt!==undefined)node.textContent=txt;return node;};
+const now=()=>{const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10);};
+let versions=[],review=null,session=null,revision=0,readId=0,pending=false,catalogPending=false;
+const table=()=>window.ibtSupabase.from('fenie_fixed_tariff_versions');
+const same=(rev,k)=>revision===rev&&key()===k&&internal();
+const money=new Intl.NumberFormat('es-ES',{style:'currency',currency:'EUR'});
+
+function paintReview(){
+ const target=$('fenieReview');if(!target)return;
+ target.replaceChildren();
+ $('fenieSave').disabled=!review?.complete||pending;
+ if(!review)return;
+ if(!review.complete){
+  for(const issue of review.issues)target.append(el('div',(issue.page?'Página '+issue.page+': ':'')+issue.message));
+  return;
+ }
+ const list=el('table');const h=el('tr');
+ for(const label of ['Producto','Potencia por periodo (€/kW/día)','Energía por periodo (€/kWh)','Oferta hasta'])h.append(el('th',label));
+ list.append(h);
+ for(const o of review.offers){
+  const row=el('tr');
+  const ps=(items,unique=false)=>(unique?[items[0]]:items).map((v,i)=>(unique?'Único':'P'+(i+1))+': '+v.toLocaleString('es-ES',{maximumFractionDigits:8})).join(' · ');
+  for(const t of [o.offer,ps(o.power),ps(o.energy,o.mode==='single'),o.until])row.append(el('td',t));
+  list.append(row);
+ }
+ target.append(list);
+}
+
+async function readFile(file){
+ if(!admin())return;
+ review=null;paintReview();
+ const id=++readId,rev=revision,k=key();
+ if(!file)return;
+ try{
+  status('fenieAdminStatus','Leyendo localmente…');
+  const pages=await window.IBTInvoiceReader.previewTariffPages(file);
+  if(!same(rev,k)||!admin()||id!==readId)return;
+  review=window.EBTFeniePdfParser.parsePages(pages);
+  paintReview();
+  status('fenieAdminStatus',review.complete?review.offers.length+' ofertas fijas listas para revisar. Indexadas omitidas: '+review.indexedCount+'.':'No se puede guardar un tarifario incompleto.');
+ }catch{
+  if(same(rev,k)&&admin()&&id===readId)status('fenieAdminStatus','No se pudo leer el PDF. Comprueba el formato y el tamaño.');
+ }
+}
+
+function paintVersions(){
+ const target=$('fenieVersions');if(!target)return;
+ target.replaceChildren();
+ if(!admin())return;
+ for(const v of versions){
+  const row=el('p',v.effective_from+' · '+(v.state==='active'?'Activo':'Borrador'));
+  if(v.state==='draft'){
+   const button=el('button','Activar tras revisar');button.type='button';button.className='secondary';
+   button.addEventListener('click',()=>void activate(v.id));row.append(' ',button);
+  }
+  target.append(row);
+ }
+}
+async function refresh(){
+ if(!internal()||!window.ibtSupabase||catalogPending)return;
+ const rev=revision,k=key();catalogPending=true;
+ try{
+  const {data,error}=await table().select('id,effective_from,state,offers').order('effective_from',{ascending:false});
+  if(!same(rev,k))return;
+  if(error||!Array.isArray(data))throw Error();
+  versions=data;paintVersions();calculate(false);
+ }catch{
+  if(same(rev,k)){
+   versions=[];paintVersions();
+   status('fenieAdminStatus','Catálogo privado no disponible.');
+   status('fenieResult','Catálogo privado no disponible.');
+  }
+ }finally{if(same(rev,k))catalogPending=false;}
+}
+async function save(event){
+ event.preventDefault();
+ if(!admin()||!review?.complete||pending)return;
+ const from=$('fenieStart').value;
+ if(!domain.date(from)||review.offers.some(o=>o.until<from))return status('fenieAdminStatus','Indica una fecha inicial válida dentro de la vigencia del documento.');
+ const rev=revision,k=key(),id=readId;pending=true;paintReview();
+ try{
+  const {error}=await table().insert({effective_from:from,offers:review.offers.map(domain.stored)});
+  if(!same(rev,k)||!admin())return;
+  if(error)throw Error();
+  if(id===readId){review=null;$('fenieFile').value='';}
+  status('fenieAdminStatus','Borrador guardado en privado. Aún no se utiliza para simular.');
+  await refresh();
+ }catch{
+  if(same(rev,k))status('fenieAdminStatus','No se pudo guardar el borrador privado.');
+ }finally{if(same(rev,k)){pending=false;paintReview();}}
+}
+async function activate(id){
+ if(!admin()||pending||!window.confirm('¿Has revisado los precios y la vigencia y quieres activar este tarifario fijo?'))return;
+ const rev=revision,k=key();pending=true;
+ try{
+  const {data,error}=await table().update({state:'active'}).eq('id',id).eq('state','draft').select('id').single();
+  if(!same(rev,k)||!admin())return;
+  if(error||data?.id!==id)throw Error();
+  status('fenieAdminStatus','Tarifario fijo activado.');await refresh();
+ }catch{
+  if(same(rev,k))status('fenieAdminStatus','No se pudo activar. Puede haber otra versión activa con la misma fecha.');
+ }finally{if(same(rev,k))pending=false;}
+}
+
+function mountSettings(){
+ if(!admin()||!$('settingsView')||$('fenieSettings'))return;
+ const card=el('section');card.id='fenieSettings';card.className='card';
+ card.innerHTML=`<h2>Tarifario fijo Feníe</h2><p>El PDF se lee en este equipo. Solo se guardan precios estructurados y fechas en el catálogo privado.</p>
+  <form id="fenieImport"><label>PDF Feníe <input id="fenieFile" type="file" accept=".pdf,application/pdf"></label>
+  <div class="table-wrap" id="fenieReview"></div>
+  <label>Válido para ofertas desde <input id="fenieStart" type="date" required></label>
+  <button class="secondary" id="fenieSave" type="submit" disabled>Guardar borrador</button></form>
+  <p id="fenieAdminStatus" role="status"></p><h3>Versiones</h3><div id="fenieVersions"></div>`;
+ $('settingsView').append(card);
+ $('fenieFile').addEventListener('change',()=>void readFile($('fenieFile').files?.[0]));
+ $('fenieImport').addEventListener('submit',save);
+}
+const chosen=()=>catalog.products.find(x=>x.id===$('fenieProduct')?.value);
+function mountScenario(){
+ if(!internal()||!$('simulatorMount')?.children.length||$('fenieScenario'))return;
+ const view=el('details');view.id='fenieScenario';view.className='sim-documents';
+ view.innerHTML=`<summary>Comparar con un fijo de Feníe</summary>
+  <p>Potencia y energía antes de impuestos. No modifica la factura, el histórico, ni la oferta de Energía BT.</p>
+  <div class="sim-fields">
+  <label>Producto <select id="fenieProduct"></select></label>
+  <label>Fecha de oferta <input id="fenieDate" type="date"></label>
+  <label>Días <input id="fenieDays" type="number" step="1" min="1"></label>
+  <label>Consumo anual acreditado (kWh) <input id="fenieAnnual" type="number" min="0" step="any"></label>
+  <label id="fenieShareField" hidden>Consumo anual en P3 (%) <input id="fenieShare" type="number" min="0" max="100" step="any"></label>
+  <label>Coste actual comparable (€), opcional <input id="fenieCurrent" type="number" min="0" step="any"></label>
+  </div>
+  <div id="fenieQuantities" class="sim-fields"></div>
+  <label id="feniePublicField" hidden><input id="feniePublicCharge" type="checkbox"> Recarga de acceso público acreditada</label>
+  <label id="fenieBandsField" hidden><input id="fenieBands" type="checkbox"> Consumos de las dos franjas Feníe acreditados</label>
+  <p><button class="secondary" id="fenieCopyInputs" type="button">Tomar datos del simulador</button>
+  <button class="primary" id="fenieCalculate" type="button">Comparar fijo Feníe</button></p><p id="fenieResult" role="status" aria-live="polite"></p>`;
+ $('simulatorMount').append(view);
+ $('fenieDate').value=now();
+ $('fenieProduct').append(...catalog.products.map(p=>new Option(p.access+' · '+p.name,p.id)));
+ $('fenieProduct').addEventListener('change',paintFields);
+ $('fenieCalculate').addEventListener('click',()=>calculate(true));
+ $('fenieCopyInputs').addEventListener('click',copyInputs);
+ view.addEventListener('input',()=>status('fenieResult',''));
+ view.addEventListener('toggle',()=>{if(view.open)void refresh();});
+ paintFields();
+}
+function read(id){
+ const input=$(id);
+ if(!input||!input.value||!input.validity.valid)return null;
+ return Number(input.value);
+}
+function inputField(label,id){
+ const node=el('label',label+' '),input=el('input');input.type='number';input.id=id;input.step='any';input.min='0';
+ node.append(input);return node;
+}
+function paintFields(){
+ const p=chosen();if(!p)return;
+ const n=p.access==='2.0TD'?2:6, m=p.mode==='commercial'?2:n===2?3:6;
+ const target=$('fenieQuantities');target.replaceChildren();
+ for(let i=0;i<n;i++)target.append(inputField('kW P'+(i+1),'feniePower'+i));
+ for(let i=0;i<m;i++)target.append(inputField('kWh '+(p.mode==='commercial'?'franja Feníe ':'P')+(i+1),'fenieEnergy'+i));
+ $('feniePublicField').hidden=p.access!=='3.0TDVE';$('feniePublicCharge').checked=false;
+ $('fenieBandsField').hidden=p.mode!=='commercial';$('fenieBands').checked=false;
+ $('fenieShareField').hidden=p.p3===null;
+ $('fenieShare').value='';$('fenieCurrent').value='';$('fenieDays').value='';$('fenieAnnual').value='';
+ status('fenieResult','');
+}
+function copyInputs(){
+ if(!internal())return;
+ const data=window.IBTSimulator?.fenieInputs?.(),p=chosen();
+ if(!data||data.access!==p?.access)return status('fenieResult','La tarifa debe coincidir con la del simulador. Si no coincide, introduce los datos aquí.');
+ const set=(id,v)=>{if($(id))$(id).value=v??'';};
+ set('fenieDate',data.date);set('fenieDays',data.days);set('fenieAnnual',data.annualConsumption);set('fenieCurrent',data.currentCost);
+ data.power.forEach((value,i)=>set('feniePower'+i,value));
+ if(p.mode!=='commercial')data.energy.forEach((value,i)=>set('fenieEnergy'+i,value));
+ status('fenieResult',p.mode==='commercial'?'Introduce las dos franjas propias de Feníe. No equivalen a P1 y P2 regulados.':'Datos copiados. Revisa los periodos antes de calcular.');
+}
+function calculate(force){
+ if(!internal()||!$('fenieScenario')?.open)return;
+ if(!force){status('fenieResult','');return;}
+ const p=chosen(),entry=domain.select(versions,p,$('fenieDate').value);
+ const values=(kind)=>[...$('fenieQuantities').querySelectorAll('input[id^=fenie'+kind+']')].map(e=>read(e.id));
+ try{
+  const p3=read('fenieShare');
+  const r=domain.estimate(p,entry,{days:read('fenieDays'),annualConsumption:read('fenieAnnual'),
+   p3Share:p3===null?null:p3/100,currentCost:read('fenieCurrent'),power:values('Power'),energy:values('Energy'),
+   publicCharging:$('feniePublicCharge').checked,commercialBreakdownVerified:$('fenieBands').checked});
+  status('fenieResult','Feníe: '+money.format(r.total)+' (potencia '+money.format(r.powerCost)+' · energía '+money.format(r.energyCost)+').'+
+   (r.difference===null?'':' Diferencia actual menos Feníe: '+money.format(r.difference)+'.'));
+ }catch(e){status('fenieResult',e.message);}
+}
+function sync(){
+ const k=key();
+ if(k!==session){
+  revision++;readId++;session=k;versions=[];review=null;pending=false;catalogPending=false;
+  $('fenieSettings')?.remove();$('fenieScenario')?.remove();
+ }
+ if(internal()){mountSettings();mountScenario();}else{$('fenieSettings')?.remove();$('fenieScenario')?.remove();}
+}
+window.addEventListener('ibt-role-changed',sync);
+window.addEventListener('ibt-simulator-context-changed',()=>{if(internal())paintFields();});
+$('settingsNav')?.addEventListener('click',()=>{sync();if(admin())void refresh();});
+$('simuladorNav')?.addEventListener('click',sync);
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',sync,{once:true});else sync();
+})();
