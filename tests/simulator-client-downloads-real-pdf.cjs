@@ -15,7 +15,7 @@ const html='<!doctype html><meta charset="utf-8"><style>.hidden,[hidden]{display
  const browser=await chromium.launch({headless:true,executablePath:process.env.EBT_CHROMIUM_PATH||undefined});
  const server=http.createServer((req,res)=>{
   if(req.url==='/'){res.setHeader('content-type','text/html');return res.end(html);}
-  if(req.url==='/assets/energia-bt-lateral.jpg'){res.setHeader('content-type','image/jpeg');return res.end(fs.readFileSync(path.join(root,'assets/energia-bt-lateral.jpg')));}
+  if(req.url==='/assets/logo_triangular_EBT.png'){res.setHeader('content-type','image/png');return res.end(fs.readFileSync(path.join(root,'assets/logo_triangular_EBT.png')));}
   res.statusCode=404;res.end();
  });
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -29,8 +29,8 @@ const html='<!doctype html><meta charset="utf-8"><style>.hidden,[hidden]{display
  try{
   const p=await c.newPage();p.setDefaultTimeout(7000);if(process.env.EBT_OFFLINE_ASSETS==='1'){
    await p.setContent(html);
-   const logo='data:image/jpeg;base64,'+fs.readFileSync(path.join(root,'assets/energia-bt-lateral.jpg')).toString('base64');
-   await p.evaluate(logo=>{const descriptor=Object.getOwnPropertyDescriptor(HTMLImageElement.prototype,'src');Object.defineProperty(HTMLImageElement.prototype,'src',{...descriptor,set(value){descriptor.set.call(this,value==='assets/energia-bt-lateral.jpg'?logo:value);}});},logo);
+   const logo='data:image/png;base64,'+fs.readFileSync(path.join(root,'assets/logo_triangular_EBT.png')).toString('base64');
+   await p.evaluate(logo=>{const descriptor=Object.getOwnPropertyDescriptor(HTMLImageElement.prototype,'src');Object.defineProperty(HTMLImageElement.prototype,'src',{...descriptor,set(value){descriptor.set.call(this,value==='assets/logo_triangular_EBT.png'?logo:value);}});},logo);
   }else await p.goto(origin+'/');
   // Use the existing loader's supported preloaded-library path, not a generator mock.
   await p.addScriptTag({content:fs.readFileSync(runtime,'utf8')});
