@@ -10,6 +10,8 @@ on:
       - 'history-recommendations.css'
       - 'ui-compact.css'
       - 'ui-compact.js'
+      - 'i18n.js'
+      - 'tests/mobile-language-nav-browser.cjs'
       - 'client-archive-integrated.js'
       - 'client-columns.css'
       - 'tests/client-columns-layout.test.cjs'
@@ -31,6 +33,8 @@ on:
       - 'history-recommendations.css'
       - 'ui-compact.css'
       - 'ui-compact.js'
+      - 'i18n.js'
+      - 'tests/mobile-language-nav-browser.cjs'
       - 'client-archive-integrated.js'
       - 'client-columns.css'
       - 'tests/client-columns-layout.test.cjs'
@@ -64,3 +68,17 @@ jobs:
           node --test tests/ui-layout-contract.test.cjs
           node --test tests/client-columns-layout.test.cjs
           node --test tests/brand-theme.test.cjs
+
+  mobile-navigation:
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.51.1-noble
+      options: --init --ipc=host
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --package-lock=false playwright@1.51.1
+      - run: node tests/mobile-language-nav-browser.cjs

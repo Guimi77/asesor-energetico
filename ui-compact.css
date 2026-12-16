@@ -649,3 +649,22 @@ td{padding:10px 8px}
 #historyUploadDiagnostics{display:grid;gap:8px;margin-top:8px;min-width:0;overflow-wrap:anywhere}
 #historyUploadDetails:not([open]) #historyUploadDiagnostics{display:none}
 #historyUploadTechnicalStatus,#bulkUploadDiagnostics{font-size:.72rem;line-height:1.5;white-space:pre-line}
+
+/* Keep the signed-in language control below the full-width mobile menu. */
+.language-switcher-mobile{display:none}
+@media (max-width:900px){
+  body.auth-signed-in:not(.maintenance-active) > .language-switcher{display:none}
+  .auth-signed-in .topbar .language-switcher-mobile{
+    display:block;
+    position:static;
+    grid-column:1;
+    grid-row:1;
+    justify-self:start;
+    z-index:auto;
+    min-width:0;
+    max-width:100%;
+  }
+  .language-switcher-mobile label{gap:6px;min-height:40px;padding:4px 6px}
+  .language-switcher-mobile select{min-width:0;max-width:100%;min-height:30px}
+  .language-switcher-mobile label:focus-within{outline:2px solid var(--bt-teal-deep);outline-offset:2px}
+}
