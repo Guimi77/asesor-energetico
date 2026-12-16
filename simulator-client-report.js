@@ -51,6 +51,8 @@ function build({quote,identity={},annual,lastInvoice,kind='prices',validUntil=''
    power:inv.power.map((r,i)=>({...r,fee:input.power[i].fee})),
    energy:inv.energy.map((r,i)=>({...r,fee:input.energy[i].fee}))};
  const periodResult=core.calculate(monthlyInput,tariff);
+ const detail=(data,result)=>Object.fromEntries(['power','energy'].map(k=>[k,result[k].map((r,i)=>({period:r.period,quantity:r.quantity,currentPrice:rate(k,inv[k][i]),offeredPrice:rates[k][i].price,current:r.currentCost,offered:r.proposed}))]));
+ model.detail=detail(monthlyInput,periodResult);
  const amounts=r=>({current:r.current,offered:r.proposed,saving:r.difference,percent:r.current>0?r.difference/r.current*100:null});
  let annualResult=null;
  if(a){
@@ -60,6 +62,7 @@ function build({quote,identity={},annual,lastInvoice,kind='prices',validUntil=''
    energy:input.energy.map((r,i)=>({...r,quantity:a.energy[i],currentCost:a.energy[i]===0?0:core.costFromPrice('energy',a.energy[i],rate('energy',inv.energy[i]),annualDays)}))};
  if([...annualInput.power,...annualInput.energy].some(r=>r.currentCost===null)){model.notes.push('Sin precios actuales suficientes para estimar ahorro anual.');}else{
  annualResult=core.calculate(annualInput,tariff);
+ model.detail=detail(annualInput,annualResult);
  model.annual={...amounts(annualResult),consumption:a,days:annualDays,
    method:'Proyecci\u00f3n del consumo anual con los precios efectivos de la factura de referencia y los precios ofertados. No es el gasto anual hist\u00f3rico ni un ahorro garantizado.'};
  }}else model.notes.push('Sin reparto anual revisado: no se calcula ahorro anual.');
