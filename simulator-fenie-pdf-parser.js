@@ -40,7 +40,8 @@ function parsePages(pages){
  if(!Array.isArray(pages)||!pages.length)throw Error('Se requieren páginas separadas');
  const offers=[],issues=[],seen=new Set();
  pages.forEach((page,i)=>{try{const offer=parsePage(page);if(!offer)return;if(seen.has(offer.offer))throw Error('Oferta duplicada');seen.add(offer.offer);offers.push({...offer,page:i+1});}catch(e){issues.push({page:i+1,message:e.message});}});
- return {offers,issues,complete:issues.length===0&&offers.length>0};
+ for(const product of catalog.products){if(!seen.has(product.id))issues.push({page:null,message:'Oferta ausente: '+product.id});}
+ return {offers,issues,complete:issues.length===0&&offers.length===catalog.products.length};
 }
 const api=Object.freeze({parsePage,parsePages});
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.EBTFeniePdfParser=api;
