@@ -12,10 +12,10 @@ function render(jsPDF,model,logo=null){
  const num=(v,d=6)=>v==null?'—':decimal(v,d);
  const qty=v=>v==null?'—':new Intl.NumberFormat('es-ES',{maximumFractionDigits:3}).format(v);
  function text(s,x,top,size=10,bold=false,color=ink,align='left'){doc.setFont('helvetica',bold?'bold':'normal');doc.setFontSize(size);doc.setTextColor(...color);doc.text(String(s),x,top,{align});}
- function start(){if(page)doc.addPage();page++;if(logo){const w=Math.min(23,22*logo.ratio);doc.addImage(logo.data,'JPEG',15,15,w,w/logo.ratio);}
- text('ENERGÍA BT / ESTUDIO ENERGÉTICO',44,18,8,true,muted);
- text('Tu electricidad, más clara',44,28,24,true,teal);
- text(model.annual?'Comparativa anual de suministro eléctrico':'Comparativa de suministro eléctrico',44,35,10,false,muted);y=49;}
+ function start(){if(page)doc.addPage();page++;if(logo){const w=Math.min(23,19*logo.ratio);doc.addImage(logo.data,'JPEG',15,14.5,w,w/logo.ratio);}
+ text('ENERGÍA BT / ESTUDIO ENERGÉTICO',44,17.5,8,true,muted);
+ text('Tu electricidad, más clara',44,27,24,true,teal);
+ text(model.annual?'Comparativa anual de suministro eléctrico':'Comparativa de suministro eléctrico',44,33,10,false,muted);y=44;}
  function need(h){if(y+h>273)start();}
  function paragraph(s,size=9,color=muted){doc.setFont('helvetica','normal');doc.setFontSize(size);const lines=doc.splitTextToSize(String(s),180);need(lines.length*4+2);for(const l of lines){text(l,15,y,size,false,color);y+=4;}y+=2;}
  function heading(s){need(15);text(s,15,y,12,true,teal);y+=5;}
@@ -29,20 +29,20 @@ function render(jsPDF,model,logo=null){
  if(compare){
  y+=3;need(39);
  const cards=[['COSTE ACTUAL',summary.current,'Comercializadora actual'],['COSTE PROPUESTO',summary.offered,'Energía BT'],[summary.saving<0?'SOBRECOSTE ESTIMADO':'AHORRO ESTIMADO',summary.saving,summary.percent==null?'':num(summary.percent,2)+' %']];
- cards.forEach((c,i)=>{const x=15+i*61;doc.setFillColor(...(i===2?mint:[255,255,255]));doc.setDrawColor(193,222,219);doc.rect(x,y,58,30,'FD');text(c[0],x+4,y+7,8,true,teal);text(money(c[1]),x+4,y+18,17,true,i?teal:ink);text(c[2],x+4,y+25,8,false,muted);});y+=34;
+ cards.forEach((c,i)=>{const x=15+i*61;doc.setFillColor(...(i===2?mint:[255,255,255]));doc.setDrawColor(193,222,219);doc.rect(x,y,58,31,i===2?'F':'FD');text(c[0],x+4,y+7,8,true,teal);text(money(c[1]),x+4,y+18,17,true,i?teal:ink);text(c[2],x+4,y+25,8,false,muted);});y+=34;
  paragraph(model.annual?'Anual estimado ('+model.annual.days+' días) · Potencia y energía antes de impuestos.':'Última factura ('+model.invoice.days+' días) · Potencia y energía antes de impuestos.',8);
  }
  for(const kind of ['power','energy']){
  y+=5;heading(kind==='power'?'Potencia contratada':'Energía consumida');
  const unit=kind==='power'?'€/kW/día':'€/kWh';
- const widths=compare?[27,48,52,53]:[45,135];
+ const widths=compare?[31,37,57,55]:[45,135];
  row(compare?['Periodo',kind==='power'?'Potencia (kW)':model.annual?'Consumo anual (kWh)':'Consumo periodo (kWh)','Actual ('+unit+')','Energía BT ('+unit+')']:['Periodo','Energía BT ('+unit+')'],widths,{header:true});
  model.rates[kind].forEach((r,i)=>{const d=model.detail?.[kind]?.[i];row(compare?['P'+r.period,qty(d?.quantity),num(d?.currentPrice),num(r.price)]:['P'+r.period,num(r.price)],widths,{shade:i%2===1});});
- if(compare&&kind==='energy'){const rows=model.detail.energy,total=rows.reduce((s,r)=>s+r.quantity,0);row(['Total',qty(total),total?num(rows.reduce((s,r)=>s+r.current,0)/total):'—',total?num(rows.reduce((s,r)=>s+r.offered,0)/total):'—'],widths,{shade:true,bold:true});}
+ if(compare&&kind==='energy'){const rows=model.detail.energy,total=rows.reduce((s,r)=>s+r.quantity,0);row(['Total y precio medio',qty(total),total?num(rows.reduce((s,r)=>s+r.current,0)/total):'—',total?num(rows.reduce((s,r)=>s+r.offered,0)/total):'—'],widths,{shade:true,bold:true});}
  }
  if(compare){y+=6;heading('Desglose del coste');row(['Concepto','Actual','Energía BT'],[88,46,46],{header:true});
  for(const k of ['power','energy']){const rows=model.detail[k];row([(k==='power'?'Potencia':'Energía')+(model.annual?' anual':' del periodo'),money(rows.reduce((s,r)=>s+r.current,0)),money(rows.reduce((s,r)=>s+r.offered,0))],[88,46,46],{shade:k==='energy'});}
- if(model.annual){row(['Media mensual de potencia y energía',money(summary.current/12),money(summary.offered/12)],[88,46,46],{shade:true,bold:true});}}
+ if(model.annual){row(['Media mensual de potencia y energía',money(summary.current/12),money(summary.offered/12)],[88,46,46],{shade:true,bold:true});row(['Última factura ('+model.invoice.days+' días)',money(model.invoice.current),money(model.invoice.offered)],[88,46,46]);}}
  y+=4;paragraph('Importes sin IVA, impuesto eléctrico, alquiler de contador ni otros conceptos de factura.',8);
  const pages=doc.internal.getNumberOfPages();for(let p=1;p<=pages;p++){doc.setPage(p);doc.setDrawColor(...teal);doc.line(15,281,195,281);text('Energía BT · ELECTRICA BT MALLORCA S.L. · energia@electricabt.com · 636 078 960',15,286,7,false,muted);}
  doc.setProperties({title:'Comparativa '+model.identity.cups,author:'ELECTRICA BT MALLORCA SL',subject:'Propuesta comercial'});
