@@ -100,8 +100,7 @@ test('reviewed PDF CUPS stays locked until a fresh manual simulation', () => {
  assert.match(ui, /if\(\$\('simCups'\)\)\$\('simCups'\)\.readOnly=false/);
 });
 test('WOLF manual export includes the reviewed CUPS when no master supply is linked', () => {
- assert.match(ui, /'CUPS: '\+\(supply\?\.cups\|\|enteredCups\(\)\|\|'pendiente'\)/);
- assert.match(ui, /enteredCups=\(\)=>window\.EBTSimulatorInvoiceAdapter\?\.normalizeCups\(/);
+ assert.match(ui, /'CUPS: '\+\(supply\?\.cups\|\|\$\('simCups'\)\?\.value\.trim\(\)\|\|'pendiente'\)/);
 });
 test('late historic invoice and contractual FEE preloads never overwrite a reviewed PDF', () => {
  assert.match(ui, /const startRevision=calcRevision/);
