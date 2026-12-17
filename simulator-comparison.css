@@ -140,3 +140,11 @@
 }
 #simBestResults th .sim-best-sort:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
 #simBestResults details { margin-top:.6rem; }
+
+#simulatorMount .sim-fenie-commission {margin:12px 0}
+#simulatorMount .sim-fenie-fee-options {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#simulatorMount .sim-fenie-fee-options fieldset {min-width:0;margin:0;padding:10px;border:1px solid var(--sim-line);border-radius:8px}
+#simulatorMount .sim-fenie-fee-options label {display:block;margin-bottom:8px}
+#simulatorMount .sim-fenie-fee-options input {display:block;width:100%;margin-top:4px}
+#simulatorMount .sim-fenie-commission output {font-weight:750}
+@media(max-width:700px){#simulatorMount .sim-fenie-fee-options{grid-template-columns:minmax(0,1fr)}}

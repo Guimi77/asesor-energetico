@@ -845,6 +845,84 @@
   function safeStore(v){
     try{root.localStorage?.setItem(STORAGE_KEY,v);}catch{}
   }
+  Object.assign(CATALOG, {
+  "Ganancia variable Feníe · interna": {
+    "ca": "Guany variable Feníe · intern",
+    "en": "Feníe variable earnings · internal"
+  },
+  "Introduce la retribución que quieres probar y la comisión variable que Feníe indica para ese valor. La retribución y la comisión no son lo mismo. No cambia el precio al cliente.": {
+    "ca": "Introdueix la retribució que vols provar i la comissió variable que Feníe indica per a aquest valor. La retribució i la comissió no són el mateix. No canvia el preu del client.",
+    "en": "Enter the remuneration you want to test and the variable commission Feníe shows for that value. Remuneration and commission are different. This does not change the customer price."
+  },
+  "Consumo anual para la comisión (kWh)": {
+    "ca": "Consum anual per a la comissió (kWh)",
+    "en": "Annual consumption for commission (kWh)"
+  },
+  "Unidad de retribución": {
+    "ca": "Unitat de retribució",
+    "en": "Remuneration unit"
+  },
+  "Referencia (opcional)": {
+    "ca": "Referència (opcional)",
+    "en": "Reference (optional)"
+  },
+  "A probar": {
+    "ca": "Per provar",
+    "en": "To test"
+  },
+  "Retribución": {
+    "ca": "Retribució",
+    "en": "Remuneration"
+  },
+  "Retribución de referencia": {
+    "ca": "Retribució de referència",
+    "en": "Reference remuneration"
+  },
+  "Retribución a probar": {
+    "ca": "Retribució per provar",
+    "en": "Remuneration to test"
+  },
+  "Comisión variable (€/MWh)": {
+    "ca": "Comissió variable (€/MWh)",
+    "en": "Variable commission (€/MWh)"
+  },
+  "Comisión variable de referencia (€/MWh)": {
+    "ca": "Comissió variable de referència (€/MWh)",
+    "en": "Reference variable commission (€/MWh)"
+  },
+  "Comisión variable a probar (€/MWh)": {
+    "ca": "Comissió variable per provar (€/MWh)",
+    "en": "Variable commission to test (€/MWh)"
+  },
+  "Ingreso variable al año:": {
+    "ca": "Ingrés variable anual:",
+    "en": "Annual variable earnings:"
+  },
+  "Diferencia anual frente a la referencia:": {
+    "ca": "Diferència anual respecte de la referència:",
+    "en": "Annual difference from reference:"
+  },
+  "Se usa el consumo anual escrito aquí.": {
+    "ca": "S’utilitza el consum anual introduït aquí.",
+    "en": "Uses the annual consumption entered here."
+  },
+  "Se usa el consumo anual de la simulación.": {
+    "ca": "S’utilitza el consum anual de la simulació.",
+    "en": "Uses the simulation’s annual consumption."
+  },
+  "Introduce el consumo de un año. No se extrapola una factura.": {
+    "ca": "Introdueix el consum d’un any. No s’extrapola una factura.",
+    "en": "Enter a full year of consumption. A bill is not extrapolated."
+  },
+  "Sin consumo anual": {
+    "ca": "Sense consum anual",
+    "en": "No annual consumption"
+  },
+  "Solo comisión variable, sin cuotas ni bonus. Los pares introducidos se recuerdan mientras sigas en esta simulación; no se guardan ni salen en el PDF.": {
+    "ca": "Només la comissió variable, sense quotes ni bonificacions. Els parells introduïts es mantenen en aquesta simulació; no es desen ni surten al PDF.",
+    "en": "Variable commission only, excluding fixed payments and bonuses. Entered pairs are kept in this simulation only; they are not saved or included in the PDF."
+  }
+});
   function rebuildReverse(){
     reverseText=new Map();
     for(const [source,translations] of Object.entries(CATALOG)){
