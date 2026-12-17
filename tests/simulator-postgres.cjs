@@ -37,7 +37,8 @@ const migrations = [
   'supabase/migrations/20261210150500_private_ebt_simulations.sql',
   'supabase/migrations/20261210153500_private_ebt_possible_clients.sql',
   'supabase/migrations/20261216135239_private_fenie_fixed_tariffs.sql',
-  'supabase/migrations/20261216143125_extend_private_sea_p0_catalog.sql'
+  'supabase/migrations/20261216143125_extend_private_sea_p0_catalog.sql',
+  'supabase/migrations/20261217082118_private_fenie_variable_estimates.sql'
 ];
 const db = new Client({ connectionString });
 let tariffId, savedId, failed = 0, passed = 0;
@@ -122,6 +123,17 @@ const register = (id = savedId, cups = '') => rpc('register_ebt_possible_client'
       await actor('admin');
       assert.equal((await rpc('create_sea_tariff_draft_with_limit',['3.0TD','ABF 1P P0','admin P0','2027-01-01',null,'Synthetic P0',null,rows[7].power,rows[7].energy,100000])).ok,true);
       assert.equal((await rpc('activate_sea_tariff',[official.find(o=>o.indexed).id])).reason,'indexed_formula_unverified');
+    });
+    await check('Feníe commission references are read-only and internal', async () => {
+      await db.query('reset role');
+      const read=()=>db.query('select product from public.fenie_variable_commission_estimates');
+      await db.query("insert into public.fenie_variable_commission_estimates values ('synthetic','2027-01-01','2027-02-01',1.25,4.75,'product_range','fixture')");
+      for(const role of ['admin','staff','client','inactive','missing']){
+        await actor(role);
+        assert.equal((await read()).rowCount,['admin','staff'].includes(role)?1:0);
+        await denied(()=>db.query("update public.fenie_variable_commission_estimates set rate_min=0"));
+      }
+      await actor('anon');await denied(read);
     });
     await check('Feníe catalog is structured, draft-first, append-only and internal', async () => {
       const offerList=fenieCatalog.products.map(product=>fenieScenario.stored(fenieParser.parsePage(fenieFixture({product}))));

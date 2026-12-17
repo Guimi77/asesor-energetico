@@ -58,14 +58,35 @@
    const annual=explicit?readFenieFee('simFenieFeeKwh'):detected;
    $('simFenieFeeKwh').placeholder=detected===null?'Sin consumo anual':detected.toLocaleString('es-ES');
    text('simFenieFeeBasis',explicit?'Se usa el consumo anual escrito aquí.':detected!==null?'Se usa el consumo anual de la simulación.':'Introduce el consumo de un año. No se extrapola una factura.');
+   const estimate=window.IBTFenieTariffs?.variableEstimate?.(product.id,$('simDate').value);
    const amounts=fenieScenarios.map(name=>{
      const root='simFenieFee'+name, setting=readFenieFee(root+'Setting'), rate=readFenieFee(root+'Rate');
-     const amount=annual===null||setting===null||rate===null?null:annual/1000*rate;
-     text(root+'Amount',showMoney(amount));
-     return amount;
+     const exact=annual!==null&&setting!==null&&rate!==null;
+     const useEstimate=!exact&&annual!==null&&estimate&&$(root+'Rate').getAttribute('aria-invalid')!=='true'
+       && (name==='Trial'||setting!==null);
+     let details='', display='—';
+     if(exact){
+       display=eur(annual/1000*rate);
+       details='Cálculo con la comisión introducida.';
+     }else if(useEstimate){
+       const lo=eur(annual/1000*estimate.min),hi=eur(annual/1000*estimate.max);
+       display=lo+' a '+hi;
+       if(estimate.min===estimate.max)display=lo;
+       details=({
+         product:'Estimación: referencia del producto, no de la retribución elegida.',
+         product_range:'Estimación: horquilla de Feníe para este producto.',
+         family_range:'Estimación: horquilla de fijos del mismo segmento; producto pendiente de confirmar.'
+       })[estimate.kind];
+     }else if(annual!==null&&(name==='Trial'||setting!==null))details='Sin una referencia vigente. Introduce la comisión de la oferta.';
+     text(root+'Amount',display);
+     text(root+'Detail',details);
+     return exact?annual/1000*rate:null;
    });
+   text('simFenieFeeSource',estimate?estimate.source+' · '+estimate.until.split('-').reverse().join('/'):'');
    const diff=amounts.every(v=>v!==null)?amounts[1]-amounts[0]:null;
    text('simFenieFeeDelta',diff===null?'—':(diff>0?'+':'')+eur(Math.abs(diff)<1e-8?0:diff));
+   text('simFenieFeeDeltaHelp',diff===null?'La diferencia se calcula con las dos comisiones confirmadas.':'');
+
  }
  function bindFenieFee(){
    const scopeKey=n=>{
@@ -1220,15 +1241,15 @@
        <fieldset><legend>Referencia (opcional)</legend>
          <label>Retribución<input id="simFenieFeeReferenceSetting" type="text" inputmode="decimal" autocomplete="off" aria-label="Retribución de referencia"></label>
          <label>Comisión variable (€/MWh)<input id="simFenieFeeReferenceRate" type="text" inputmode="decimal" autocomplete="off" aria-label="Comisión variable de referencia (€/MWh)"></label>
-         <p>Ingreso variable al año: <output id="simFenieFeeReferenceAmount">—</output></p>
+         <p>Ingreso variable al año: <output id="simFenieFeeReferenceAmount">—</output></p><p class="sim-note" id="simFenieFeeReferenceDetail"></p>
        </fieldset>
        <fieldset><legend>A probar</legend>
          <label>Retribución<input id="simFenieFeeTrialSetting" type="text" inputmode="decimal" autocomplete="off" aria-label="Retribución a probar"></label>
          <label>Comisión variable (€/MWh)<input id="simFenieFeeTrialRate" type="text" inputmode="decimal" autocomplete="off" aria-label="Comisión variable a probar (€/MWh)"></label>
-         <p>Ingreso variable al año: <output id="simFenieFeeTrialAmount">—</output></p>
+         <p>Ingreso variable al año: <output id="simFenieFeeTrialAmount">—</output></p><p class="sim-note" id="simFenieFeeTrialDetail"></p>
        </fieldset>
      </div>
-     <p>Diferencia anual frente a la referencia: <output id="simFenieFeeDelta">—</output></p>
+     <p>Diferencia anual frente a la referencia: <output id="simFenieFeeDelta">—</output></p><p id="simFenieFeeDeltaHelp" class="sim-note"></p><p id="simFenieFeeSource" class="sim-note"></p>
      <p class="sim-note">Solo comisión variable, sin cuotas ni bonus. Los pares introducidos se recuerdan mientras sigas en esta simulación; no se guardan ni salen en el PDF.</p>
    </section>
    <p id="simValidationStatus" class="sim-validation" role="status" aria-live="polite"></p>
@@ -1409,6 +1430,7 @@
  window.addEventListener('ibt-fenie-tariffs-changed',()=>{
    if(roleOK()&&mounted&&fenieMode()){paintRates();if(!calculationBusy)preview();}
  });
+ window.addEventListener('ibt-fenie-variable-estimates-changed',updateFenieFee);
  window.addEventListener('ibt-fenie-evidence-changed',clearRanking);
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',sync,{once:true});else sync();
 })();

@@ -11,6 +11,32 @@ const status=(id,value)=>{if($(id))$(id).textContent=value;};
 const el=(tag,txt)=>{const node=document.createElement(tag);if(txt!==undefined)node.textContent=txt;return node;};
 const now=()=>{const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10);};
 let versions=[],review=null,session=null,revision=0,readId=0,pending=false,catalogPending=false;
+let variableEstimates=[], variableRequest=null;
+function refreshVariableEstimates(){
+ if(!internal()||!window.ibtSupabase||variableRequest)return;
+ const rev=revision,k=key();
+ variableRequest=(async()=>{
+  await Promise.resolve();
+  try{
+   const {data,error}=await window.ibtSupabase.from('fenie_variable_commission_estimates')
+     .select('product,valid_from,valid_until,rate_min,rate_max,evidence_kind,source_label')
+     .order('valid_from',{ascending:false});
+   if(same(rev,k))variableEstimates=!error&&Array.isArray(data)?data:[];
+  }catch{if(same(rev,k))variableEstimates=[];}
+  finally{
+   if(same(rev,k)){variableRequest=null;window.dispatchEvent(new Event('ibt-fenie-variable-estimates-changed'));}
+  }
+ })();
+}
+function variableEstimate(product,date){
+ if(!internal()||!domain.date(date)||!catalog.products.some(p=>p.id===product))return null;
+ const row=variableEstimates.find(r=>r.product===product&&domain.date(r.valid_from)&&domain.date(r.valid_until)
+   &&r.valid_from<=date&&date<=r.valid_until);
+ const min=Number(row?.rate_min),max=Number(row?.rate_max);
+ return !!row&&row.rate_min!=null&&row.rate_max!=null&&min>=0&&max>=min&&max<=10000&&Number.isFinite(max)
+   &&['product','product_range','family_range'].includes(row.evidence_kind)?
+   {min,max,kind:row.evidence_kind,until:row.valid_until,source:String(row.source_label||'')}:null;
+}
 const table=()=>window.ibtSupabase.from('fenie_fixed_tariff_versions');
 const same=(rev,k)=>revision===rev&&key()===k&&internal();
 const money=new Intl.NumberFormat('es-ES',{style:'currency',currency:'EUR'});
@@ -70,6 +96,7 @@ function refresh({strict=false}={}){
  const unavailable=()=>Error('Catálogo privado Feníe no disponible.');
  const result=p=>p.then(data=>{if(data===null&&strict)throw unavailable();return data??[];});
  if(!internal()||!window.ibtSupabase)return result(Promise.resolve(null));
+ refreshVariableEstimates();
  if(catalogPending)return result(catalogPending);
  const rev=revision,k=key();
  catalogPending=(async()=>{
@@ -216,7 +243,7 @@ function calculate(force){
 function sync(){
  const k=key();
  if(k!==session){
-  revision++;readId++;session=k;versions=[];review=null;pending=false;catalogPending=false;
+  revision++;readId++;session=k;versions=[];variableEstimates=[];variableRequest=null;review=null;pending=false;catalogPending=false;
   $('fenieSettings')?.remove();$('fenieScenario')?.remove();
  }
  if(internal()){mountSettings();mountScenario();}else{$('fenieSettings')?.remove();$('fenieScenario')?.remove();}
@@ -238,6 +265,7 @@ function commercialEvidence(){
 }
 window.IBTFenieTariffs=Object.freeze({
  refresh,getVersions:()=>internal()?structuredClone(versions):[],
+ variableEstimate,
  select:(p,date)=>internal()?domain.select(versions,p,date):null,openScenario,commercialEvidence
 });
 window.addEventListener('ibt-role-changed',sync);

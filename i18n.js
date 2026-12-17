@@ -923,6 +923,32 @@
     "en": "Variable commission only, excluding fixed payments and bonuses. Entered pairs are kept in this simulation only; they are not saved or included in the PDF."
   }
 });
+  Object.assign(CATALOG, {
+  "Cálculo con la comisión introducida.": {
+    "ca": "Càlcul amb la comissió introduïda.",
+    "en": "Calculated using the entered commission."
+  },
+  "Estimación: referencia del producto, no de la retribución elegida.": {
+    "ca": "Estimació: referència del producte, no de la retribució triada.",
+    "en": "Estimate: product reference, not the selected remuneration."
+  },
+  "Estimación: horquilla de Feníe para este producto.": {
+    "ca": "Estimació: interval de Feníe per a aquest producte.",
+    "en": "Estimate: Feníe’s range for this product."
+  },
+  "Estimación: horquilla de fijos del mismo segmento; producto pendiente de confirmar.": {
+    "ca": "Estimació: interval de fixos del mateix segment; producte pendent de confirmar.",
+    "en": "Estimate: range for fixed offers in the same segment; product not confirmed."
+  },
+  "Sin una referencia vigente. Introduce la comisión de la oferta.": {
+    "ca": "Sense referència vigent. Introdueix la comissió de l’oferta.",
+    "en": "No current reference. Enter the commission from the offer."
+  },
+  "La diferencia se calcula con las dos comisiones confirmadas.": {
+    "ca": "La diferència es calcula amb les dues comissions confirmades.",
+    "en": "The difference is calculated using both confirmed commissions."
+  }
+});
   function rebuildReverse(){
     reverseText=new Map();
     for(const [source,translations] of Object.entries(CATALOG)){
