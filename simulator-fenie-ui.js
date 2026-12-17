@@ -170,7 +170,7 @@ const chosen=()=>catalog.products.find(x=>x.id===$('fenieProduct')?.value);
 function mountScenario(){
  if(!internal()||!$('simulatorMount')?.children.length||$('fenieScenario'))return;
  const view=el('details');view.id='fenieScenario';view.className='sim-documents';
- view.innerHTML=`<summary>Comparar con un fijo de Feníe</summary>
+ view.innerHTML=`<summary>Consumos de las dos franjas Feníe</summary>
   <p>Potencia y energía antes de impuestos. No modifica la factura, el histórico, ni la oferta de Energía BT.</p>
   <div class="sim-fields">
   <label>Producto <select id="fenieProduct"></select></label>
@@ -247,13 +247,13 @@ function sync(){
   revision++;readId++;session=k;versions=[];variableEstimates=[];variableRequest=null;review=null;pending=false;catalogPending=false;
   $('fenieSettings')?.remove();$('fenieScenario')?.remove();
  }
- if(internal()){mountSettings();mountScenario();}else{$('fenieSettings')?.remove();$('fenieScenario')?.remove();}
+ if(internal())mountSettings();else{$('fenieSettings')?.remove();$('fenieScenario')?.remove();}
 }
 function openScenario(id,{preserve=false}={}){
  if(!internal())return false;
  mountScenario();
  if(!$('fenieScenario')||!catalog.products.some(p=>p.id===id))return false;
- $('fenieScenario').open=true;if(!preserve||$('fenieProduct').value!==id){$('fenieProduct').value=id;paintFields();copyInputs();}
+ $('fenieScenario').hidden=false;$('fenieScenario').open=true;if(!preserve||$('fenieProduct').value!==id){$('fenieProduct').value=id;paintFields();copyInputs();}
  $('fenieScenario').querySelector('summary').focus();
  return true;
 }
@@ -267,7 +267,8 @@ function commercialEvidence(){
 window.IBTFenieTariffs=Object.freeze({
  refresh,getVersions:()=>internal()?structuredClone(versions):[],
  variableEstimate,
- select:(p,date)=>internal()?domain.select(versions,p,date):null,openScenario,commercialEvidence
+ select:(p,date)=>internal()?domain.select(versions,p,date):null,openScenario,commercialEvidence,
+ hideScenario:()=>{const panel=$('fenieScenario');if(panel){panel.hidden=true;panel.open=false;}}
 });
 window.addEventListener('ibt-fenie-trial-changed',()=>status('fenieResult',''));
 window.addEventListener('ibt-role-changed',sync);

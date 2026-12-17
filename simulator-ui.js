@@ -128,7 +128,7 @@
    paintRates();
    if($('simCopy'))$('simCopy').disabled=true;
    if($('simQuoteHighlights'))$('simQuoteHighlights').hidden=true;
-   if($('simClientDocuments'))$('simClientDocuments').hidden=fenieMode();
+   if(!fenieMode()||fenieProduct()?.mode!=='commercial')window.IBTFenieTariffs?.hideScenario();
    const val=number($('simAnnual')?.value);
    if($('simWarning')){
      const access=$('simAccess')?.value;
@@ -1148,10 +1148,24 @@
    window.IBTSimulatorDocuments?.attachImage(file);
    msg('Captura local. Transcribe únicamente periodos e importes legibles. No se reparte el consumo anual por estimación.');
  }
- function reportContext(){
+ function reportContext({forExport=false}={}){
    if(!roleOK()||!mounted)throw Error('Acceso interno requerido.');
    if(hasPdf)throw Error('Revisa o retira las facturas pendientes antes de generar documentos.');
-   const {data,invalid}=collectDraft(),tariff=fenieMode()?null:selectedPrices();
+   const {data,invalid}=collectDraft();
+   let tariff=fenieMode()?null:selectedPrices();
+   if(fenieMode()&&forExport){
+     const rate=currentFenieTrial();
+     if(!fenieProduct()||fenieProduct().mode==='commercial')throw Error('Esta oferta usa dos franjas propias. El PDF por periodos no se puede generar para este producto.');
+     if(rate===null||Number.isNaN(rate))throw Error('Indica la comisión variable elegida en Feníe antes de descargar el PDF.');
+     fenieEligibility(data);
+     const entry=selectedPrices();
+     if(!entry)throw Error('No hay precios fijos Feníe activos para la fecha seleccionada.');
+     // Only final rates cross into the document flow. No base tariff,
+     // commission setting or SEA fees become part of this snapshot.
+     tariff={...entry,energy:entry.energy.map(price=>price+rate/1000),
+       publicOffer:fenieProduct().name};
+     for(const kind of ['power','energy'])data[kind]=data[kind].map(row=>({...row,fee:0}));
+   }
    const cups=supply?.cups||$('simCups')?.value.trim()||'';
    const direct=core().annualEvidence(data),supplement=dataOrigin?.annualSupplement;
    let annual=null;

@@ -25,10 +25,12 @@ function render(jsPDF,model,logo=null){
  if(model.identity.address)paragraph('Suministro · '+model.identity.address);
  paragraph([model.identity.cups?'CUPS '+model.identity.cups:'','Tarifa de acceso '+model.access].filter(Boolean).join(' · '));
  paragraph('Oferta: '+model.offer+' · '+labelDate(model.date)+(model.validUntil?' · Válida hasta '+labelDate(model.validUntil):''));
+ const retailer=model.retailer==='Feníe Energía'?'Feníe Energía':'Energía BT';
+ if(model.retailer)paragraph('Comercializadora propuesta: '+retailer);
  const compare=model.kind==='comparison',summary=model.annual||model.invoice;
  if(compare){
  y+=6;need(39);
- const cards=[['COSTE ACTUAL',summary.current,'Comercializadora actual'],['COSTE PROPUESTO',summary.offered,'Energía BT'],[summary.saving<0?'SOBRECOSTE ESTIMADO':'AHORRO ESTIMADO',summary.saving,summary.percent==null?'':num(summary.percent,2)+' %']];
+ const cards=[['COSTE ACTUAL',summary.current,'Comercializadora actual'],['COSTE PROPUESTO',summary.offered,retailer],[summary.saving<0?'SOBRECOSTE ESTIMADO':'AHORRO ESTIMADO',summary.saving,summary.percent==null?'':num(summary.percent,2)+' %']];
  cards.forEach((c,i)=>{const x=15+i*61;doc.setFillColor(...(i===2?mint:[255,255,255]));doc.setDrawColor(193,222,219);doc.rect(x,y,58,31,i===2?'F':'FD');text(c[0],x+4,y+7,8,true,teal);text(money(c[1]),x+4,y+18,19,true,i?teal:ink);text(c[2],x+4,y+25,8,false,muted);});y+=34;
  paragraph(model.annual?'Anual estimado ('+model.annual.days+' días) · Potencia y energía antes de impuestos.':'Última factura ('+model.invoice.days+' días) · Potencia y energía antes de impuestos.',8);
  }
@@ -36,11 +38,11 @@ function render(jsPDF,model,logo=null){
  y+=5;heading(kind==='power'?'Potencia contratada':'Energía consumida');
  const unit=kind==='power'?'€/kW/día':'€/kWh';
  const widths=compare?[36,31.4,57.1,55.5]:[45,135];
- row(compare?['Periodo',kind==='power'?'Potencia (kW)':model.annual?'Consumo anual (kWh)':'Consumo periodo (kWh)','Actual ('+unit+')','Energía BT ('+unit+')']:['Periodo','Energía BT ('+unit+')'],widths,{header:true});
+ row(compare?['Periodo',kind==='power'?'Potencia (kW)':model.annual?'Consumo anual (kWh)':'Consumo periodo (kWh)','Actual ('+unit+')',retailer+' ('+unit+')']:['Periodo',retailer+' ('+unit+')'],widths,{header:true});
  model.rates[kind].forEach((r,i)=>{const d=model.detail?.[kind]?.[i];row(compare?['P'+r.period,qty(d?.quantity),num(d?.currentPrice),num(r.price)]:['P'+r.period,num(r.price)],widths,{shade:i%2===1});});
  if(compare&&kind==='energy'){const rows=model.detail.energy,total=rows.reduce((s,r)=>s+r.quantity,0);row(['Total y precio medio',qty(total),total?num(rows.reduce((s,r)=>s+r.current,0)/total):'—',total?num(rows.reduce((s,r)=>s+r.offered,0)/total):'—'],widths,{shade:true,bold:true});}
  }
- if(compare){y+=6;heading('Desglose del coste');row(['Concepto','Actual','Energía BT'],[88,46,46],{header:true});
+ if(compare){y+=6;heading('Desglose del coste');row(['Concepto','Actual',retailer],[88,46,46],{header:true});
  for(const k of ['power','energy']){const rows=model.detail[k];row([(k==='power'?'Potencia':'Energía')+(model.annual?' anual':' del periodo'),money(rows.reduce((s,r)=>s+r.current,0)),money(rows.reduce((s,r)=>s+r.offered,0))],[88,46,46],{shade:k==='energy'});}
  if(model.annual){row(['Media mensual de potencia y energía',money(summary.current/12),money(summary.offered/12)],[88,46,46],{shade:true,bold:true});row(['Última factura ('+model.invoice.days+' días)',money(model.invoice.current),money(model.invoice.offered)],[88,46,46]);}}
  y+=4;paragraph('Importes sin IVA, impuesto eléctrico, alquiler de contador ni otros conceptos de factura.',8);

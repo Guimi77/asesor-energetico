@@ -4,7 +4,7 @@
 const $=id=>document.getElementById(id);
 const allowed=()=>['admin','staff'].includes(root.ibtCurrentProfile?.role)&&root.ibtCurrentProfile?.active!==false;
 const parser=()=>root.EBTSipsParser;
-const ctx=()=>root.IBTSimulator.reportContext();
+const ctx=options=>root.IBTSimulator.reportContext(options);
 const session=()=>JSON.stringify([root.ibtCurrentProfile?.id,root.ibtCurrentProfile?.role,root.ibtCurrentProfile?.active]);
 let epoch=0,rawText='',uiRevision=0;
 function status(s){if($('simSipsStatus'))$('simSipsStatus').textContent=s;}
@@ -44,16 +44,19 @@ function refreshEvidence(){
 function makeModel(kind){
  if(!allowed())throw Error('Acceso interno requerido.');
  if(!$('simClientReviewed').checked)throw Error('Confirma la revisi\u00f3n de los datos y precios finales.');
- const c=ctx();
- return root.EBTSimulatorClientReport.build({...c,identity:{...c.identity,name:$('simClientName').value||c.identity.name,address:$('simClientAddress').value||c.identity.address},kind,validUntil:$('simClientValidUntil').value});
+ const c=ctx({forExport:true});
+ return {model:root.EBTSimulatorClientReport.build({...c,identity:{...c.identity,name:$('simClientName').value||c.identity.name,address:$('simClientAddress').value||c.identity.address},kind,validUntil:$('simClientValidUntil').value}),c};
 }
 async function exportPdf(kind){
  if(!allowed())return;
  const button=$(kind==='prices'?'simPricesPdf':'simComparePdf');let token;
  try{
-   const model=makeModel(kind),revision=ctx().revision,ui=uiRevision,stamp=scope();token=++epoch;
+   const {model,c}=makeModel(kind),revision=c.revision,tariff=JSON.stringify(c.quote.tariff),ui=uiRevision,stamp=scope();token=++epoch;
    button.disabled=true;$('simClientDocStatus').textContent='Preparando PDF del cliente...';
-   const stillCurrent=()=>allowed()&&token===epoch&&ui===uiRevision&&stamp===scope()&&ctx().revision===revision;
+   const stillCurrent=()=>{
+     if(!allowed()||token!==epoch||ui!==uiRevision||stamp!==scope())return false;
+     try { const now=ctx({forExport:true});return now.revision===revision&&JSON.stringify(now.quote.tariff)===tariff; } catch { return false; }
+   };
    const result=await root.EBTClientOfferPdf.generate(model,{stillCurrent});
    if(!stillCurrent())throw Error('Los datos o la sesi\u00f3n cambiaron. Vuelve a revisar antes de exportar.');
    const url=URL.createObjectURL(result.blob),a=document.createElement('a');a.href=url;a.download=result.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
