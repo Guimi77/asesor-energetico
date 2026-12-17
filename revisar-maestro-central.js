@@ -16,27 +16,55 @@
   const number = value => clean(value) === '' ? '' : clean(value).replace(',','.');
   const fields = [['address','address'],['city','city'],['province','province'],['postalCode','postal_code'],['tariff','current_tariff']];
   const localStatus = {ACTIVO:'active',INACTIVO:'inactive',ARCHIVADO:'archived'};
-  function compare(local, central, holders) {
+  const captions = Object.freeze({
+    invalid:'CUPS no identificable', suffix:'Misma base de CUPS, sufijo distinto o ausente (sin confirmar)',
+    ambiguous:'Más de una ficha central candidata', missing:'Sin candidato visible en la base central',
+    ownerMissing:'Titular no comprobable', owner:'Titular o identificador de titular',
+    supply:'Identificador interno del suministro', status:'Estado', archiveStatus:'Solo estado de la copia archivada',
+    address:'Dirección', city:'Localidad', province:'Provincia', postalCode:'Código postal',
+    tariff:'Tarifa', P1:'Potencia P1', P2:'Potencia P2', P3:'Potencia P3',
+    P4:'Potencia P4', P5:'Potencia P5', P6:'Potencia P6',
+  });
+  function compare(local, central, holders, { archive = false } = {}) {
     const holderById = new Map(holders.map(row=>[row.id,row]));
-    const supplies = new Map();
+    const supplies = new Map(), stems = new Map();
     for (const row of central) {
       const match = cups(row.cups);
-      if (match) supplies.set(match, supplies.has(match) ? null : row);
+      if (!match) continue;
+      supplies.set(match, supplies.has(match) ? null : row);
+      const stem = match.slice(0,20);
+      stems.set(stem,(stems.get(stem)||0)+1);
     }
-    const result = {match:0, review:0, absent:0};
+    const result = {match:0, review:0, absent:0, reasons:{}};
+    const count = (category, reasons) => {
+      result[category]++;
+      for (const reason of reasons) result.reasons[reason]=(result.reasons[reason]||0)+1;
+    };
     for (const row of local) {
       const id = cups(row?.cups);
-      if (!id) { result.review++; continue; }
-      if (!supplies.has(id)) { result.absent++; continue; }
-      const supply = supplies.get(id), holder = holderById.get(supply?.holder_id);
+      if (!id) { count('review',['invalid']); continue; }
+      if (!supplies.has(id)) {
+        const candidates=stems.get(id.slice(0,20))||0;
+        if (candidates===1) count('review',['suffix']);
+        else if (candidates>1) count('review',['ambiguous']);
+        else count('absent',['missing']);
+        continue;
+      }
+      const supply = supplies.get(id);
+      if (!supply) { count('review',['ambiguous']); continue; }
+      const holder = holderById.get(supply.holder_id);
       const localHolder = clean(row.holder || row.company);
-      if (!supply || !holder || !localHolder || localHolder !== clean(holder.legal_name) ||
-          (row.holderId && row.holderId !== holder.id) || (row.supplyId && row.supplyId !== supply.id) ||
-          localStatus[clean(row.status).toUpperCase()] !== supply.status ||
-          fields.some(([a,b]) => clean(row[a]) !== clean(supply[b])) ||
-          ['P1','P2','P3','P4','P5','P6'].some(p => number(row[p.toLowerCase()] ?? row.contractedPower?.[p]) !== number(supply.contracted_power_kw?.[p]))) {
-        result.review++;
-      } else result.match++;
+      const reasons = [];
+      if (!holder || !localHolder || !clean(holder.legal_name)) reasons.push('ownerMissing');
+      else if (localHolder !== clean(holder.legal_name) || (row.holderId && row.holderId !== holder.id)) reasons.push('owner');
+      if (row.supplyId && row.supplyId !== supply.id) reasons.push('supply');
+      for (const [a,b] of fields) if (clean(row[a]) !== clean(supply[b])) reasons.push(a);
+      for (const p of ['P1','P2','P3','P4','P5','P6']) {
+        if (number(row[p.toLowerCase()] ?? row.contractedPower?.[p]) !== number(supply.contracted_power_kw?.[p])) reasons.push(p);
+      }
+      const status = localStatus[clean(row.status).toUpperCase()];
+      if (status !== supply.status) reasons.push(archive && status === 'archived' && !reasons.length ? 'archiveStatus' : 'status');
+      count(reasons.length?'review':'match',reasons);
     }
     return result;
   }
@@ -90,13 +118,26 @@
       all('holders','id,legal_name'),
     ]);
     if (storage.getItem(sessionKey) !== sessionRaw || localKeys.some((k,i)=>storage.getItem(k)!==localRaw[i])) throw new Error('changed');
-    return local.map(rows=>compare(rows,central,holders));
+    return local.map((rows,index)=>compare(rows,central,holders,{archive:index===1}));
   }
   if (typeof module !== 'undefined' && module.exports) { module.exports={compare,read}; return; }
   const doc = root.document;
   const el = id=>doc.getElementById(id);
   const show = counts => counts.match+' coinciden en los campos comprobados · '+counts.review+
     ' con diferencias o sin identificar · '+counts.absent+' no visibles en Supabase';
+  function showReasons(target, reasons) {
+    const items = Object.entries(captions).filter(([id])=>reasons[id]).map(([id,label])=>{
+      const li=doc.createElement('li');
+      li.textContent=label+': '+reasons[id];
+      return li;
+    });
+    if (!items.length) {
+      const li=doc.createElement('li');
+      li.textContent='Sin motivos pendientes en los campos comprobados.';
+      items.push(li);
+    }
+    el(target).replaceChildren(...items);
+  }
   el('compare').addEventListener('click',async ()=>{
     el('compare').disabled=true;
     el('comparison').hidden=true;
@@ -105,6 +146,8 @@
       const [master,archive]=await read(root.localStorage, root.fetch.bind(root));
       el('comp-master').textContent=show(master);
       el('comp-archive').textContent=show(archive);
+      showReasons('details-master',master.reasons);
+      showReasons('details-archive',archive.reasons);
       el('compare-status').textContent='Cotejo terminado. No se ha modificado nada.';
       el('comparison').hidden=false;
     } catch (error) {
