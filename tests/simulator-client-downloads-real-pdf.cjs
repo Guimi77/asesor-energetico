@@ -34,15 +34,15 @@ const html='<!doctype html><meta charset="utf-8"><style>.hidden,[hidden]{display
   }else await p.goto(origin+'/');
   // Use the existing loader's supported preloaded-library path, not a generator mock.
   await p.addScriptTag({content:fs.readFileSync(runtime,'utf8')});
-  await p.evaluate(()=>{window.ibtCurrentProfile={id:'synthetic-admin',role:'admin',active:true};window.ibtSupabase={rpc:async name=>{if(name==='get_sea_tariff_catalog')return {data:[],error:null};throw Error('Unexpected database write');}};window.qaErrors=[];addEventListener('error',e=>qaErrors.push(e.message));});
-  for(const f of ['history-pdf-report.js','simulator-core.js','simulator-offer-input.js','simulator-invoice-adapter.js','simulator-sips-parser.js','simulator-client-report.js','simulator-client-pdf.js','simulator-documents-ui.js','simulator-tariff-ui.js','simulator-ui.js'])await p.addScriptTag({content:source(f)});
+  await p.evaluate(()=>{window.ibtCurrentProfile={id:'synthetic-admin',role:'admin',active:true};window.ibtSupabase={from:table=>({select:()=>({order:async()=>({data:table==='fenie_fixed_tariff_versions'?[{state:'active',effective_from:'2026-01-01',offers:[{offer:'2.0TD:Fijo Energético 1P',until:'2027-12-31',power:[.1,.02],energy:[.12,.12,.12]}]}]:[],error:null})})}),rpc:async name=>{if(name==='get_sea_tariff_catalog')return {data:[],error:null};throw Error('Unexpected database write');}};window.qaErrors=[];addEventListener('error',e=>qaErrors.push(e.message));});
+  for(const f of ['history-pdf-report.js','simulator-core.js','simulator-offer-input.js','simulator-invoice-adapter.js','simulator-sips-parser.js','simulator-client-report.js','simulator-client-pdf.js','simulator-documents-ui.js','simulator-tariff-ui.js','simulator-fenie-catalog.js','simulator-fenie-scenario.js','simulator-ui.js','simulator-fenie-ui.js'])await p.addScriptTag({content:source(f)});
   await p.click('#simuladorNav');await p.selectOption('#simPriceSource','manual');
   for(let i=0;i<2;i++){await p.fill('#sim-power-'+i+'-baseInput',i?'.02':'.1');await p.fill('#sim-power-'+i+'-fee','2');}
   await p.fill('#sim-energy-0-baseInput','.1');await p.fill('#sim-energy-0-fee','10');
   await p.fill('#simClientName','CLIENTE DE EJEMPLO (DATOS FICTICIOS)');
   await p.check('#simClientReviewed');
   async function download(button,filename){
-   const event=p.waitForEvent('download');await p.click(button);const d=await event;assert.equal(d.suggestedFilename(),filename==='comparison.pdf'?'Comparativa '+cups+'.pdf':'Comparativa.pdf');await d.saveAs(path.join(out,filename));
+   const event=p.waitForEvent('download');await p.click(button);const d=await event;assert.equal(d.suggestedFilename(),filename!=='prices.pdf'?'Comparativa '+cups+'.pdf':'Comparativa.pdf');await d.saveAs(path.join(out,filename));
    const bytes=fs.readFileSync(path.join(out,filename));assert.equal(bytes.subarray(0,5).toString(),'%PDF-');assert.ok(bytes.length>10000);assert.doesNotMatch(bytes.toString('latin1'),/commission|Comisiones|ENEMIGO|Precio base|Sin FEE/);
    return bytes.toString('latin1');
   }
@@ -53,7 +53,25 @@ const html='<!doctype html><meta charset="utf-8"><style>.hidden,[hidden]{display
   await p.fill('#simClientName','CLIENTE DE EJEMPLO (DATOS FICTICIOS)');await p.check('#simClientReviewed');
   const comparison=await download('#simComparePdf','comparison.pdf');assert.doesNotMatch(comparison,/SYNTHETIC-REF|Factura de referencia|Mismos consumos/);assert.match(comparison,/Anual estimado/);assert.ok(comparison.includes(cups));assert.match(comparison,/Tu electricidad/);assert.match(comparison,/COSTE ACTUAL/);assert.match(comparison,/COSTE PROPUESTO/);assert.doesNotMatch(comparison,/COMPARATIVA (CON|SIN) AHORRO/);assert.match(comparison,/Desglose del coste/);
   console.log('PASS actual comparison PDF download with independent annual and last-invoice savings');
+  await p.selectOption('#simProvider','FENIE');
+  await p.fill('#simDate','2026-12-17');
+  await p.fill('#simFenieFeeTrialRate','2.5');
+  await p.click('#simCalculate');
+  await p.waitForFunction(()=>document.querySelector('#simValidationStatus').textContent.includes('Comisión incluida solo en energía'));
+  assert.equal(await p.locator('#fenieScenario').count(),0);
+  await p.check('#simClientReviewed');
+  const fenie=await download('#simComparePdf','fenie-comparison.pdf');
+  assert.match(fenie,/Comercializadora propuesta:/);
+  assert.match(fenie,/Energético 1P/);
+  assert.match(fenie,/0,122500/);
+  assert.match(fenie,/0,100000/);
+  assert.doesNotMatch(fenie,/comisi[oó]n|0,120000/i);
+  await p.check('#simClientReviewed');
+  const feniePrices=await download('#simPricesPdf','fenie-prices.pdf');
+  assert.match(feniePrices,/0,122500/);
+  assert.doesNotMatch(feniePrices,/COSTE ACTUAL|comisi[oó]n/i);
+  console.log('PASS actual Feníe PDFs with and without savings; final energy prices and unchanged power');
   assert.equal(await p.evaluate(()=>typeof EBTSipsOcr),'undefined');assert.equal(requests.some(r=>/tesseract|tessdata/i.test(r)),false);assert.deepEqual(unexpected,[]);assert.deepEqual(await p.evaluate(()=>qaErrors),[]);
-  fs.writeFileSync(path.join(out,'download-verification.json'),JSON.stringify({synthetic:true,downloads:2,unexpectedRequests:0,ocrResourcesRequested:0,usesExistingPdfLoader:true,requests},null,2));
+  fs.writeFileSync(path.join(out,'download-verification.json'),JSON.stringify({synthetic:true,downloads:4,unexpectedRequests:0,ocrResourcesRequested:0,usesExistingPdfLoader:true,requests},null,2));
  }finally{await c.close();await browser.close();await new Promise(resolve=>server.close(resolve));}
 })().catch(e=>{console.error(e);process.exitCode=1;});

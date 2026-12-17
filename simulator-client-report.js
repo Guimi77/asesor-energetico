@@ -44,7 +44,8 @@ function build({quote,identity={},annual,lastInvoice,kind='prices',validUntil=''
    rates[k]=view.rows[k].map(r=>({period:r.period,price:r.proposedPrice}));
  }
  const cups=clean(identity.cups),model={schema:'ebt-client-offer-v1',kind,date:input.date,validUntil:validUntil||tariff.until||null,
-   identity:{name:clean(identity.name),cups,address:clean(identity.address)},access:input.access,offer:clean(input.offer),
+   identity:{name:clean(identity.name),cups,address:clean(identity.address)},access:input.access,offer:clean(tariff.sourceType==='fenie_fixed'?tariff.publicOffer:input.offer),
+   ...(tariff.sourceType==='fenie_fixed'?{retailer:'Feníe Energía'}:{}),
    rates,units:{power:'EUR_KW_DAY',energy:'EUR_KWH'},priceState:tariff.sourceType==='declared'?'pending_commercial_review':'catalog_validated',
    scope:'Potencia y energ\u00eda. No incluye impuestos, alquiler, servicios, excesos ni energ\u00eda reactiva.',
    notes:['Precios finales ofertados. La contrataci\u00f3n requiere confirmaci\u00f3n comercial.']};
