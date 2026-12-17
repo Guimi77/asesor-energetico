@@ -27,7 +27,7 @@ function run(values, denied = false) {
   const output = Object.fromEntries([...elements].map(([key,node])=>[key,node.textContent]));
   return output;
 }
-test('local-only review displays counts, not content, and cannot request network', () => {
+test('local-only review displays counts, not content, without requesting network', () => {
   const out = run({[master]:'[{"holder":"TEST-SENSITIVE-MARKER"}, {}]',[archive]:'[]',[audit]:'[{}]'});
   assert.equal(out.master,'2');
   assert.equal(out.archive,'0');
@@ -35,9 +35,12 @@ test('local-only review displays counts, not content, and cannot request network
   assert.doesNotMatch(JSON.stringify(out),/TEST-SENSITIVE-MARKER/);
   assert.match(out.status,/cotejarla/);
   assert.match(html,/default-src 'none';/);
-  assert.match(html,/connect-src 'none';/);
+  assert.match(html,/connect-src https:\/\/rxvowuswudutuaajkcky\.supabase\.co;/);
   assert.ok(html.includes("'sha256-"+createHash('sha256').update(code).digest('base64')+"'"));
-  assert.equal([...html.matchAll(/<script\b/g)].length,1);
+  assert.equal([...html.matchAll(/<script\b/g)].length,2);
+  const external = fs.readFileSync(path.join(__dirname,'..','revisar-maestro-central.js'));
+  const hash = 'sha256-'+createHash('sha256').update(external).digest('base64');
+  assert.ok(html.includes('integrity="'+hash+'"') && html.includes("'"+hash+"'"));
   assert.doesNotMatch(code,/\.setItem\(|\.removeItem\(|\.clear\(|\bfetch\(|\bsendBeacon\(/);
 });
 test('distinguishes no copy, unexpected data format, and inaccessible storage',()=>{

@@ -1,0 +1,53 @@
+'use strict';
+const assert=require('node:assert/strict');
+const test=require('node:test');
+const {compare,read}=require('../revisar-maestro-central.js');
+const id='00000000-0000-0000-0000-000000000033';
+const holder='00000000-0000-0000-0000-000000000022';
+const local={cups:'ES0000000000000001AA',holder:'TITULAR SINTÉTICO',holderId:holder,status:'ACTIVO',p1:'3,5',address:'VIA_TEST_NO_REAL',holderBankAccount:'DATO SOLO LOCAL'};
+const central={id,cups:local.cups,holder_id:holder,status:'active',contracted_power_kw:{P1:3.5},address:local.address};
+const owners=[{id:holder,legal_name:local.holder}];
+test('compares exact identity and basic fields, preserving disagreement and unknown status',()=>{
+  assert.deepEqual(compare([local,{...local,p1:'4'},{...local,cups:local.cups+'0F'},{}],[central],owners),{match:1,review:2,absent:1});
+  assert.equal(compare([local],[central,central],owners).review,1);
+  assert.equal(compare([local],[central],[]).review,1);
+  assert.equal(compare([{...local,status:'ARCHIVADO'}],[central],owners).review,1);
+  assert.doesNotMatch(JSON.stringify(compare([local],[central],owners)),/DATO SOLO LOCAL|TITULAR/);
+});
+function mock(role='admin',mutate=false) {
+  const localKeys=['ibt-energy-master-v1','ibt-energy-master-legacy-archive-v1'];
+  const sessionKey='sb-rxvowuswudutuaajkcky-auth-token',db=new Map([[sessionKey,JSON.stringify({access_token:'synthetic'})],[localKeys[0],JSON.stringify([local])]]);
+  const calls=[];
+  const request=async (url,options)=>{
+    assert.equal(url.origin,'https://rxvowuswudutuaajkcky.supabase.co');
+    assert.equal(options.method,'GET');
+    assert.equal(options.redirect,'error');
+    assert.equal(options.headers.Authorization,'Bearer synthetic');
+    assert.doesNotMatch(url.href.toUpperCase(),/ES000|TITULAR|DATO/);
+    const path=url.pathname.split('/').pop();
+    calls.push(path);
+    let response;
+    if(path==='user') response={id};
+    else if(path==='profiles') response=[{id,role,active:true}];
+    else if(url.searchParams.has('id')) response=[];
+    else if(path==='supplies') response=[central];
+    else if(path==='holders') response=owners;
+    else assert.fail();
+    if(mutate && path==='supplies')db.set(sessionKey,'{}');
+    return {ok:true,json:async()=>response};
+  };
+  return {storage:Object.freeze({getItem:k=>db.get(k)??null}),request,calls};
+}
+test('checks active internal profile; paginates without transmitting local identifiers',async ()=>{
+  const m=mock();
+  assert.deepEqual(await read(m.storage,m.request),[{match:1,review:0,absent:0},{match:0,review:0,absent:0}]);
+  assert.equal(m.calls.filter(path=>path==='supplies').length,2);
+  assert.equal(m.calls.filter(path=>path==='holders').length,2);
+});
+test('does not access data for clients, or report after a session change',async ()=>{
+  const m=mock('client');
+  await assert.rejects(read(m.storage,m.request),/role/);
+  assert.deepEqual(m.calls,['user','profiles']);
+  const n=mock('admin',true);
+  await assert.rejects(read(n.storage,n.request),/changed/);
+});
