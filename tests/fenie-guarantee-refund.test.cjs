@@ -198,7 +198,7 @@ async function persistSynthetic(d,role='admin'){
   const row=parser.parse(d,file),calls=[];
   const ctx={window:{IBTFenieParser:parser,IBT_PARSER_VERSION:'app-test',ibtCurrentProfile:{role},
     ibtSupabase:{rpc:async(name,args)=>{calls.push({name,payload:plain(args.p_payload)});return {data:{ok:true,mode:'inserted'}};}}},
-    document:{querySelector:()=>null},console,data:d,main:{status:row.readOk?'Correcta':'Error',balance:row.balanced?'OK':'ERROR',...row}};
+    document:{querySelector:()=>null},console,data:d,main:{matched:true,blocked:false,...row}};
   vm.createContext(ctx);
   vm.runInContext(prefix+'\nreadPdf=async()=>data;waitForMainRow=async()=>main;globalThis.persist=persistOne;',ctx);
   return {result:await ctx.persist(file),calls};

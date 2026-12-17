@@ -187,7 +187,15 @@ check('PDF selection wins over an in-flight automatic history load',async page=>
 });
 check('real client action menu contains one working simulation button and closes on click',async page=>{
   for(const role of ['admin','staff']){
-    await page.evaluate(role=>{window.ibtCurrentProfile={id:'synthetic-'+role,role,active:true};window.dispatchEvent(new Event('ibt-role-changed'));},role);
+    await page.evaluate(role=>{
+      window.ibtCurrentProfile={id:'synthetic-'+role,role,active:true};
+      window.dispatchEvent(new CustomEvent('ibt-role-changed',{detail:{profile:window.ibtCurrentProfile}}));
+      // The new staff session must load its own central snapshot, not inherit
+      // the previous user's browser cache.
+      window.EnergyMaster.replaceActiveFromCentral([{cups:window.qa.cups,supplyId:'synthetic-supply',
+        clientId:'synthetic-client',holderId:'synthetic-holder',client:'CLIENTE SINTETICO',
+        holder:'TITULAR SINTETICO',tariff:'2.0TD',p1:4,p2:4}]);
+    },role);
     await page.click('[data-view="clientes"]');
     const button=page.locator('#companyGrid .client-actions-menu .sim-supply');await button.waitFor({state:'attached'});
     assert.equal(await page.locator('#companyGrid .supply-action-column > .sim-supply').count(),0);
@@ -295,7 +303,7 @@ check('invalid detail replaces old success with a rejection, never invented amou
 (async()=>{
   const browser=await chromium.launch({headless:true,executablePath:process.env.EBT_CHROMIUM_PATH||undefined});let failed=0;
   try{for(const entry of cases){
-    const context=await browser.newContext({viewport:{width:1280,height:900}});await context.route('**/*',route=>route.abort());
+    const context=await browser.newContext({bypassCSP:true,viewport:{width:1280,height:900}});await context.route('**/*',route=>route.abort());
     const page=await context.newPage();page.setDefaultTimeout(5000);
     try{
       await page.setContent(html);await page.evaluate(bootstrap);

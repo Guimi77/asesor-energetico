@@ -67,12 +67,12 @@
     'Importe total':{ca:'Import total',en:'Total amount'},
     'Facturación analizada':{ca:'Facturació analitzada',en:'Analysed billing'},
     'Cargar facturas':{ca:'Carregar factures',en:'Upload invoices'},
-    'Arrastra aquí los PDF o selecciónalos. Los documentos se procesan únicamente en este navegador y no se almacenan.':{ca:"Arrossega aquí els PDF o selecciona'ls. Els documents es processen únicament en aquest navegador i no s'emmagatzemen.",en:'Drag the PDFs here or select them. Documents are processed only in this browser and are not stored.'},
+    "Arrastra aquí los PDF o selecciónalos. La lectura se hace en tu navegador. Si se guarda una factura validada en el histórico, su PDF original puede archivarse de forma privada en Supabase.":{ca:"Arrossega aquí els PDF o selecciona’ls. La lectura es fa al navegador. Si es desa una factura validada a l’històric, el PDF original es pot arxivar de manera privada a Supabase.",en:"Drop or select the PDFs. Reading happens in your browser. If a validated invoice is saved to history, its original PDF can be archived privately in Supabase."},
     'Cargar facturas PDF':{ca:'Carregar factures PDF',en:'Upload PDF invoices'},
     'Exportar informe Excel':{ca:'Exportar informe Excel',en:'Export Excel report'},
     '▤ Exportar informe Excel':{ca:'▤ Exportar informe Excel',en:'▤ Export Excel report'},
     'Limpiar análisis':{ca:"Netejar l'anàlisi",en:'Clear analysis'},
-    '● Procesado local · los PDF no salen de tu equipo ni se almacenan':{ca:"● Processament local · els PDF no surten del teu equip ni s'emmagatzemen",en:'● Local processing · PDFs never leave your device and are not stored'},
+    "● Lectura local · archivo privado de PDF originales validados en Supabase":{ca:"● Lectura local · arxiu privat dels PDF originals validats a Supabase",en:"● Local reading · private storage of validated original PDFs in Supabase"},
     'Detalle':{ca:'Detall',en:'Detail'},
     'Facturas analizadas':{ca:'Factures analitzades',en:'Analysed invoices'},
     'Lectura y avisos se muestran por separado':{ca:'La lectura i els avisos es mostren per separat',en:'Reading status and alerts are shown separately'},
@@ -135,7 +135,7 @@
     'Añade un cliente o importa el maestro.':{ca:'Afegeix un client o importa el mestre.',en:'Add a client or import the master data.'},
 
     'Histórico energético':{ca:'Històric energètic',en:'Energy history'},
-    'Aquí se conservan únicamente datos estructurados por CUPS y periodo. Los PDF se procesan localmente y no se almacenan.':{ca:"Aquí només es conserven dades estructurades per CUPS i període. Els PDF es processen localment i no s'emmagatzemen.",en:'Only structured data by CUPS and period is kept here. PDFs are processed locally and are not stored.'},
+    "El histórico conserva datos estructurados por CUPS y periodo. Los PDF originales vinculados a facturas validadas pueden archivarse de forma privada en Supabase.":{ca:"L’històric conserva dades estructurades per CUPS i període. Els PDF originals vinculats a factures validades es poden arxivar de manera privada a Supabase.",en:"History keeps structured data by CUPS and period. Original PDFs linked to validated invoices can be archived privately in Supabase."},
     'Cargando histórico estructurado…':{ca:"Carregant l'històric estructurat…",en:'Loading structured history…'},
 
     'Administración':{ca:'Administració',en:'Administration'},
@@ -576,7 +576,7 @@
 
   Object.assign(CATALOG,{
     'Crea tu cuenta. El rol se asigna de forma segura desde Supabase según las reglas de acceso internas.':{ca:"Crea el teu compte. El rol s'assigna de manera segura des de Supabase segons les regles internes d'accés.",en:'Create your account. The role is assigned securely from Supabase according to internal access rules.'},
-    'Puedes cargar PDF sueltos, seleccionar una carpeta completa o arrastrar directamente la carpeta al recuadro. Se leerán todos los PDF que contenga, también los de sus subcarpetas. Los documentos se procesan únicamente en este navegador y no se almacenan.':{ca:"Pots carregar PDF solts, seleccionar una carpeta completa o arrossegar directament la carpeta al requadre. Es llegiran tots els PDF que contingui, també els de les subcarpetes. Els documents es processen únicament en aquest navegador i no s'emmagatzemen.",en:'You can upload individual PDFs, select a full folder or drag the folder directly into the upload area. All PDFs inside it, including subfolders, will be read. Documents are processed only in this browser and are not stored.'},
+    "Puedes cargar PDF sueltos o una carpeta, incluidas sus subcarpetas. La lectura se hace en tu navegador. Si se guarda una factura validada en el histórico, su PDF original puede archivarse de forma privada en Supabase.":{ca:"Pots carregar PDF solts o una carpeta, amb les seves subcarpetes. La lectura es fa al navegador. Si es desa una factura validada a l’històric, el PDF original es pot arxivar de manera privada a Supabase.",en:"Upload individual PDFs or a folder, including its subfolders. Reading happens in your browser. If a validated invoice is saved to history, its original PDF can be archived privately in Supabase."},
     'Aquí se conservan únicamente datos estructurados por CUPS y periodo: consumos, precios, potencias, tarifas, maxímetros, excesos, reactiva, recargos, impuestos, cambios y actuaciones. Los PDF no se almacenan.':{ca:"Aquí només es conserven dades estructurades per CUPS i període: consums, preus, potències, tarifes, maxímetres, excessos, reactiva, recàrrecs, impostos, canvis i actuacions. Els PDF no s'emmagatzemen.",en:'Only structured data by CUPS and period is kept here: consumption, prices, power, tariffs, maximum demand, excesses, reactive energy, surcharges, taxes, changes and actions. PDFs are not stored.'},
     'Piloto GRUPO XTRA · histórico estructurado':{ca:'Pilot GRUP XTRA · històric estructurat',en:'XTRA GROUP pilot · structured history'},
     'No hay alertas en este estado. Desde':{ca:'No hi ha alertes en aquest estat. Des de',en:'There are no alerts in this status. From'},
@@ -642,7 +642,122 @@
     }
   };
 
+  Object.assign(CATALOG,{
+    "Buscar mejor oferta":{"ca": "Cerca la millor oferta", "en": "Find the best offer"},
+    "Usar oferta":{"ca": "Fes servir l’oferta", "en": "Use offer"},
+    "Comercializadora":{"ca": "Comercialitzadora", "en": "Supplier"},
+    "Oferta":{"ca": "Oferta", "en": "Offer"},
+    "Potencia/año":{"ca": "Potència/any", "en": "Power/year"},
+    "Energía/año":{"ca": "Energia/any", "en": "Energy/year"},
+    "Total/año":{"ca": "Total/any", "en": "Total/year"},
+    "Ahorro/año":{"ca": "Estalvi/any", "en": "Savings/year"},
+    "Selección":{"ca": "Selecció", "en": "Selection"},
+    "Compara los fijos vigentes de SEA y Feníe con los consumos anuales por periodo y los precios de referencia de la factura.":{"ca": "Compara les tarifes fixes vigents de SEA i Feníe amb els consums anuals per període i els preus de referència de la factura.", "en": "Compare current SEA and Feníe fixed rates against annual consumption by period and the reference invoice rates."},
+    "Buscando fijos vigentes de SEA y Feníe…":{"ca": "Cercant tarifes fixes vigents de SEA i Feníe…", "en": "Finding current SEA and Feníe fixed rates…"},
+    "No hay ofertas fijas vigentes que cumplan las condiciones con estos datos.":{"ca": "No hi ha ofertes de preu fix vigents que compleixin les condicions amb aquestes dades.", "en": "No current fixed-rate offers meet the conditions for these inputs."},
+    "No se pudieron consultar los catálogos de SEA y Feníe. Vuelve a probar.":{"ca": "No s’han pogut consultar els catàlegs de SEA i Feníe. Torna-ho a provar.", "en": "Neither the SEA nor the Feníe catalogue could be loaded. Try again."},
+    "Carga y aplica los datos de la factura antes de buscar.":{"ca": "Carrega i aplica les dades de la factura abans de cercar.", "en": "Load and apply the invoice data before searching."},
+    "Indica el consumo anual por periodos. Una factura parcial o un total anual sin reparto no bastan.":{"ca": "Indica el consum anual per períodes. Una factura parcial o un total anual sense repartiment no basten.", "en": "Enter annual consumption by period. A partial invoice or an annual total without a breakdown is not enough."},
+    "El total anual no coincide con la suma de los periodos.":{"ca": "El total anual no coincideix amb la suma dels períodes.", "en": "The annual total does not match the sum of the periods."},
+    "Indica una fecha de oferta válida.":{"ca": "Indica una data d’oferta vàlida.", "en": "Enter a valid offer date."},
+    "Completa la potencia contratada de todos los periodos.":{"ca": "Completa la potència contractada de tots els períodes.", "en": "Enter the contracted power for every period."},
+    "Las potencias contratadas no son compatibles con la tarifa de acceso indicada.":{"ca": "Les potències contractades no són compatibles amb la tarifa d’accés indicada.", "en": "The contracted power does not match the selected access tariff."},
+    "Esta tarifa de acceso no tiene ofertas fijas comparables.":{"ca": "Aquesta tarifa d’accés no té ofertes fixes comparables.", "en": "This access tariff has no comparable fixed-rate offers."},
+    "Sin una versión fija activa y vigente.":{"ca": "Sense una versió fixa activa i vigent.", "en": "No active, applicable fixed-rate version."},
+    "Falta el reparto anual acreditado en las dos franjas Feníe.":{"ca": "Falta el repartiment anual acreditat de les dues franges de Feníe.", "en": "A verified yearly breakdown for both Feníe time bands is missing."},
+    "FEE indicado no válido.":{"ca": "El FEE indicat no és vàlid.", "en": "The entered fee is invalid."},
+    "Resultado fuera de rango.":{"ca": "Resultat fora de rang.", "en": "Result out of range."}
+  });
+
+  const rankingPhrases=[
+    [
+      "Comparativa incompleta: no se pudo consultar ",
+      "Comparativa incompleta: no s’ha pogut consultar ",
+      "Incomplete comparison: could not load "
+    ],
+    [
+      "No hay ofertas comparables en los catálogos consultados.",
+      "No hi ha ofertes comparables als catàlegs consultats.",
+      "No comparable offers in the catalogues that loaded."
+    ],
+    [
+      "Menor coste entre las ofertas comparadas:",
+      "Cost més baix entre les ofertes comparades:",
+      "Lowest cost among the offers compared:"
+    ],
+    [
+      "Ahorro no calculado: faltan precios actuales en algún periodo con consumo o potencia.",
+      "Estalvi no calculat: falten preus actuals en qualque període amb consum o potència.",
+      "Savings not calculated: current prices are missing in a period with consumption or contracted power."
+    ],
+    [
+      "Ahorro estimado:",
+      "Estalvi estimat:",
+      "Estimated savings:"
+    ],
+    [
+      " frente a ",
+      " davant ",
+      " vs "
+    ],
+    [
+      " a los precios de referencia.",
+      " als preus de referència.",
+      " at the reference rates."
+    ],
+    [
+      "Con los precios actuales proyectados sale ",
+      "Amb els preus actuals projectats surt ",
+      "At projected current prices this is "
+    ],
+    [
+      " más cara.",
+      " més cara.",
+      " more expensive."
+    ],
+    [
+      "No hay ofertas comparables de la otra comercializadora con estos datos.",
+      "No hi ha ofertes comparables de l’altra comercialitzadora amb aquestes dades.",
+      "The other supplier has no comparable offers for these inputs."
+    ],
+    [
+      "Mismos kW y kWh anuales. Solo energía y potencia, sin impuestos, alquiler ni servicios.",
+      "Mateixos kW i kWh anuals. Només energia i potència, sense impostos, lloguer ni serveis.",
+      "Same kW and annual kWh. Energy and power only, excluding taxes, meter rental and services."
+    ],
+    [
+      "SEA: los FEE no informados se calculan a cero; confirma el precio final antes de contratar.",
+      "SEA: els FEE que falten es calculen a zero; confirma el preu final abans de contractar.",
+      "SEA: missing fees are treated as zero; confirm the final price before signing."
+    ],
+    [
+      "Se aplican los precios unitarios de referencia al consumo anual; no es el gasto anual histórico.",
+      "S’apliquen els preus unitaris de referència al consum anual; no és la despesa anual històrica.",
+      "Reference unit prices are applied to annual consumption; this is not historical yearly spend."
+    ],
+    [
+      " seleccionada. Total anual estimado:",
+      " seleccionada. Total anual estimat:",
+      " selected. Estimated annual total:"
+    ],
+    [
+      "Los FEE que faltaban se han dejado a cero para esta simulación.",
+      "Els FEE que faltaven s’han deixat a zero per a aquesta simulació.",
+      "Missing fees were set to zero for this simulation."
+    ],
+    [
+      "/año",
+      "/any",
+      "/year"
+    ]
+  ];
+  const rankText=(s,lang)=>rankingPhrases.reduce((result,[es,ca,en])=>result.replaceAll(es,lang==='ca'?ca:en),s);
+
   const PATTERNS=[
+    {re:/^(?:Comparativa incompleta:|Menor coste entre las ofertas comparadas:|Mismos kW y kWh|(?:SEA|Feníe) · .+ seleccionada\. Total anual estimado:).+$/,ca:m=>rankText(m[0],'ca'),en:m=>rankText(m[0],'en')},
+    {re:/^Ofertas no comparadas \((\d+)\)$/,ca:m=>'Ofertes no comparades ('+m[1]+')',en:m=>'Offers not compared ('+m[1]+')'},
+    {re:/^((?:SEA|Feníe) · .+?): (.+)$/,ca:m=>m[1]+': '+translateString(m[2],'ca'),en:m=>m[1]+': '+translateString(m[2],'en')},
+    {re:/^Más de (.+) kWh\/año: consultar autorización a SEA para el consumo o agrupación\.$/,ca:m=>'Més de '+m[1]+' kWh/any: consulta l’autorització de SEA per al consum o l’agrupació.',en:m=>'Above '+m[1]+' kWh/year: confirm SEA authorisation for the consumption or group.'},
     {re:/^(\d+) cliente(?:s)? · (\d+) titular(?:es)? · (\d+) CUPS$/,ca:m=>m[1]+' '+(m[1]==='1'?'client':'clients')+' · '+m[2]+' '+(m[2]==='1'?'titular':'titulars')+' · '+m[3]+' CUPS',en:m=>m[1]+' '+(m[1]==='1'?'client':'clients')+' · '+m[2]+' '+(m[2]==='1'?'account holder':'account holders')+' · '+m[3]+' CUPS'},
     {re:/^(\d+) clientes legales · (\d+) titular(?:es)? · (\d+) suministro(?:s)?$/,ca:m=>m[1]+' clients legals · '+m[2]+' '+(m[2]==='1'?'titular':'titulars')+' · '+m[3]+' '+(m[3]==='1'?'subministrament':'subministraments'),en:m=>m[1]+' legal clients · '+m[2]+' '+(m[2]==='1'?'account holder':'account holders')+' · '+m[3]+' '+(m[3]==='1'?'supply point':'supply points')},
     {re:/^(\d+) titular(?:es)? · (\d+) suministro(?:s)?$/,ca:m=>m[1]+' '+(m[1]==='1'?'titular':'titulars')+' · '+m[2]+' '+(m[2]==='1'?'subministrament':'subministraments'),en:m=>m[1]+' '+(m[1]==='1'?'account holder':'account holders')+' · '+m[2]+' '+(m[2]==='1'?'supply point':'supply points')},

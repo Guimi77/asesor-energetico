@@ -28,8 +28,8 @@ test('main parser routes Iberdrola before legacy formats and before FENIE OCR fa
   const fileRoute=app.indexOf('window.IBTIberdrolaParser?.detect?.(original)');
   const ocr=app.indexOf('const fallback=window.IBTFenieOcrFallback',fileRoute);
   assert(fileRoute>=0&&ocr>fileRoute,'Iberdrola must never enter the FENIE OCR fallback');
-  assert(app.includes("const fenie=window.IBTFenieParser")); assert(app.includes("if(fenie?.detect?.(d))return fenie.parse(d,file"));
-  assert(app.includes("if(format==='endesa')return formats.parseEndesa(d,file"));
+  assert(app.includes("const fenie=window.IBTFenieParser")); assert(app.includes("if(fenie?.detect?.(d))return markInvoiceSource(fenie.parse(d,file"));
+  assert(app.includes("if(format==='endesa')return markInvoiceSource(formats.parseEndesa(d,file"));
 });
 
 test('master and history consume the shared parser instead of duplicating Iberdrola billing rules',()=>{
@@ -46,7 +46,7 @@ test('master and history consume the shared parser instead of duplicating Iberdr
   const iberdrolaDirect=history.indexOf('iberdrola?.detect?.(source)');
   const fallbackPrepare=history.indexOf('fallback?.prepare',iberdrolaDirect);
   assert(iberdrolaDirect>=0&&fallbackPrepare>iberdrolaDirect,'Iberdrola must bypass the FENIE OCR fallback in history');
-  assert(history.includes("const validated=/Correcta/i.test(ui.status)&&ui.balance==='OK'"));
+  assert(history.includes("const validated=ui.matched===true&&ui.readOk===true&&ui.balanced===true"));
   assert(history.includes("retailer:row.retailer||'IBERDROLA CLIENTES, S.A.U.'"));
 });
 
@@ -67,7 +67,7 @@ test('Iberdrola historical persistence stays fail closed behind the validated ma
   const start=history.indexOf('async function persistOne');
   const end=history.indexOf('async function renderSummary',start);
   const persist=history.slice(start,end);
-  const crosscheck=persist.indexOf("const validated=/Correcta/i.test(ui.status)&&ui.balance==='OK'");
+  const crosscheck=persist.indexOf("const validated=ui.matched===true&&ui.readOk===true&&ui.balanced===true");
   const reject=persist.indexOf("if(!validated)return {skipped:true,reason:'crosscheck_failed'}");
   const write=persist.indexOf("supabase.rpc('upsert_xtra_energy_history_v3'");
   assert(crosscheck>=0&&reject>crosscheck&&write>reject);

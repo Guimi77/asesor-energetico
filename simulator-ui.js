@@ -360,12 +360,14 @@
    const label=row=>row.provider==='FENIE'?'Feníe':'SEA';
    const providers=new Set(results.offers.map(row=>row.provider));
    const best=results.best;
-   if(!best)text('simBestStatus','No hay ofertas fijas vigentes que cumplan las condiciones con estos datos.');
+   const incomplete=results.unavailable.length>0;
+   const warning=incomplete?'Comparativa incompleta: no se pudo consultar '+results.unavailable.join(' y ')+'. ':'';
+   if(!best)text('simBestStatus',warning+(incomplete?'No hay ofertas comparables en los catálogos consultados.':'No hay ofertas fijas vigentes que cumplan las condiciones con estos datos.'));
    else{
      const delta=best.annualSavings;
-     text('simBestStatus','Menor coste entre las ofertas comparadas: '+label(best)+' · '+best.name+' · '+eur(best.total)+'/año. '+
+     text('simBestStatus',warning+'Menor coste entre las ofertas comparadas: '+label(best)+' · '+best.name+' · '+eur(best.total)+'/año. '+
        (delta===null?'Ahorro no calculado: faltan precios actuales en algún periodo con consumo o potencia.':delta>=0?'Ahorro estimado: '+eur(delta)+'/año frente a '+eur(results.baseline)+'/año a los precios de referencia.':'Con los precios actuales proyectados sale '+eur(-delta)+'/año más cara.')+
-       (providers.size<2?' No hay ofertas comparables de la otra comercializadora con estos datos.':''));
+       (!incomplete&&providers.size<2?' No hay ofertas comparables de la otra comercializadora con estos datos.':''));
    }
    if(results.offers.length){
      const note=make('p','Mismos kW y kWh anuales. Solo energía y potencia, sin impuestos, alquiler ni servicios. '+
@@ -451,10 +453,19 @@
      const {data,invalid}=collectDraft();
      if(invalid.length)throw Error(invalid[0]);
      text('simBestStatus','Buscando fijos vigentes de SEA y Feníe…');
-     const [seaCatalog,fenieVersions]=await withCatalogTimeout(Promise.all([window.IBTSeaTariffs?.refresh(),window.IBTFenieTariffs?.refresh()]));
+     const fetchCatalog=api=>withCatalogTimeout(Promise.resolve().then(()=>api?.refresh({strict:true})).then(data=>{
+       if(!Array.isArray(data))throw Error('Catálogo no disponible.');
+       return data;
+     }));
+     const [sea,fenie]=await Promise.allSettled([fetchCatalog(window.IBTSeaTariffs),fetchCatalog(window.IBTFenieTariffs)]);
      if(request!==rankingRequest||!roleOK()||!button.isConnected)return;
+     const unavailable=[...(sea.status==='rejected'?['SEA']:[]),...(fenie.status==='rejected'?['Feníe']:[])];
+     if(unavailable.length===2)throw Error('No se pudieron consultar los catálogos de SEA y Feníe. Vuelve a probar.');
      const fenieEvidence={publicCharging:$('simFeniePublicCharge')?.checked===true,commercialEnergyByOffer:window.IBTFenieTariffs?.commercialEvidence()};
-     renderBest(window.EBTBestOffer.rank({input:data,seaCatalog:seaCatalog||[],fenieVersions:fenieVersions||[],fenieEvidence}));
+     const results=window.EBTBestOffer.rank({input:data,seaCatalog:sea.value??[],fenieVersions:fenie.value??[],fenieEvidence});
+     if(sea.status==='rejected')results.excluded=results.excluded.filter(x=>x.provider!=='SEA');
+     if(fenie.status==='rejected')results.excluded=results.excluded.filter(x=>x.provider!=='FENIE');
+     renderBest({...results,unavailable});
    }catch(error){
      if(request===rankingRequest&&roleOK()&&button.isConnected)text('simBestStatus',error.message);
    }finally{
@@ -1060,9 +1071,18 @@
    if(hasPdf)throw Error('Revisa o retira las facturas pendientes antes de generar documentos.');
    const {data,invalid}=collectDraft(),tariff=fenieMode()?null:selectedPrices();
    const cups=supply?.cups||$('simCups')?.value.trim()||'';
-   let annual=dataOrigin?.annualSupplement||null;
-   if(!annual&&core().annualEvidence(data))annual={source:core().annualEvidence(data).kind==='accredited'&&!dataOrigin?.userModified?'historic_invoice_detail':'manual_annual',validationState:'reviewed',annualConfirmed:true,
-     cups,access:data.access,energy:data.energy.map(r=>r.quantity),total:data.energy.reduce((n,r)=>n+r.quantity,0),period:null};
+   const direct=core().annualEvidence(data),supplement=dataOrigin?.annualSupplement;
+   let annual=null;
+   if(direct){
+     const energy=data.energy.map(r=>r.quantity);
+     const matching=core().annualSupplementEvidence(data);
+     const sameSupplement=matching&&matching.days===direct.days&&matching.energy.every((q,i)=>q===energy[i]);
+     annual=sameSupplement?supplement:{
+       source:direct.kind==='accredited'&&!dataOrigin?.userModified?'historic_invoice_detail':'manual_annual',
+       validationState:'reviewed',annualConfirmed:true,cups,access:data.access,
+       energy,total:direct.total,days:direct.days,period:null
+     };
+   }else if(data.consumptionBasis!=='annual'&&core().annualSupplementEvidence(data))annual=supplement;
    return structuredClone({revision:calcRevision,quote:{input:data,tariff},identity:{cups,name:supply?.clientName||supply?.holderName||'',address:supply?.address||''},annual,lastInvoice:reportInvoice,invalid});
  }
  function setManualAnnual({access,energy,total}){

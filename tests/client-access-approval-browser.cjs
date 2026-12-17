@@ -8,7 +8,7 @@ const root=path.join(__dirname,'..'),read=f=>fs.readFileSync(path.join(root,f),'
  const browser=await chromium.launch({headless:true,executablePath:process.env.EBT_CHROMIUM_PATH||undefined});
  let passed=0;
  try {
-  const page=await browser.newPage();
+  const page=await browser.newPage({bypassCSP:true});
   const html=read('index.html').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'').replace(/<link\b[^>]*>/gi,'').replace(/<img\b[^>]*>/gi,'')+'<style>.hidden{display:none!important}.auth-gate{display:none}</style>';
   await page.route('**/*',r=>r.request().url()==='http://localhost/'?r.fulfill({contentType:'text/html',body:html}):r.abort());
   if(process.env.EBT_BROWSER_MEMORY_ONLY==='1')await page.setContent(html);

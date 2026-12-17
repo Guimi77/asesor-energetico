@@ -66,15 +66,17 @@ function paintVersions(){
   target.append(row);
  }
 }
-function refresh(){
- if(!internal()||!window.ibtSupabase)return Promise.resolve([]);
- if(catalogPending)return catalogPending;
+function refresh({strict=false}={}){
+ const unavailable=()=>Error('Catálogo privado Feníe no disponible.');
+ const result=p=>p.then(data=>{if(data===null&&strict)throw unavailable();return data??[];});
+ if(!internal()||!window.ibtSupabase)return result(Promise.resolve(null));
+ if(catalogPending)return result(catalogPending);
  const rev=revision,k=key();
  catalogPending=(async()=>{
   await Promise.resolve();
   try{
    const {data,error}=await table().select('id,effective_from,state,offers').order('effective_from',{ascending:false});
-   if(!same(rev,k))return [];
+   if(!same(rev,k))return null;
    if(error||!Array.isArray(data))throw Error();
    versions=data;paintVersions();calculate(false);
    return structuredClone(versions);
@@ -84,7 +86,7 @@ function refresh(){
     status('fenieAdminStatus','Catálogo privado no disponible.');
     status('fenieResult','Catálogo privado no disponible.');
    }
-   return [];
+   return null;
   }finally{
    if(same(rev,k)){
     catalogPending=false;
@@ -92,7 +94,7 @@ function refresh(){
    }
   }
  })();
- return catalogPending;
+ return result(catalogPending);
 }
 async function save(event){
  event.preventDefault();

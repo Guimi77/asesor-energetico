@@ -45,7 +45,10 @@ window.IBTParserDiagnostics={
   return out;
  }
 };
-const $=s=>document.querySelector(s);let rows=[];const money=n=>(Number(n)||0).toLocaleString('es-ES',{minimumFractionDigits:2,maximumFractionDigits:2}),cleanKey=s=>String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+const $=s=>document.querySelector(s);let rows=[],analysisByFile=new WeakMap();
+const invoiceIntegrity=()=>window.IBTInvoiceSupersession;
+const money=n=>{const amount=invoiceIntegrity()?.number(n);return amount==null?'—':amount.toLocaleString('es-ES',{minimumFractionDigits:2,maximumFractionDigits:2})};
+const optionalSum=(...values)=>{const amounts=values.map(v=>invoiceIntegrity()?.number(v)).filter(v=>v!=null);return amounts.length?amounts.reduce((sum,v)=>sum+v,0):null;};
 const finiteNumber=v=>Number.isFinite(Number(v))?Number(v):0;
 function summaryOtherValue(r,separateCompensation=false,separateDistributor=false){const hasAccounted=r?.accounted!==null&&r?.accounted!==undefined&&Number.isFinite(Number(r.accounted)),accounted=hasAccounted?Number(r.accounted):null;if(hasAccounted){let outside=finiteNumber(r?.energy)+finiteNumber(r?.power)+finiteNumber(r?.excess)+finiteNumber(r?.reactive)+finiteNumber(r?.tax)+finiteNumber(r?.vat)+finiteNumber(r?.igic);if(separateCompensation)outside+=finiteNumber(r?.compensation);if(separateDistributor)outside+=finiteNumber(r?.distributorCharges);return Math.round((accounted-outside)*100)/100}let value=finiteNumber(r?.other);if(!separateCompensation)value+=finiteNumber(r?.compensation);if(!separateDistributor)value+=finiteNumber(r?.distributorCharges);return Math.round(value*100)/100}
 const readingStatusLabel=s=>({actual:'Real confirmada',estimated:'Estimada',no_distributor_reading:'Sin lectura distribuidora',unknown:'No determinada'})[s]||'No determinada';
@@ -79,7 +82,8 @@ function parseFenie(d,file){
 function unsupportedFallback(file){return{unsupported:true,file:file?.name||'',invoiceNumber:'—',company:`No compatible · ${file?.name||'PDF'}`,cups:'',period:'—',tariff:'—',kwh:null,energy:null,power:null,excess:null,reactive:null,compensation:null,social:null,rental:null,integratorAdjustment:null,regularizationReactive:null,other:null,tax:null,vat:null,igic:null,distributorCharges:null,total:null,accounted:null,diff:null,balanced:false,readOk:false,readMessage:'Factura no compatible todavía',readingStatus:'unknown',readingSourceLabel:'',avg:null,opportunity:'Factura no compatible todavía. No se ha interpretado ni guardado ningún dato.',periods:{},contracted:{},maximeters:{},powerDetail:{reliable:false},sourceFormat:'unknown'}}
 function isSampolInvoice(d){return /SAMPOL\s+INGENIER[IÍ]A\s+Y\s+OBRAS\s*,?\s*S\.?\s*A\.?/i.test(d?.text||'')}
 function parseSampolInvoice(d,file){const parser=window.IBTSampolParser;if(parser?.detect?.(d)){const row=parser.parse(d,file,{parserVersion:PARSER_VERSION,readingClassifier:window.IBTReadingStatus?.classify});if(row)return row;}const row=unsupportedFallback(file);row.sourceFormat='sampol';row.retailer='SAMPOL ENERGIA';row.readMessage='Variante SAMPOL no compatible o parser no disponible';row.opportunity=row.readMessage;return row;}
-function parseInvoice(d,file){d=normalizePdfData(d);if(isSampolInvoice(d))return parseSampolInvoice(d,file);const uenergia=window.IBTUenergiaParser;if(uenergia?.detect?.(d))return uenergia.parse(d,file,{parserVersion:PARSER_VERSION,readingClassifier:window.IBTReadingStatus?.classify});const iberdrola=window.IBTIberdrolaParser;if(iberdrola?.detect?.(d))return iberdrola.parse(d,file,{parserVersion:PARSER_VERSION,readingClassifier:window.IBTReadingStatus?.classify});const repsol=window.IBTRepsolParser;if(repsol?.detect?.(d))return repsol.parse(d,file,{parserVersion:PARSER_VERSION,readingClassifier:window.IBTReadingStatus?.classify});const naturgy=window.IBTNaturgyParser;if(naturgy?.detect?.(d))return naturgy.parse(d,file,{parserVersion:PARSER_VERSION,readingClassifier:window.IBTReadingStatus?.classify});const sea=window.IBTSeaParser;if(sea?.detect?.(d))return sea.parse(d,file,{parserVersion:PARSER_VERSION,readingClassifier:window.IBTReadingStatus?.classify});const som=window.IBTSomEnergiaParser;if(som?.detect?.(d))return som.parse(d,file,{parserVersion:PARSER_VERSION,readingClassifier:window.IBTReadingStatus?.classify});const fenie=window.IBTFenieParser;if(fenie?.detect?.(d))return fenie.parse(d,file,{parserVersion:PARSER_VERSION,readingClassifier:window.IBTReadingStatus?.classify});const formats=window.IBTInvoiceFormats;if(!formats?.detect){if(/Endesa\s+Energ[ií]a/i.test(d.text))return unsupportedFallback(file);return unsupportedFallback(file)}const format=formats.detect(d.text);if(format==='endesa')return formats.parseEndesa(d,file,{parserVersion:PARSER_VERSION,readingClassifier:window.IBTReadingStatus?.classify});return formats.unsupportedRow?.(file)||unsupportedFallback(file)}
+function markInvoiceSource(row,format){if(row&&!row.sourceFormat)row.sourceFormat=format;return row}
+function parseInvoice(d,file){d=normalizePdfData(d);if(isSampolInvoice(d))return parseSampolInvoice(d,file);const uenergia=window.IBTUenergiaParser;if(uenergia?.detect?.(d))return markInvoiceSource(uenergia.parse(d,file,{parserVersion:PARSER_VERSION,readingClassifier:window.IBTReadingStatus?.classify}),'uenergia');const iberdrola=window.IBTIberdrolaParser;if(iberdrola?.detect?.(d))return markInvoiceSource(iberdrola.parse(d,file,{parserVersion:PARSER_VERSION,readingClassifier:window.IBTReadingStatus?.classify}),'iberdrola');const repsol=window.IBTRepsolParser;if(repsol?.detect?.(d))return markInvoiceSource(repsol.parse(d,file,{parserVersion:PARSER_VERSION,readingClassifier:window.IBTReadingStatus?.classify}),'repsol');const naturgy=window.IBTNaturgyParser;if(naturgy?.detect?.(d))return markInvoiceSource(naturgy.parse(d,file,{parserVersion:PARSER_VERSION,readingClassifier:window.IBTReadingStatus?.classify}),'naturgy');const sea=window.IBTSeaParser;if(sea?.detect?.(d))return markInvoiceSource(sea.parse(d,file,{parserVersion:PARSER_VERSION,readingClassifier:window.IBTReadingStatus?.classify}),'sea');const som=window.IBTSomEnergiaParser;if(som?.detect?.(d))return markInvoiceSource(som.parse(d,file,{parserVersion:PARSER_VERSION,readingClassifier:window.IBTReadingStatus?.classify}),'som-energia');const fenie=window.IBTFenieParser;if(fenie?.detect?.(d))return markInvoiceSource(fenie.parse(d,file,{parserVersion:PARSER_VERSION,readingClassifier:window.IBTReadingStatus?.classify}),'fenie');const formats=window.IBTInvoiceFormats;if(!formats?.detect){if(/Endesa\s+Energ[ií]a/i.test(d.text))return unsupportedFallback(file);return unsupportedFallback(file)}const format=formats.detect(d.text);if(format==='endesa')return markInvoiceSource(formats.parseEndesa(d,file,{parserVersion:PARSER_VERSION,readingClassifier:window.IBTReadingStatus?.classify}),'endesa');return formats.unsupportedRow?.(file)||unsupportedFallback(file)}
 async function parseInvoiceFile(file,{recordDiagnostics=true,allowOcr=true,maxPages=Infinity}={}){
  const original=await pdfData(file,{recordDiagnostics,maxPages});
  if(isSampolInvoice(original))return parseInvoice(original,file);
@@ -155,7 +159,18 @@ async function parseInvoiceFile(file,{recordDiagnostics=true,allowOcr=true,maxPa
    '--- Página '+(i+1)+' ---\n'+items.map(item=>String(item?.str||'')).join(' ')).join('\n').slice(0,60000),
   previewTariffPages:privateTariffPages,
  });
- async function process(files){for(const file of [...files]){if(!file.name.toLowerCase().endsWith('.pdf'))continue;try{const r=await parseInvoiceFile(file);finalizePdfJsDiagnostic(file.name,r);const k=cleanKey(r.invoiceNumber);if(!(k&&k!==cleanKey('Por identificar')&&rows.some(x=>cleanKey(x.invoiceNumber)===k)))rows.push(r);window.IBTInvoiceSupersession?.reconcile?.(rows)}catch(e){console.warn('Error leyendo',file.name,e)}render()}}
+ async function process(files){for(const file of [...files]){
+   if(!file.name.toLowerCase().endsWith('.pdf'))continue;
+   try{
+     const r=await parseInvoiceFile(file);
+     finalizePdfJsDiagnostic(file.name,r);
+     analysisByFile.set(file,r);
+     const integrity=invoiceIntegrity();
+     if(integrity?.addImportRow)integrity.addImportRow(rows,r);else rows.push(r);
+     integrity?.reconcile?.(rows);
+   }catch(e){analysisByFile.set(file,null);console.warn('Error leyendo',file.name,e)}
+   render();
+ }}
 function activeRows(){const result=window.IBTInvoiceSupersession?.reconcile?.(rows);return result?.active||rows.filter(r=>!r?.superseded)}
 function render(){
  const active=activeRows(),visible=[...rows].sort((a,b)=>Number(!!a.superseded)-Number(!!b.superseded)),b=$('#resultsBody');
@@ -163,18 +178,48 @@ function render(){
  for(const r of visible){
   const tr=document.createElement('tr'),superseded=!!r.superseded,possible=!!r.possibleSupersession;
   const diagnostic=superseded?`Refacturación detectada: sustituida por la factura ${r.supersededBy}. No se suma, no se exporta y no entra en histórico.`:possible?'Posible refacturación: mismo CUPS, periodo y consumo, pero no se puede determinar con seguridad cuál es posterior. Revisar antes de consolidar.':(!r.readOk&&r.readMessage?`Motivo del error: ${r.readMessage}`:r.opportunity);
-  if(r.unsupported){tr.innerHTML=`<td><span class="status danger">No compatible</span></td><td>${r.company}</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td class="opp">${diagnostic}</td>`}
-  else{const statusClass=superseded?'review':r.readOk?'ok':'danger',statusLabel=superseded?'Sustituida':r.readOk?'Correcta':'Error';tr.innerHTML=`<td><span class="status ${statusClass}" title="${superseded?diagnostic:(r.readMessage||'')}">${statusLabel}</span></td><td>${r.company}</td><td>${r.cups||'—'}</td><td>${r.period}</td><td>${r.tariff}</td><td>${money(r.kwh)}</td><td>${money(r.energy)}</td><td>${money(r.power)}</td><td>${money(r.excess)}</td><td>${money(r.reactive)}</td><td>${money(summaryOtherValue(r))}</td><td>${money(r.tax+r.vat+r.igic)}</td><td><strong>${money(r.total)}</strong></td><td><strong>${r.total?(r.balanced?'OK':money(r.diff)+' €'):'—'}</strong></td><td>${r.avg?money(r.avg):'—'}</td><td class="opp">${diagnostic}</td>`}
+  const cell=(value,className='',element='')=>{
+   const td=document.createElement('td');
+   if(className)td.className=className;
+   if(element){
+    const child=document.createElement(element);
+    child.textContent=String(value??'');
+    td.appendChild(child);
+   }else td.textContent=String(value??'');
+   tr.appendChild(td);
+   return element?td.firstElementChild:td;
+  };
+  const statusClass=r.unsupported?'danger':superseded?'review':r.readOk?'ok':'danger';
+  const statusLabel=r.unsupported?'No compatible':superseded?'Sustituida':r.readOk?'Correcta':'Error';
+  const status=cell(statusLabel,'','span');
+  status.className='status '+statusClass;
+  status.title=String(superseded?diagnostic:(r.readMessage||''));
+  cell(r.company);
+  if(r.unsupported){
+   for(let i=0;i<13;i++)cell('—');
+  }else{
+   cell(r.cups||'—');cell(r.period);cell(r.tariff);
+   for(const amount of [r.kwh,r.energy,r.power,r.excess,r.reactive])cell(money(amount));
+   cell(money(optionalSum(r.other,r.compensation,r.distributorCharges,r.accounted)===null?null:summaryOtherValue(r)));
+   cell(money(optionalSum(r.tax,r.vat,r.igic)));
+   cell(money(r.total),'','strong');
+   const diff=money(r.diff);
+   cell(invoiceIntegrity()?.number(r.total)!=null?(r.balanced?'OK':diff==='—'?'—':diff+' €'):'—','','strong');
+   cell(money(r.avg));
+  }
+  cell(diagnostic,'opp');
   b.appendChild(tr)
  }
- $('#statInvoices').textContent=active.length;$('#statOk').textContent=active.filter(r=>r.readOk).length;$('#statReview').textContent=active.filter(r=>!r.readOk).length;$('#statKwh').textContent=money(active.reduce((s,r)=>s+(Number.isFinite(Number(r.kwh))?Number(r.kwh):0),0))+' kWh';$('#statTotal').textContent=money(active.reduce((s,r)=>s+(Number.isFinite(Number(r.total))?Number(r.total):0),0))+' €';$('#exportExcel').disabled=!active.length
+ const totals=invoiceIntegrity()?.validatedTotals(active);
+ $('#statInvoices').textContent=active.length;$('#statOk').textContent=active.filter(r=>r.readOk).length;$('#statReview').textContent=active.filter(r=>!r.readOk).length;
+ $('#statKwh').textContent=totals?.kwh==null?'—':money(totals.kwh)+' kWh';$('#statTotal').textContent=totals?.total==null?'—':money(totals.total)+' €';$('#exportExcel').disabled=!active.length
 }
 const XL={navy:'10233F',blue:'1834B8',green:'27943B',lightGreen:'E7F5E9',orange:'F4B740',lightOrange:'FFF2D7',red:'B42318',lightRed:'FDE9E7',gray:'65758A',light:'F4F7FB',stripe:'EAF0F8',white:'FFFFFF'};const grid={top:{style:'thin',color:{rgb:'D7E0EA'}},bottom:{style:'thin',color:{rgb:'D7E0EA'}},left:{style:'thin',color:{rgb:'D7E0EA'}},right:{style:'thin',color:{rgb:'D7E0EA'}}};
 function decorate(ws,title,subtitle,widths,last){ws['!merges']=[{s:{r:0,c:0},e:{r:0,c:last}},{s:{r:1,c:0},e:{r:1,c:last}}];ws.A1={t:'s',v:title,s:{font:{bold:true,color:{rgb:XL.white},sz:18},fill:{fgColor:{rgb:XL.navy}},alignment:{vertical:'center'}}};ws.A2={t:'s',v:subtitle,s:{font:{italic:true,color:{rgb:XL.gray}},fill:{fgColor:{rgb:XL.light}}}};ws['!rows']=[{hpt:40},{hpt:22},{hpt:34}];ws['!cols']=widths.map(w=>({wch:w}));ws['!freeze']={xSplit:0,ySplit:3,topLeftCell:'A4',activePane:'bottomLeft',state:'frozen'};ws['!views']=[{showGridLines:false}];const range=XLSX.utils.decode_range(ws['!ref']);for(let c=0;c<=range.e.c;c++){const x=ws[XLSX.utils.encode_cell({r:2,c})];if(x)x.s={font:{bold:true,color:{rgb:XL.white},sz:10},fill:{fgColor:{rgb:XL.blue}},alignment:{horizontal:'center',vertical:'center',wrapText:true},border:grid}}for(let r=3;r<=range.e.r;r++)for(let c=0;c<=range.e.c;c++){const x=ws[XLSX.utils.encode_cell({r,c})];if(x)x.s={font:{color:{rgb:'1F2937'},sz:9},fill:{fgColor:{rgb:r%2?XL.white:XL.stripe}},alignment:{vertical:'center',wrapText:c===range.e.c},border:grid}}ws['!autofilter']={ref:XLSX.utils.encode_range({s:{r:2,c:0},e:{r:range.e.r,c:range.e.c}})}}
 function exportExcel(){const exportRows=activeRows();const wb=XLSX.utils.book_new();wb.Props={Comments:`Parser ${PARSER_VERSION}`};const sumH=['Estado','Nº factura','Empresa','CUPS','Periodo','Tarifa','Consumo kWh','Energía €','Potencia €','Excesos €','Reactiva €','Comp. excedentes €','Otros €','Derechos distribuidora €','Imp. electricidad €','IVA €','IGIC €','Total factura €','Cuadre','Coste €/kWh','Qué revisar','Tipo lectura','Origen lectura'],sumR=exportRows.map(r=>[r.unsupported?'NO COMPATIBLE':r.readOk?'CORRECTA':'ERROR',r.invoiceNumber,r.company,r.cups,r.period,r.tariff,r.kwh,r.energy,r.power,r.excess,r.reactive,r.compensation,summaryOtherValue(r,true,true),r.distributorCharges,r.tax,r.vat,r.igic,r.total,r.unsupported?'—':r.balanced?'OK':'REVISAR',r.avg,r.opportunity,readingStatusLabel(r.readingStatus),r.readingSourceLabel||'']),ws=XLSX.utils.aoa_to_sheet([['INSTAL·LACIONS BT · INFORME ENERGÉTICO'],[`Resumen de facturas procesadas · Alpha · Parser ${PARSER_VERSION}`],sumH,...sumR]);decorate(ws,'INSTAL·LACIONS BT · INFORME ENERGÉTICO',`Resumen de facturas procesadas · Parser ${PARSER_VERSION}`,[12,18,28,27,26,10,14,13,13,12,12,16,13,19,16,12,12,15,11,14,42,20,30],22);for(let i=4;i<=exportRows.length+3;i++){const a=ws[`A${i}`];if(a)a.s={font:{bold:true,color:{rgb:exportRows[i-4].readOk?'19742B':XL.red}},fill:{fgColor:{rgb:exportRows[i-4].readOk?XL.lightGreen:XL.lightRed}},alignment:{horizontal:'center'},border:grid};const o=ws[`U${i}`];if(o&&exportRows[i-4].opportunity!=='Sin alertas')o.s={font:{bold:true,color:{rgb:'8B5600'}},fill:{fgColor:{rgb:XL.lightOrange}},alignment:{wrapText:true},border:grid}}XLSX.utils.book_append_sheet(wb,ws,'Resumen');
  const detH=['Nº factura','Empresa','CUPS','Periodo','Tarifa'];for(let p=1;p<=6;p++)detH.push(`P${p} kWh`,`P${p} €`,`P${p} €/kWh`,`P${p} kW contratados`,`P${p} maxímetro kW`);const detR=exportRows.map(r=>{const x=[r.invoiceNumber,r.company,r.cups,r.period,r.tariff];for(let p=1;p<=6;p++){const key=`P${p}`,has=Object.prototype.hasOwnProperty.call(r.periods,key),q=r.periods[key]||{};x.push(has?q.consumption:'',has?q.cost:'',has?q.price:'',Object.prototype.hasOwnProperty.call(r.contracted,key)?r.contracted[key]:'',r.maximeters[key]??'')}return x}),wd=XLSX.utils.aoa_to_sheet([['INSTAL·LACIONS BT · DETALLE P1-P6'],['Consumos, precios, potencias contratadas y maxímetros'],detH,...detR]);decorate(wd,'INSTAL·LACIONS BT · DETALLE P1-P6','Consumos, precios, potencias contratadas y maxímetros',[18,27,27,25,10,...Array(30).fill(14)],34);XLSX.utils.book_append_sheet(wb,wd,'Detalle P1-P6');
  const opH=['Nº factura','Empresa','CUPS','Periodo','Total €','Excesos €','Reactiva €','Qué revisar'],opR=exportRows.filter(r=>r.opportunity!=='Sin alertas'||!r.readOk).map(r=>[r.invoiceNumber,r.company,r.cups,r.period,r.total,r.excess,r.reactive,r.opportunity]),wo=XLSX.utils.aoa_to_sheet([['INSTAL·LACIONS BT · PUNTOS A REVISAR'],['Alertas y puntos de revisión detectados'],opH,...opR]);decorate(wo,'INSTAL·LACIONS BT · PUNTOS A REVISAR','Alertas y puntos de revisión detectados',[18,28,27,25,14,14,14,55],7);XLSX.utils.book_append_sheet(wb,wo,'Puntos a revisar');XLSX.writeFile(wb,'Informe_Energetico_Instalacions_BT.xlsx')}
-const dz=$('#dropZone'),input=$('#fileInput');$('#pickFiles').onclick=()=>{input.value='';input.click()};input.onchange=e=>{const f=[...e.target.files];input.value='';process(f)};['dragenter','dragover'].forEach(t=>dz.addEventListener(t,e=>{e.preventDefault();dz.classList.add('drag')}));['dragleave','drop'].forEach(t=>dz.addEventListener(t,e=>{e.preventDefault();dz.classList.remove('drag')}));dz.addEventListener('drop',e=>process([...e.dataTransfer.files]));$('#exportExcel').onclick=exportExcel;$('#clearData').onclick=()=>{rows=[];input.value='';window.IBTParserDiagnostics?.clear?.();render()};render();
+const dz=$('#dropZone'),input=$('#fileInput');$('#pickFiles').onclick=()=>{input.value='';input.click()};input.onchange=e=>{const f=[...e.target.files];input.value='';process(f)};['dragenter','dragover'].forEach(t=>dz.addEventListener(t,e=>{e.preventDefault();dz.classList.add('drag')}));['dragleave','drop'].forEach(t=>dz.addEventListener(t,e=>{e.preventDefault();dz.classList.remove('drag')}));dz.addEventListener('drop',e=>process([...e.dataTransfer.files]));$('#exportExcel').onclick=exportExcel;$('#clearData').onclick=()=>{rows=[];analysisByFile=new WeakMap();input.value='';window.IBTParserDiagnostics?.clear?.();render()};render();
 
 // Keep the validation reason beside the status so it cannot disappear beyond
 // the horizontal scroll area. Export the same reason instead of an unrelated
@@ -238,6 +283,10 @@ for(const selector of ['#statInvoices','#statOk','#statReview']){
 }
 window.IBTAnalysisRuntime=Object.freeze({
  revision:'ui-sync-2026.11.12.1',
+ historySnapshot:(file,parsed)=>{
+  if(!file||!analysisByFile.has(file))return null;
+  return invoiceIntegrity()?.historySnapshot(activeRows(),parsed,analysisByFile.get(file))||{matched:false};
+ },
  snapshot:()=>({
   rows:rows.map(r=>({invoiceNumber:r.invoiceNumber,company:r.company,cups:r.cups,period:r.period,tariff:r.tariff,total:r.total,readOk:!!r.readOk,unsupported:!!r.unsupported,balanced:!!r.balanced,sourceFormat:r.sourceFormat||'',parserVersion:r.parserVersion||'',parserRevision:r.parserRevision||''})),
   stats:(()=>{const x=runtimeExpected();return{invoices:x.invoices,ok:x.ok,review:x.review,domInSync:runtimeDomInSync()}})(),

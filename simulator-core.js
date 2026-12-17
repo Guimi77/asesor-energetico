@@ -20,6 +20,21 @@ function needsAuthorization(access,tariff,consumption){
  const limit=annualLimit(access,tariff);
  return limit!==null&&valid(consumption)&&consumption-limit>1e-9;
 }
+const annualTotalMessage='El total anual no coincide con la suma de los periodos.';
+function inconsistentAnnualTotal(input){
+ const rows=input.energy;
+ if(input.consumptionBasis!=='annual'||!valid(input.annualConsumption)||!Array.isArray(rows)||
+    rows.length!==periods[input.access]?.[1]||!rows.every(r=>valid(r?.quantity)))return false;
+ return Math.abs(rows.reduce((sum,r)=>sum+r.quantity,0)-input.annualConsumption)>0.01;
+}
+function annualSupplementEvidence(input){
+ const p=input.sourceProvenance?.annualSupplement,n=periods[input.access]?.[1];
+ if(p?.access!==input.access||p.annualConfirmed!==true||p.validationState!=='reviewed'||
+    !Array.isArray(p.energy)||p.energy.length!==n||!Array.from(p.energy).every(valid)||!valid(p.total))return null;
+ const total=p.energy.reduce((sum,n)=>sum+n,0),days=p.period?.days??365;
+ return Number.isFinite(total)&&Math.abs(total-p.total)<=0.01&&[365,366].includes(days)?
+  {kind:'supplement',days,total,energy:p.energy.slice()}:null;
+}
 function checkTariff(input, tariff) {
  // A declared price is a working proposal, not an activated catalog version.
  // It is explicitly tagged in the input and result, and never enables catalog saving.
@@ -69,6 +84,7 @@ function preview(input, tariff) {
  if(input.consumptionBasis && !['annual','period'].includes(input.consumptionBasis))add('consumptionBasis','Base de consumo no soportada');
  if(input.consumptionBasis==='annual'&&![365,366].includes(input.days))add('days','Base anual pendiente de revisi\u00f3n');
  if(input.annualConsumption!=null&&!valid(input.annualConsumption))add('annualConsumption','Consumo anual pendiente de revisi\u00f3n');
+ if(inconsistentAnnualTotal(input))add('annualConsumption',annualTotalMessage);
  const result={version:applicable?.version||null,days:input.days,power:[],energy:[]};
  for(const [index,kind] of ['power','energy'].entries()){
    const n=periods[input.access][index],rows=input[kind],prices=applicable?.[kind];
@@ -101,7 +117,7 @@ function preview(input, tariff) {
  result.current=input.newSupply?null:sumKnown(all.map(r=>r.currentCost));
  result.proposed=sumKnown(all.map(r=>r.proposed));result.commission=sumKnown(all.map(r=>r.commission));
  result.difference=result.current===null||result.proposed===null?null:result.current-result.proposed;
- result.authorizationRequired=needsAuthorization(input.access,applicable,input.annualConsumption);
+ result.authorizationRequired=needsAuthorization(input.access,applicable,annualEvidence(input)?.total??input.annualConsumption);
  return {result,issues,complete:issues.length===0&&result.proposed!==null&&(input.newSupply||result.current!==null),tariff:applicable};
 }
 function calculate(input, tariff) {
@@ -113,6 +129,7 @@ function calculate(input, tariff) {
  if (input.consumptionBasis==='annual' && ![365,366].includes(days)) throw Error('Base anual pendiente de revisi\u00f3n');
  if (input.annualConsumption != null && !valid(input.annualConsumption))
    throw Error("Consumo anual pendiente de revisión");
+ if(inconsistentAnnualTotal(input))throw Error(annualTotalMessage);
  if (input.offer === "ABI" || input.offerType === "indexed" || tariff.indexed === true)
    throw Error("Faltan componentes reales del contrato indexado");
  const result={version:tariff.version,days,power:[],energy:[],current:input.newSupply?null:0,proposed:0,commission:0};
@@ -144,7 +161,7 @@ function calculate(input, tariff) {
  }
  if(tariff.sourceType==='declared')result.priceSource='declared';
  result.difference=result.current===null?null:result.current-result.proposed;
- result.authorizationRequired=needsAuthorization(input.access,tariff,input.annualConsumption);
+ result.authorizationRequired=needsAuthorization(input.access,tariff,annualEvidence(input)?.total??input.annualConsumption);
  return result;
 }
 function selectTariff(tariffs, access, offer, date) {
@@ -206,17 +223,18 @@ function comparisonView(input, tariff, result) {
    proposed:quantity&&view.totals.energy.proposed.period!==null?view.totals.energy.proposed.period/quantity:null};
  view.current=money(result.current);view.proposed=money(result.proposed);
  view.difference=money(result.difference);view.commission=money(result.commission);
- const supplement=input.sourceProvenance?.annualSupplement;
- if(!annual&&supplement?.access===input.access&&supplement.annualConfirmed===true&&supplement.validationState==='reviewed'&&Array.isArray(supplement.energy)&&supplement.energy.length===periods[input.access][1]&&supplement.energy.every(valid)&&valid(supplement.total)&&Math.abs(supplement.energy.reduce((a,b)=>a+b,0)-supplement.total)<=0.01){
-   const annualInput={...input,days:365,consumptionBasis:'annual',annualConsumption:supplement.total};
+ const supplement=input.consumptionBasis==='annual'?null:annualSupplementEvidence(input);
+ if(!annual&&supplement){
+   const {days,total,energy}=supplement;
+   const annualInput={...input,days,consumptionBasis:'annual',annualConsumption:total};
    for(const kind of ['power','energy'])annualInput[kind]=input[kind].map((r,i)=>{
-     const quantity=kind==='energy'?supplement.energy[i]:r.quantity;
+     const quantity=kind==='energy'?energy[i]:r.quantity;
      const price=valid(r.currentPrice)?r.currentPrice:priceFromCost(kind,r.quantity,r.currentCost,input.days);
-     return {...r,quantity,currentCost:costFromPrice(kind,quantity,price,365)};
+     return {...r,quantity,currentCost:quantity===0?0:costFromPrice(kind,quantity,price,days)};
    });
    const projected=preview(annualInput,tariff).result;
    const merge=(target,value)=>{target.annual=value;target.monthly=value===null?null:value/12;};
-   view.evidence={kind:'supplement',days:365,total:supplement.total};view.annualAvailable=true;
+   view.evidence={kind:'supplement',days,total};view.annualAvailable=true;
    for(const kind of ['power','energy']){
      projected[kind].forEach((r,i)=>{merge(view.rows[kind][i].current,r.currentCost);merge(view.rows[kind][i].cost,r.proposed);merge(view.rows[kind][i].commissionView,r.commission);});
      for(const [key,field] of [['current','currentCost'],['proposed','proposed'],['commission','commission']])merge(view.totals[kind][key],sumKnown(projected[kind].map(r=>r[field])));
@@ -226,7 +244,7 @@ function comparisonView(input, tariff, result) {
  view.ratio=result.current>0&&result.difference!==null?result.difference/result.current:null;
  return view;
 }
-const api=Object.freeze({calculate,preview,periods,selectTariff,costFromPrice,priceFromCost,annualEvidence,comparisonView,seaFixedOffers,annualLimit,needsAuthorization,singleEnergyOffer});
+const api=Object.freeze({calculate,preview,periods,selectTariff,costFromPrice,priceFromCost,annualEvidence,annualSupplementEvidence,comparisonView,seaFixedOffers,annualLimit,needsAuthorization,singleEnergyOffer});
 if (typeof module!=="undefined"&&module.exports) module.exports=api;
 else root.EBTSimulatorCore=api;
 })(globalThis);

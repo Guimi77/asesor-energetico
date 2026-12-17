@@ -43,14 +43,14 @@
     if ($('seaTariffForm')) { $('seaTariffForm').reset(); $('seaTariffForm').classList.remove('sea-imported');$('seaMetaToggle').hidden=true;fillOffers(); }
     status('');
   }
-  async function refresh(){
-    if(!internal() || !api()) { reset(); return []; }
+  async function refresh({strict=false}={}){
+    if(!internal() || !api()) { reset(); if(strict)throw Error('Catálogo privado SEA no disponible.'); return []; }
     const token=++requestNo;
     const task = api().rpc('get_sea_tariff_catalog');
     loading=task;
     try {
       const {data,error}=await task;
-      if(token!==requestNo || !internal()) return [];
+      if(token!==requestNo || !internal()){if(strict)throw Error('Consulta del catálogo SEA sustituida.');return [];}
       if(error) throw error;
       if(!Array.isArray(data)) throw Error('Catálogo privado no disponible');
       catalog=data;
@@ -60,6 +60,7 @@
       return catalog.slice();
     } catch (error) {
       if(token===requestNo) { catalog=[]; window.dispatchEvent(new Event('ibt-sea-tariffs-changed')); drawHistory(); status('No se pudo consultar el tarifario privado: '+error.message); }
+      if(strict)throw error;
       return [];
     } finally { if(loading===task) loading=null; }
   }

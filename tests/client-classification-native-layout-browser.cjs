@@ -57,7 +57,7 @@ function bootstrap() {
 (async () => {
   const browser = await chromium.launch({ headless: true,
     ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE } : {}) });
-  const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+  const page = await browser.newPage({ bypassCSP: true, viewport: { width: 1920, height: 1080 } });
   page.setDefaultTimeout(5000);
   const errors = [], requests = [];
   page.on('pageerror', error => errors.push(error.message));

@@ -30,6 +30,18 @@ check('complementary annual SIPS and last invoice generate distinct savings and 
  assert.notEqual(m.annual.saving/12,m.invoice.saving);assert.doesNotMatch(JSON.stringify(m),/"fee"|commission|"base"|ENEMIGO/);assert.equal(m.invoice.number,'SYNTHETIC-REF');
 });
 check('annual input preserves original invoice and current powers',async p=>{await invoice(p);await sips(p);assert.equal(await p.inputValue('#sim-energy-2-quantity'),'300');assert.equal(await p.inputValue('#sim-power-0-quantity'),'4');const m=await model(p,'comparison');assert.equal(m.invoice.totalKwh,600);assert.equal(m.annual.consumption.total,6000);assert.equal(m.invoice.current,95);});
+check('an edited annual grid takes precedence over the earlier annual supplement in the client PDF',async p=>{
+ await invoice(p);
+ await p.selectOption('#simBasis','annual');
+ await sips(p);
+ await p.fill('#sim-energy-0-quantity','1500');
+ const command=await p.evaluate(()=>IBTSimulator.reportContext());
+ assert.equal(command.annual.total,6700);
+ assert.deepEqual(command.annual.energy,[1500,1200,4000]);
+ const m=await model(p,'comparison');
+ assert.equal(m.invoice.totalKwh,600);
+ assert.deepEqual(m.annual.consumption.energy,[1500,1200,4000]);
+});
 check('an offer with prices only works without invoice or annual quantities',async p=>{
  await prices(p);const m=await model(p,'prices');assert.equal(m.kind,'prices');assert.equal(m.invoice,undefined);assert.equal(m.annual,undefined);assert.doesNotMatch(JSON.stringify(m),/ahorro|saving|"current"/);
 });

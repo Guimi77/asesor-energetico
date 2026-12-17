@@ -20,7 +20,7 @@ test('historical persistence reuses the same fallback and keeps crosscheck gate'
   const history=read('xtra-history.js');
   assert.match(history,/fallback\.prepare\(file,source,pdfjsLib\)/);
   assert.match(history,/crosscheck_failed/);
-  assert.match(history,/\/Correcta\/i\.test\(ui\.status\).*ui\.balance==='OK'/s);
+  assert.match(history,/ui\.matched===true&&ui\.readOk===true&&ui\.balanced===true/);
 });
 
 // Exercise the actual entry point, not its optional-argument spelling.

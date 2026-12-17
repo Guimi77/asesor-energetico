@@ -153,7 +153,7 @@
       const existing=document.querySelector(`script[src="${OCR_SCRIPT}"]`);
       const done=()=>root?.Tesseract?.recognize?resolve(root.Tesseract):reject(new Error('Tesseract no se ha inicializado'));
       if(existing){existing.addEventListener('load',done,{once:true});existing.addEventListener('error',()=>reject(new Error('No se pudo cargar Tesseract')),{once:true});return;}
-      const script=document.createElement('script');script.src=OCR_SCRIPT;script.async=true;script.crossOrigin='anonymous';
+      const script=document.createElement('script');script.src=OCR_SCRIPT;script.integrity='sha384-GJqSu7vueQ9qN0E9yLPb3Wtpd7OrgK8KmYzC8T1IysG1bcvxvIO4qtYR/D3A991F';script.async=true;script.crossOrigin='anonymous';
       script.onload=done;script.onerror=()=>reject(new Error('No se pudo cargar Tesseract'));document.head.appendChild(script);
     });
     return scriptPromise;

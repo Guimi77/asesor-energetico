@@ -8,7 +8,7 @@
   const clean=value=>String(value??'').trim();
   const key=value=>clean(value).toUpperCase().replace(/[^A-Z0-9]/g,'');
   const number=value=>{
-    if(value==null||value==='')return null;
+    if(typeof value!=='number'&&(typeof value!=='string'||!value.trim()))return null;
     const n=Number(value);
     return Number.isFinite(n)?n:null;
   };
@@ -40,6 +40,69 @@
     if(m)return {start:isoDate(m[1]),end:isoDate(m[2])};
     m=source.match(/(\d{4}-\d{2}-\d{2})\s*(?:-|a|al)\s*(\d{4}-\d{2}-\d{2})/i);
     return m?{start:isoDate(m[1]),end:isoDate(m[2])}:{start:'',end:''};
+  }
+
+  function supplierKey(row){
+    const text=key(clean(row?.retailer||row?.supplier||row?.commercializer||row?.sourceFormat).normalize('NFD'));
+    if(!text)return '';
+    if(text==='SEA'||text.startsWith('SERVICIOSENERGETICOSAVANZADOS'))return 'SEA';
+    if(text.startsWith('FENIE'))return 'FENIE';
+    if(text.startsWith('UENERGIA')||text.startsWith('UNIOENERGIA'))return 'UENERGIA';
+    if(text.startsWith('IBERDROLA'))return 'IBERDROLA';
+    if(text.startsWith('ENDESA'))return 'ENDESA';
+    if(text.startsWith('REPSOL'))return 'REPSOL';
+    if(text.startsWith('NATURGY'))return 'NATURGY';
+    if(text.startsWith('SOMENERGIA'))return 'SOMENERGIA';
+    if(text.startsWith('SAMPOL'))return 'SAMPOL';
+    return text;
+  }
+
+  function importIdentity(row){
+    const supplier=supplierKey(row),cups=cupsKey(row?.cups);
+    const invoice=clean(row?.invoiceNumber||row?.invoice_number).toUpperCase().replace(/\s+/g,' ');
+    const dates=row?.period && typeof row.period==='object'
+      ? {start:isoDate(row.period.start),end:isoDate(row.period.end)}
+      : period(row?.period||row?.periodText||`${row?.billing_start||''} - ${row?.billing_end||''}`);
+    if(!supplier||!cups||!/[A-Z0-9]/.test(invoice)||
+       /^(?:POR IDENTIFICAR|SIN N[ÚU]MERO|UNKNOWN)$/.test(invoice)||!dates.start||!dates.end||dates.end<dates.start)return '';
+    return JSON.stringify([supplier,cups,invoice,dates.start,dates.end]);
+  }
+
+  function addImportRow(rows,row){
+    const id=importIdentity(row);
+    const i=id?rows.findIndex(candidate=>importIdentity(candidate)===id):-1;
+    if(i<0){rows.push(row);return row;}
+    const current=rows[i];
+    if(row.readOk===true&&row.balanced===true&&(current.readOk!==true||current.balanced!==true)){
+      rows[i]=row;
+      return row;
+    }
+    return current;
+  }
+
+  function historySnapshot(rows,parsed,analysis){
+    const id=importIdentity(parsed);
+    if(!id||importIdentity(analysis)!==id)return {matched:false};
+    const current=rows.includes(analysis)?analysis:rows.find(row=>importIdentity(row)===id);
+    if(!current)return {matched:false};
+    const result={matched:true,readOk:analysis.readOk===true&&current.readOk===true,
+      balanced:analysis.balanced===true&&current.balanced===true,blocked:!!(current.superseded||current.possibleSupersession)};
+    for(const field of ['kwh','energy','power','excess','reactive','total']){
+      result[field]=number(analysis[field]);
+      if(result[field]!==number(current[field]))result.blocked=true;
+    }
+    return result;
+  }
+
+  function validatedTotals(rows){
+    let kwh=0,total=0,kwhCount=0,totalCount=0;
+    for(const row of rows){
+      if(row?.readOk!==true||row.balanced!==true||row.unsupported||row.superseded||row.possibleSupersession)continue;
+      const consumption=number(row.kwh),amount=number(row.total);
+      if(consumption!=null){kwh+=consumption;kwhCount++;}
+      if(amount!=null){total+=amount;totalCount++;}
+    }
+    return {kwh:kwhCount?kwh:null,total:totalCount?total:null};
   }
 
   function invoiceDate(row){
@@ -94,6 +157,8 @@
 
   function samePhysicalPeriod(a,b){
     if(!a||!b||a.unsupported||b.unsupported||a.readOk!==true||b.readOk!==true||a.balanced!==true||b.balanced!==true)return false;
+    const supplierA=supplierKey(a),supplierB=supplierKey(b);
+    if(supplierA&&supplierB&&supplierA!==supplierB)return false;
     const invoiceA=key(a.invoiceNumber||a.invoice_number),invoiceB=key(b.invoiceNumber||b.invoice_number);
     if(!invoiceA||!invoiceB||invoiceA===invoiceB)return false;
     if(!cupsKey(a.cups)||cupsKey(a.cups)!==cupsKey(b.cups))return false;
@@ -151,5 +216,5 @@
     return {active:rows.filter(row=>!row?.superseded),superseded,ambiguous};
   }
 
-  return Object.freeze({cupsKey,period,invoiceDate,periodEntries,canonicalProfile,sameProfile,samePhysicalPeriod,compareRecency,reconcile});
+  return Object.freeze({cupsKey,period,supplierKey,importIdentity,addImportRow,historySnapshot,validatedTotals,number,invoiceDate,periodEntries,canonicalProfile,sameProfile,samePhysicalPeriod,compareRecency,reconcile});
 });

@@ -160,7 +160,7 @@ check('native responsive layout contains table scrolling and excludes private sc
 });
 (async()=>{
  const browser=await chromium.launch({headless:true,executablePath:process.env.EBT_CHROMIUM_PATH||undefined});let failed=0;
- try{for(const entry of cases){const context=await browser.newContext({viewport:{width:1440,height:1100}});await context.route('**/*',r=>r.abort());const page=await context.newPage();page.setDefaultTimeout(5000);
+ try{for(const entry of cases){const context=await browser.newContext({bypassCSP:true,viewport:{width:1440,height:1100}});await context.route('**/*',r=>r.abort());const page=await context.newPage();page.setDefaultTimeout(5000);
   try{await page.setContent(html);await page.evaluate(bootstrap);for(const module of modules)await page.addScriptTag({content:source(module)});await page.click('#simuladorNav');await entry.run(page);assert.deepEqual(await page.evaluate(()=>window.qa.errors),[]);console.log('PASS '+entry.name);}
   catch(e){failed++;console.error('FAIL '+entry.name+'\n'+e.stack);}
   finally{await context.close();}
