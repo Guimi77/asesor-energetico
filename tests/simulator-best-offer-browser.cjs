@@ -27,6 +27,10 @@ const annual=[1200,2400,3600];
      return {data};
     },
     from:table=>{
+     if(table==='fenie_variable_commission_estimates')return {select:()=>({order:async()=>({data:[
+       {product:'2.0TD:Fijo Energético 1P',valid_from:'2027-01-01',valid_until:'2027-01-31',rate_min:'1',rate_max:'4',evidence_kind:'product_range',source_label:'Guía sintética'},
+       {product:'3.0TD:Megavatio',valid_from:'2027-01-01',valid_until:'2027-01-31',rate_min:1.75,rate_max:1.75,evidence_kind:'product',source_label:'Guía sintética'}
+     ]})})};
      if(table!=='fenie_fixed_tariff_versions')throw Error('unexpected table');
      return {select:()=>({order:async()=>{qa.reads.push(table);if(qa.fenieDown)return {error:{message:'Offline'}};return {data:[{
       state:'active',effective_from:'2027-01-01',offers:[
@@ -99,6 +103,68 @@ const annual=[1200,2400,3600];
   for(let i=0;i<annual.length;i++)await p.fill('#sim-energy-'+i+'-quantity',String(annual[i]));
   await p.click('#simCalculate');await p.waitForFunction(()=>document.querySelector('#simValidationStatus').textContent.includes('Comparación Feníe calculada'));
   assert.equal(await p.isDisabled('#simCopy'),true);
+  // The exact partner rate is an internal scenario, not a markup or a report field.
+  const proposalCost=await p.textContent('#sim-row-energy-0 [data-amount="proposed"]');
+  assert.equal(await p.isVisible('#simFenieCommission'),true);
+  assert.match(await p.getAttribute('#simFenieFeeKwh','placeholder'),/7[.\s]?200/);
+  await p.fill('#simFenieFeeReferenceSetting','13');
+  await p.fill('#simFenieFeeReferenceRate','1,25');
+  await p.fill('#simFenieFeeTrialSetting','15');
+  assert.match(await p.textContent('#simFenieFeeTrialAmount'),/7,20.*28,80/);
+  assert.match(await p.textContent('#simFenieFeeTrialDetail'),/Estimación.*horquilla/);
+  assert.equal(await p.textContent('#simFenieFeeDelta'),'—');
+  await p.fill('#simFenieFeeTrialRate','2,5');
+  await p.locator('#simFenieFeeTrialRate').blur();
+  assert.match(await p.textContent('#simFenieFeeTrialAmount'),/18,00/);
+  assert.match(await p.textContent('#simFenieFeeDelta'),/\+9,00/);
+  assert.equal(await p.textContent('#sim-row-energy-0 [data-amount="proposed"]'),proposalCost);
+  assert.equal(await p.isDisabled('#simSave'),true);
+  assert.equal(await p.isVisible('#simClientDocuments'),false);
+  assert.equal(await p.evaluate(()=>Object.keys(IBTSimulator.reportContext().quote.input).some(x=>/commission|retribu/i.test(x))),false);
+  await p.fill('#simFenieFeeTrialSetting','16');
+  assert.equal(await p.inputValue('#simFenieFeeTrialRate'),'');
+  assert.match(await p.textContent('#simFenieFeeTrialAmount'),/7,20.*28,80/);
+  assert.match(await p.textContent('#simFenieFeeTrialDetail'),/Estimación/);
+  await p.fill('#simFenieFeeTrialSetting','15');
+  assert.equal(await p.inputValue('#simFenieFeeTrialRate'),'2.5');
+  await p.fill('#simFenieFeeKwh','12000');
+  assert.match(await p.textContent('#simFenieFeeTrialAmount'),/30,00/);
+  await p.selectOption('#simFenieFeeUnit','month');
+  assert.match(await p.textContent('#simFenieFeeTrialAmount'),/12,00.*48,00/);
+  await p.selectOption('#simFenieFeeUnit','mwh');
+  assert.match(await p.textContent('#simFenieFeeTrialAmount'),/30,00/);
+  for(const access of ['3.0TD','3.0TDVE','2.0TD']){
+    await p.selectOption('#simAccess',access);
+    const products=await p.locator('#simOffer option').evaluateAll(o=>o.map(x=>x.value));
+    assert.ok(products.length);
+    for(const id of products){
+      await p.selectOption('#simOffer',id);
+      assert.equal(await p.isVisible('#simFenieCommission'),true);
+      assert.equal(await p.inputValue('#simFenieFeeTrialRate'),'');
+      await p.fill('#simFenieFeeKwh','21000');
+      if(id==='3.0TD:Megavatio'){
+        assert.match(await p.textContent('#simFenieFeeTrialAmount'),/36,75/);
+        assert.match(await p.textContent('#simFenieFeeTrialDetail'),/no de la retribución/);
+        await p.fill('#simDate','2027-02-01');
+        await p.fill('#simFenieFeeKwh','21000');
+        assert.equal(await p.textContent('#simFenieFeeTrialAmount'),'—');
+        await p.fill('#simDate',caseDate);
+        await p.fill('#simFenieFeeKwh','21000');
+      }
+      await p.fill('#simFenieFeeTrialSetting','11');
+      await p.fill('#simFenieFeeTrialRate','0,75');
+      assert.match(await p.textContent('#simFenieFeeTrialAmount'),/15,75/);
+    }
+  }
+  await p.selectOption('#simProvider','SEA');
+  assert.equal(await p.isVisible('#simFenieCommission'),false);
+  await p.selectOption('#simProvider','FENIE');
+  assert.equal(await p.inputValue('#simFenieFeeTrialRate'),'');
+  await p.selectOption('#simAccess','2.0TD');
+  await p.selectOption('#simProvider','FENIE');
+  for(let i=0;i<annual.length;i++)await p.fill('#sim-energy-'+i+'-quantity',String(annual[i]));
+  for(let i=0;i<2;i++)await p.fill('#sim-power-'+i+'-quantity','4');
+  for(let i=0;i<annual.length;i++)await p.fill('#sim-energy-'+i+'-currentPrice','.2');
   // A late response cannot restore a previous ranking after a newer edit.
   await p.evaluate(()=>qa.defer=true);await p.click('#simBestOffer');await p.waitForFunction(()=>!!qa.release);
   await p.fill('#sim-energy-0-quantity','1300');await p.evaluate(()=>qa.release());
