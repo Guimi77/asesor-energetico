@@ -31,8 +31,8 @@
  const set=(id,v)=>{if($(id)){$(id).value=v==null?'':String(v);if(id==='simRelationship')$(id).dataset.value=$(id).value;}};
  const text=(id,v)=>{if($(id))$(id).textContent=v};
  const fenieScenarios=['Reference','Trial'];
- const fenieFeeFields=['simFenieFeeKwh', ...fenieScenarios.flatMap(n=>['simFenieFee'+n+'Setting','simFenieFee'+n+'Rate'])];
- let fenieFeeScope='', fenieFeePairs=new Map();
+ const fenieFeeFields=['simFenieFeeKwh', ...fenieScenarios.map(n=>'simFenieFee'+n+'Rate')];
+ let fenieFeeScope='';
  function readFenieFee(id){
    try { const n=parse($(id)); $(id)?.removeAttribute('aria-invalid'); return n; }
    catch { $(id)?.setAttribute('aria-invalid','true'); return null; }
@@ -46,8 +46,7 @@
    // scenario date or provider. This private calculation is never exported.
    const scope=visible?JSON.stringify([product.id,$('simCups')?.value.trim().toUpperCase(),$('simDate')?.value]):'';
    if(scope!==fenieFeeScope){
-     fenieFeeScope=scope;fenieFeePairs.clear();fenieFeeFields.forEach(id=>set(id,''));
-     $('simFenieFeeUnit').value='mwh';
+     fenieFeeScope=scope;fenieFeeFields.forEach(id=>set(id,''));
    }
    if(!visible)return;
    const draft=!hasPdf?collectDraft().data:null;
@@ -60,10 +59,10 @@
    text('simFenieFeeBasis',explicit?'Se usa el consumo anual escrito aquí.':detected!==null?'Se usa el consumo anual de la simulación.':'Introduce el consumo de un año. No se extrapola una factura.');
    const estimate=window.IBTFenieTariffs?.variableEstimate?.(product.id,$('simDate').value);
    const amounts=fenieScenarios.map(name=>{
-     const root='simFenieFee'+name, setting=readFenieFee(root+'Setting'), rate=readFenieFee(root+'Rate');
-     const exact=annual!==null&&setting!==null&&rate!==null;
+     const root='simFenieFee'+name, rate=readFenieFee(root+'Rate');
+     const exact=annual!==null&&rate!==null;
      const useEstimate=!exact&&annual!==null&&estimate&&$(root+'Rate').getAttribute('aria-invalid')!=='true'
-       && (name==='Trial'||setting!==null);
+       &&name==='Trial';
      let details='', display='—';
      if(exact){
        display=eur(annual/1000*rate);
@@ -73,11 +72,11 @@
        display=lo+' a '+hi;
        if(estimate.min===estimate.max)display=lo;
        details=({
-         product:'Estimación: referencia del producto, no de la retribución elegida.',
+         product:'Estimación: referencia del producto; no sustituye la comisión de tu oferta.',
          product_range:'Estimación: horquilla de Feníe para este producto.',
          family_range:'Estimación: horquilla de fijos del mismo segmento; producto pendiente de confirmar.'
        })[estimate.kind];
-     }else if(annual!==null&&(name==='Trial'||setting!==null))details='Sin una referencia vigente. Introduce la comisión de la oferta.';
+     }else if(annual!==null&&name==='Trial')details='Sin una referencia vigente. Introduce la comisión de la oferta.';
      text(root+'Amount',display);
      text(root+'Detail',details);
      return exact?annual/1000*rate:null;
@@ -89,34 +88,7 @@
 
  }
  function bindFenieFee(){
-   const scopeKey=n=>{
-     const setting=readFenieFee('simFenieFee'+n+'Setting');
-     return setting===null?null:$('simFenieFeeUnit').value+'|'+setting;
-   };
-   for(const name of fenieScenarios){
-     const root='simFenieFee'+name;
-     $(root+'Setting').addEventListener('input',()=>{
-       const key=scopeKey(name);
-       set(root+'Rate',key===null?'':fenieFeePairs.get(key)??'');
-       updateFenieFee();
-     });
-     $(root+'Rate').addEventListener('input',updateFenieFee);
-     $(root+'Rate').addEventListener('change',()=>{
-       const key=scopeKey(name), rate=readFenieFee(root+'Rate');
-       if(key!==null){
-         fenieFeePairs.set(key,rate??undefined);
-         for(const other of fenieScenarios)if(other!==name&&scopeKey(other)===key)set('simFenieFee'+other+'Rate',rate);
-       }
-       updateFenieFee();
-     });
-   }
-   $('simFenieFeeUnit').addEventListener('change',()=>{
-     for(const name of fenieScenarios){
-       const key=scopeKey(name);set('simFenieFee'+name+'Rate',key===null?'':fenieFeePairs.get(key)??'');
-     }
-     updateFenieFee();
-   });
-   $('simFenieFeeKwh').addEventListener('input',updateFenieFee);
+   for(const id of fenieFeeFields)$(id).addEventListener('input',updateFenieFee);
  }
  function clearRanking(){
    rankingRequest++;
@@ -1233,24 +1205,22 @@
    <div id="simFenieSpecial" hidden><p>Este producto usa dos franjas propias de Feníe. Introduce sus consumos sin convertirlos desde P1–P6.</p><button id="simFenieOpenSpecial" type="button" class="secondary">Introducir franjas Feníe</button></div></section>
    <section id="simFenieCommission" class="sim-client-tools sim-fenie-commission" hidden aria-labelledby="simFenieFeeHeading">
      <h3 id="simFenieFeeHeading">Ganancia variable Feníe · interna</h3>
-     <p class="sim-note">Introduce la retribución que quieres probar y la comisión variable que Feníe indica para ese valor. La retribución y la comisión no son lo mismo. No cambia el precio al cliente.</p>
+     <p class="sim-note">Introduce la misma Comisión variable (€/MWh) que eliges en Feníe. Este cálculo muestra lo que cobraríais, no cómo cambia el precio del cliente.</p>
      <div class="sim-toolbar"><label>Consumo anual para la comisión (kWh)<input id="simFenieFeeKwh" type="text" inputmode="decimal" autocomplete="off" aria-label="Consumo anual para la comisión (kWh)"></label>
-     <label>Unidad de retribución<select id="simFenieFeeUnit"><option value="mwh">€/MWh</option><option value="kwh">€/kWh</option><option value="month">€/mes</option></select></label></div>
+     </div>
      <p id="simFenieFeeBasis" class="sim-note"></p>
      <div class="sim-fenie-fee-options">
        <fieldset><legend>Referencia (opcional)</legend>
-         <label>Retribución<input id="simFenieFeeReferenceSetting" type="text" inputmode="decimal" autocomplete="off" aria-label="Retribución de referencia"></label>
          <label>Comisión variable (€/MWh)<input id="simFenieFeeReferenceRate" type="text" inputmode="decimal" autocomplete="off" aria-label="Comisión variable de referencia (€/MWh)"></label>
          <p>Ingreso variable al año: <output id="simFenieFeeReferenceAmount">—</output></p><p class="sim-note" id="simFenieFeeReferenceDetail"></p>
        </fieldset>
        <fieldset><legend>A probar</legend>
-         <label>Retribución<input id="simFenieFeeTrialSetting" type="text" inputmode="decimal" autocomplete="off" aria-label="Retribución a probar"></label>
          <label>Comisión variable (€/MWh)<input id="simFenieFeeTrialRate" type="text" inputmode="decimal" autocomplete="off" aria-label="Comisión variable a probar (€/MWh)"></label>
          <p>Ingreso variable al año: <output id="simFenieFeeTrialAmount">—</output></p><p class="sim-note" id="simFenieFeeTrialDetail"></p>
        </fieldset>
      </div>
      <p>Diferencia anual frente a la referencia: <output id="simFenieFeeDelta">—</output></p><p id="simFenieFeeDeltaHelp" class="sim-note"></p><p id="simFenieFeeSource" class="sim-note"></p>
-     <p class="sim-note">Solo comisión variable, sin cuotas ni bonus. Los pares introducidos se recuerdan mientras sigas en esta simulación; no se guardan ni salen en el PDF.</p>
+     <p class="sim-note">Solo comisión variable, sin cuotas ni bonus. El cálculo es interno: no se guarda ni sale en el PDF.</p>
    </section>
    <p id="simValidationStatus" class="sim-validation" role="status" aria-live="polite"></p>
    <section aria-label="Configuración de precios y FEE"><h3>Precios y FEE por periodo</h3><p class="sim-note">Ajusta el FEE para ver el precio final, el coste del cliente y el ingreso bruto EBT. Importes antes de impuestos.</p><div id="simRows"></div></section>
