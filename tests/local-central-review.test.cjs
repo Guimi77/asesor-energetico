@@ -8,11 +8,21 @@ const local={cups:'ES0000000000000001AA',holder:'TITULAR SINTÉTICO',holderId:ho
 const central={id,cups:local.cups,holder_id:holder,status:'active',contracted_power_kw:{P1:3.5},address:local.address};
 const owners=[{id:holder,legal_name:local.holder}];
 test('compares exact identity and basic fields, preserving disagreement and unknown status',()=>{
-  assert.deepEqual(compare([local,{...local,p1:'4'},{...local,cups:local.cups+'0F'},{}],[central],owners),{match:1,review:2,absent:1});
+  assert.deepEqual(compare([local,{...local,p1:'4'},{...local,cups:local.cups+'0F'},{}],[central],owners),{match:1,review:3,absent:0,reasons:{P1:1,suffix:1,invalid:1}});
   assert.equal(compare([local],[central,central],owners).review,1);
   assert.equal(compare([local],[central],[]).review,1);
   assert.equal(compare([{...local,status:'ARCHIVADO'}],[central],owners).review,1);
   assert.doesNotMatch(JSON.stringify(compare([local],[central],owners)),/DATO SOLO LOCAL|TITULAR/);
+});
+test('suffix is only a candidate, and local archive status alone stays pending',()=>{
+  let result=compare([{...local,cups:local.cups+'0F'}],[central,{...central,cups:local.cups+'0W'}],owners);
+  assert.deepEqual(result.reasons,{ambiguous:1}); assert.equal(result.match,0);
+  result=compare([{...local,cups:'ES0000000000000002AA'}],[central],owners);
+  assert.deepEqual(result.reasons,{missing:1}); assert.equal(result.absent,1);
+  result=compare([{...local,status:'ARCHIVADO'}],[central],owners,{archive:true});
+  assert.deepEqual(result.reasons,{archiveStatus:1}); assert.equal(result.match,0);
+  result=compare([{...local,status:'ARCHIVADO',p1:'4'}],[central],owners,{archive:true});
+  assert.deepEqual(result.reasons,{P1:1,status:1});
 });
 function mock(role='admin',mutate=false) {
   const localKeys=['ibt-energy-master-v1','ibt-energy-master-legacy-archive-v1'];
@@ -40,7 +50,7 @@ function mock(role='admin',mutate=false) {
 }
 test('checks active internal profile; paginates without transmitting local identifiers',async ()=>{
   const m=mock();
-  assert.deepEqual(await read(m.storage,m.request),[{match:1,review:0,absent:0},{match:0,review:0,absent:0}]);
+  assert.deepEqual(await read(m.storage,m.request),[{match:1,review:0,absent:0,reasons:{}},{match:0,review:0,absent:0,reasons:{}}]);
   assert.equal(m.calls.filter(path=>path==='supplies').length,2);
   assert.equal(m.calls.filter(path=>path==='holders').length,2);
 });

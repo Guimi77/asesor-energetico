@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ImdZJtpfBTv3NK725ZsdfVjfLlzbtamY42NXR8/Vj8A=' 'sha256-aokuyqvaBlGRSPQOJTt3jC06+SffLyWS/H6s7TSOGQY='; style-src 'unsafe-inline'; img-src data:; connect-src https://rxvowuswudutuaajkcky.supabase.co; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-sN2P9G3wQkKlgsDO1jNu3jkzncqhNlMxHKN1fgV5nzQ=' 'sha256-aokuyqvaBlGRSPQOJTt3jC06+SffLyWS/H6s7TSOGQY='; style-src 'unsafe-inline'; img-src data:; connect-src https://rxvowuswudutuaajkcky.supabase.co; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
@@ -44,6 +44,10 @@ dt { font-weight: 650; } dd { margin: .2rem 0 1rem; }
 <dt>Maestro local</dt><dd id="comp-master"></dd>
 <dt>Archivo local anterior</dt><dd id="comp-archive"></dd>
 </dl>
+<h3>Motivos de revisión</h3>
+<p>Solo se muestran nombres de campos y recuentos. Un mismo registro puede tener varios motivos.</p>
+<h4>Maestro local</h4><ul id="details-master"></ul>
+<h4>Archivo local anterior</h4><ul id="details-archive"></ul>
 <p class="hint">Una coincidencia solo se refiere a los campos comprobados. Si una fila no aparece, puede quedar fuera de lo que permite ver la cuenta. No borres las copias con este resultado.</p>
 </div>
 </section>
@@ -83,6 +87,6 @@ dt { font-weight: 650; } dd { margin: .2rem 0 1rem; }
   });
 })();
 </script>
-<script src="revisar-maestro-central.js?v=22675926da5f" integrity="sha256-ImdZJtpfBTv3NK725ZsdfVjfLlzbtamY42NXR8/Vj8A="></script>
+<script src="revisar-maestro-central.js?v=b0dd8ff46df0" integrity="sha256-sN2P9G3wQkKlgsDO1jNu3jkzncqhNlMxHKN1fgV5nzQ="></script>
 </body>
 </html>
