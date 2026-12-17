@@ -233,10 +233,11 @@ function calculate(force){
  const values=(kind)=>[...$('fenieQuantities').querySelectorAll('input[id^=fenie'+kind+']')].map(e=>read(e.id));
  try{
   const p3=read('fenieShare');
+  const commissionRate=window.IBTSimulator?.fenieTrialFor?.(p?.id,$('fenieDate').value)??null;
   const r=domain.estimate(p,entry,{days:read('fenieDays'),annualConsumption:read('fenieAnnual'),
-   p3Share:p3===null?null:p3/100,currentCost:read('fenieCurrent'),power:values('Power'),energy:values('Energy'),
+   commissionRate,p3Share:p3===null?null:p3/100,currentCost:read('fenieCurrent'),power:values('Power'),energy:values('Energy'),
    publicCharging:$('feniePublicCharge').checked,commercialBreakdownVerified:$('fenieBands').checked});
-  status('fenieResult','Feníe: '+money.format(r.total)+' (potencia '+money.format(r.powerCost)+' · energía '+money.format(r.energyCost)+').'+
+  status('fenieResult','Feníe: '+money.format(r.total)+' (potencia '+money.format(r.powerCost)+' · energía '+money.format(r.energyCost)+'). '+(commissionRate===null?'Precio base: comisión no introducida.':'Comisión incluida solo en energía.')+
    (r.difference===null?'':' Diferencia actual menos Feníe: '+money.format(r.difference)+'.'));
  }catch(e){status('fenieResult',e.message);}
 }
@@ -268,6 +269,7 @@ window.IBTFenieTariffs=Object.freeze({
  variableEstimate,
  select:(p,date)=>internal()?domain.select(versions,p,date):null,openScenario,commercialEvidence
 });
+window.addEventListener('ibt-fenie-trial-changed',()=>status('fenieResult',''));
 window.addEventListener('ibt-role-changed',sync);
 window.addEventListener('ibt-simulator-context-changed',()=>{if(internal())paintFields();});
 $('settingsNav')?.addEventListener('click',()=>{sync();if(admin())void refresh();});

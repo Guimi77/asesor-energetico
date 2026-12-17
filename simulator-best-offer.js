@@ -93,10 +93,11 @@ function rank({input,seaCatalog=[],fenieVersions=[],fenieEvidence={}}={}){
    const reviewed=commercial&&consumption?.verified===true&&vector(consumption.energy,2)&&sameTotal(sum(consumption.energy),total);
    const scenarios=commercial?(reviewed?consumption.energy:[]):energy;
    if(commercial&&!reviewed){skip('FENIE',p.id,p.name,'Falta el reparto anual acreditado en las dos franjas Feníe.');continue;}
+   const commissionRate=fenieEvidence.commissionByOffer?.[p.id]??null;
    const res=fenie.estimate(p,entry,{days,power,energy:scenarios,annualConsumption:total,
     p3Share:access==='2.0TD'&&total>0?energy[2]/total:null,publicCharging:fenieEvidence.publicCharging,
-    commercialBreakdownVerified:reviewed,currentCost:baseline});
-   add('FENIE',p.id,p.name,entry,res.powerCost,res.energyCost);
+    commercialBreakdownVerified:reviewed,currentCost:baseline,commissionRate});
+   add('FENIE',p.id,p.name,entry,res.powerCost,res.energyCost,{commissionRate});
   }catch(error){skip('FENIE',p.id,p.name,error.message);}
  }
  offers.sort((a,b)=>a.total-b.total||a.provider.localeCompare(b.provider)||a.offer.localeCompare(b.offer,'es'));

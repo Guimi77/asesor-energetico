@@ -100,7 +100,13 @@ test('3.0TD commercial bands need a reviewed matching split; 3.0TD SEA above lim
  data.energy[0].quantity+=100;data.annualConsumption+=100;
  assert.equal(rank(supplied).best,null);
  const proved={commercialEnergyByOffer:{[offer]:{energy:[10000,20100],verified:true}}};
- assert.deepEqual(rank({...supplied,fenieEvidence:proved}).offers.map(x=>x.provider),['FENIE']);
+ const without=rank({...supplied,fenieEvidence:proved}).best;
+ assert.equal(without.provider,'FENIE');
+ const withCommission=rank({...supplied,fenieEvidence:{...proved,commissionByOffer:{[offer]:2.5}}}).best;
+ eq(withCommission.energyCost-without.energyCost,75.25);
+ eq(withCommission.powerCost,without.powerCost);
+ eq(without.annualSavings-withCommission.annualSavings,75.25);
+ assert.equal(withCommission.commissionRate,2.5);
  proved.commercialEnergyByOffer[offer].energy=[10000,17000];
  assert.equal(rank({...supplied,fenieEvidence:proved}).best,null);
 });
@@ -126,4 +132,35 @@ test('declared annual total cannot contradict the selected period details',()=>{
  const input=base2();
  input.annualConsumption=4001;
  assert.throws(()=>rank({input}),/no coincide/);
+});
+
+test('Feníe variable commission changes energy for the selected fixed offer only',()=>{
+ const input=base2();
+ const first=fenieRate('2.0TD:Fijo Energético 1P',[.09,.1],[.12,.12,.12]);
+ const second=fenieRate('2.0TD:Fijo 3P',[.09,.1],[.10,.12,.15]);
+ const result=rank({input,fenieVersions:[fenieBook([first,second])],fenieEvidence:{commissionByOffer:{[first.offer]:2}}});
+ const applied=result.offers.find(x=>x.offer===first.offer);
+ const other=result.offers.find(x=>x.offer===second.offer);
+ eq(applied.energyCost,488); eq(other.energyCost,495);
+ eq(applied.powerCost,other.powerCost);
+ assert.equal(applied.commissionRate,2);
+ assert.equal(other.commissionRate,null);
+ assert.deepEqual(applied.entry.energy,first.energy);
+ const invalid=rank({input,fenieVersions:[fenieBook([first,second])],fenieEvidence:{commissionByOffer:{[first.offer]:NaN}}});
+ assert.equal(invalid.best.offer,second.offer);
+ assert.match(invalid.excluded.find(x=>x.offer===first.offer).reason,/comisión variable válida/);
+});
+
+test('energy-only commission can safely change the cheapest offer',()=>{
+ const input=base2();
+ input.annualConsumption=3367;
+ input.energy[2].quantity=867;
+ for(const row of [...input.power,...input.energy])row.fee=0;
+ const f=fenieRate('2.0TD:Fijo Energético 1P',[.09,.1],[.12,.12,.12]);
+ const s=active(input.access,'ABF 3P 15',f.power,Array(3).fill(.12+10/3367));
+ const compare=commissionRate=>rank({input,seaCatalog:[s],fenieVersions:[fenieBook([f])],
+  fenieEvidence:{commissionByOffer:{[f.offer]:commissionRate}}});
+ assert.equal(compare(2).best.provider,'FENIE');
+ assert.equal(compare(8).best.provider,'SEA');
+ eq(compare(8).offers[1].energyCost-compare(2).offers[0].energyCost,20.202);
 });
