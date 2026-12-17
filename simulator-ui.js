@@ -744,6 +744,10 @@
  async function copyWolf(){
    const quote=copySnapshot();if(!roleOK()||!quote)return;
    try{
+     if(!supply?.cups&&$('simCups')?.value.trim()&&!enteredCups()){
+       msg('Elige un suministro de la búsqueda o deja el campo vacío antes de copiar a WOLF.');
+       return;
+     }
      const {input:data,result:calculation,tariff:chosenTariff}=structuredClone(quote),proof=data.sourceProvenance?.annualBreakdown;
      if(data.access==='3.0TD' && data.annualConsumption===null)msg('Aplicabilidad pendiente: revisa el consumo anual del suministro o agrupación.');
      // WOLF asks for annual consumption by period, not the simulated billing kWh.
@@ -756,7 +760,7 @@
        Math.abs(proof.energy.reduce((sum,value)=>sum+value,0)-data.annualConsumption)<0.000001;
      const lines=['ENERG\u00cdA BT \u00b7 Datos para transcripci\u00f3n manual en WOLF',
        'No es una importaci\u00f3n autom\u00e1tica ni tramita contratos.',
-       'CUPS: '+(supply?.cups||enteredCups()||'pendiente'),
+       'CUPS: '+(supply?.cups||$('simCups')?.value.trim()||'pendiente'),
        'Tarifa de acceso: '+data.access,'Oferta: '+data.offer,'Origen de precios: '+(chosenTariff.sourceType==='declared'?'declarado, pendiente de revisión':'catálogo privado activado'),'Versión de precios: '+calculation.version,
        'Fecha de simulaci\u00f3n (no fecha de firma): '+data.date,'D\u00edas del periodo: '+data.days,
        'Consumo anual total indicado: '+(data.annualConsumption===null?'pendiente':data.annualConsumption+' kWh'),
