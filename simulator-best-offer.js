@@ -20,12 +20,8 @@ function annualBasis(input,ne){
  }
  // A partly entered annual mode must not be completed with stale period data.
  if(input.consumptionBasis!=='annual'){
-  const p=input.sourceProvenance?.annualSupplement;
-  if(p?.access===input.access&&p.annualConfirmed===true&&p.validationState==='reviewed'&&
-     vector(p.energy,ne)&&valid(p.total)&&sameTotal(sum(p.energy),p.total)){
-   const days=p.period?.days;
-   if(days==null||[365,366].includes(days))return {kind:'supplement',days:days??365,total:sum(p.energy),energy:p.energy.slice()};
-  }
+  const supplement=core.annualSupplementEvidence(input);
+  if(supplement)return supplement;
  }
  throw Error('Indica el consumo anual por periodos. Una factura parcial o un total anual sin reparto no bastan.');
 }

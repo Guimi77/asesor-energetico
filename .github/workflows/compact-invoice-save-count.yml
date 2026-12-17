@@ -3,6 +3,10 @@ on:
   pull_request:
     paths:
       - 'xtra-history.js'
+      - 'app.js'
+      - 'invoice-supersession.js'
+      - 'tests/invoice-import-browser.cjs'
+      - 'tests/fenie-guarantee-refund.test.cjs'
       - 'bulk-performance.js'
       - 'ui-compact.css'
       - 'ui-compact.js'
@@ -13,6 +17,10 @@ on:
     branches: [main]
     paths:
       - 'xtra-history.js'
+      - 'app.js'
+      - 'invoice-supersession.js'
+      - 'tests/invoice-import-browser.cjs'
+      - 'tests/fenie-guarantee-refund.test.cjs'
       - 'bulk-performance.js'
       - 'ui-compact.css'
       - 'ui-compact.js'
@@ -35,4 +43,6 @@ jobs:
       - run: npm install --no-save --package-lock=false playwright@1.51.1
       - run: npx playwright install --with-deps chromium
       - name: Verify the actual UI without network or production data
-        run: node tests/compact-invoice-save-count-browser.cjs
+        run: |
+          node tests/compact-invoice-save-count-browser.cjs
+          node tests/invoice-import-browser.cjs

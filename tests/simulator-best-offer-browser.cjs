@@ -16,18 +16,19 @@ const annual=[1200,2400,3600];
   const p=await c.newPage();p.setDefaultTimeout(5000);const errors=[];p.on('pageerror',e=>errors.push(e.message));
   await p.setContent('<!doctype html><meta charset="utf-8"><style>'+source('simulator-comparison.css')+'</style><button id="simuladorNav">Simulador</button><button id="settingsNav">Ajustes</button><div id="simuladorView"><div id="simulatorMount"></div></div><div id="settingsView"></div>');
   await p.evaluate(()=>{
-   window.ibtCurrentProfile={id:'synthetic-admin',role:'admin',active:true};window.qa={reads:[],defer:false};
+   window.ibtCurrentProfile={id:'synthetic-admin',role:'admin',active:true};window.qa={reads:[],defer:false,seaDown:false,fenieDown:false};
    window.ibtSupabase={
     rpc:async(name)=>{
      if(name!=='get_sea_tariff_catalog')throw Error('unexpected RPC '+name);
      qa.reads.push(name);
+     if(qa.seaDown)return {error:{message:'Offline'}};
      const data=[{id:'sea-test',access:'2.0TD',offer:'ABF 3P 10',version:'sea-test',active:true,verified:true,from:'2027-01-01',until:'2027-12-31',powerUnit:'EUR_KW_DAY',energyUnit:'EUR_KWH',power:[.06,.06],energy:[.28,.25,.24]}];
      if(qa.defer)return new Promise(resolve=>qa.release=()=>resolve({data}));
      return {data};
     },
     from:table=>{
      if(table!=='fenie_fixed_tariff_versions')throw Error('unexpected table');
-     return {select:()=>({order:async()=>{qa.reads.push(table);return {data:[{
+     return {select:()=>({order:async()=>{qa.reads.push(table);if(qa.fenieDown)return {error:{message:'Offline'}};return {data:[{
       state:'active',effective_from:'2027-01-01',offers:[
        {offer:'2.0TD:Fijo Energético 1P',until:'2027-12-31',power:[.1,.1],energy:[.14,.14,.14]},
        {offer:'2.0TD:Fijo 3P',until:'2026-12-31',power:[0,0],energy:[0,0,0]}
@@ -36,7 +37,7 @@ const annual=[1200,2400,3600];
     }
    };
   });
-  for(const name of ['simulator-core','simulator-invoice-adapter','simulator-tariff-ui','simulator-sips-parser','simulator-documents-ui','simulator-fenie-catalog','simulator-fenie-scenario','simulator-best-offer','simulator-ui','simulator-fenie-ui'])await p.addScriptTag({content:source(name+'.js')});
+  for(const name of ['i18n','simulator-core','simulator-invoice-adapter','simulator-tariff-ui','simulator-sips-parser','simulator-documents-ui','simulator-fenie-catalog','simulator-fenie-scenario','simulator-best-offer','simulator-ui','simulator-fenie-ui'])await p.addScriptTag({content:source(name+'.js')});
   await p.click('#simuladorNav');
   const applied=await p.evaluate(rows=>IBTSimulator.applyPdfDraft({access:'2.0TD',days:30,cups:'ES0000000000000001AA',power:rows.slice(0,2),energy:rows.slice(2),from:'2026-11-01',to:'2026-12-01',
    sourceInvoices:[{invoiceNumber:'synthetic-1'}],complete:true}),current);
@@ -103,7 +104,23 @@ const annual=[1200,2400,3600];
   await p.fill('#sim-energy-0-quantity','1300');await p.evaluate(()=>qa.release());
   await p.waitForFunction(()=>!document.querySelector('#simBestOffer').disabled);
   assert.equal(await p.locator('#simBestResults tbody tr').count(),0);
-  await p.evaluate(()=>qa.defer=false);
+  await p.evaluate(()=>{qa.defer=false;qa.fenieDown=true;});
+  await p.click('#simBestOffer');await p.waitForFunction(()=>document.querySelector('#simBestStatus').textContent.includes('no se pudo consultar Feníe'));
+  assert.equal(await table.locator('tbody tr').count(),1);
+  assert.match(await top.textContent(),/^SEA/);
+  assert.doesNotMatch(await p.textContent('#simBestStatus'),/No hay ofertas comparables de la otra comercializadora/);
+  await p.evaluate(()=>IBTI18n.setLanguage('en'));
+  assert.match(await p.textContent('#simBestStatus'),/Incomplete comparison.*could not load Feníe/);
+  assert.equal(await p.getByRole('button',{name:'Find the best offer'}).count(),1);
+  assert.equal(await table.getByRole('columnheader',{name:'Savings/year'}).count(),1);
+  assert.equal(await top.getByRole('button',{name:'Use offer'}).count(),1);
+  await p.evaluate(()=>IBTI18n.setLanguage('ca'));
+  assert.match(await p.textContent('#simBestStatus'),/Comparativa incompleta.*no s’ha pogut consultar Feníe/);
+  assert.equal(await top.getByRole('button',{name:'Fes servir l’oferta'}).count(),1);
+  await p.evaluate(()=>{IBTI18n.setLanguage('es');qa.seaDown=true;});
+  await p.click('#simBestOffer');await p.waitForFunction(()=>document.querySelector('#simBestStatus').textContent.includes('No se pudieron consultar'));
+  assert.equal(await table.locator('tbody tr').count(),0);
+  await p.evaluate(()=>{qa.seaDown=false;qa.fenieDown=false;});
   await p.selectOption('#simProvider','SEA');
   await p.selectOption('#simAccess','3.0TD');
   await p.selectOption('#simOffer','ABF 1P P0');

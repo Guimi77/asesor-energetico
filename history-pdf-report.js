@@ -430,11 +430,12 @@ const PDF_CDN_SOURCES=Object.freeze([
   'https://unpkg.com/jspdf@2.5.2/dist/jspdf.umd.min.js',
   'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.2/jspdf.umd.min.js'
 ]);
+const PDF_CDN_INTEGRITY='sha384-en/ztfPSRkGfME4KIm05joYXynqzUgbsG5nMrj/xEFAHXkeZfO3yMK8QQ+mP7p1/';
 let pdfLoadPromise=null;
 function loadScript(src){
   return new Promise((resolve,reject)=>{
     const script=document.createElement('script');
-    script.src=src;script.async=true;script.crossOrigin='anonymous';
+    script.src=src;script.integrity=PDF_CDN_INTEGRITY;script.async=true;script.crossOrigin='anonymous';
     script.onload=()=>root.jspdf?.jsPDF?resolve(root.jspdf.jsPDF):reject(Error('jsPDF no está disponible tras cargar '+new URL(src).hostname));
     script.onerror=()=>reject(Error('No se pudo cargar '+new URL(src).hostname));
     (document.head||document.body).appendChild(script);

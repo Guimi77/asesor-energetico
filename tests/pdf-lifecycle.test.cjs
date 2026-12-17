@@ -28,12 +28,18 @@ for(const [path,name,end] of readerSpec){
   for(let i=0;i<341;i++){
    const expected=await baseline.read(file),actual=await candidate.read(file);
    const actualPlain=JSON.parse(JSON.stringify(actual)),expectedPlain=JSON.parse(JSON.stringify(expected));
-   if(path==='app.js'||path==='xtra-history.js'){assert.deepEqual(actualPlain.pages,expectedPlain.pages);assert.equal(actualPlain.text,expectedPlain.text);assert.equal(actualPlain.rawPages.length,path==='app.js'?4:3);}else assert.deepEqual(actualPlain,expectedPlain);
+   if(path==='xtra-history.js'){
+    assert.deepEqual(actualPlain.pages.slice(0,3),expectedPlain.pages);
+    assert.equal(actualPlain.pages.length,4);assert.equal(actualPlain.rawPages.length,4);
+    assert.equal(actualPlain.text,actualPlain.pages.flat().join('\n'));
+   }else if(path==='app.js'){
+    assert.deepEqual(actualPlain.pages,expectedPlain.pages);assert.equal(actualPlain.text,expectedPlain.text);assert.equal(actualPlain.rawPages.length,4);
+   }else assert.deepEqual(actualPlain,expectedPlain);
    assert.equal(candidate.stats().closed,i+1);
   }
   assert.equal(baseline.stats().closed,0,'The previous leak must be reproduced');
   assert.equal(candidate.stats().opened,341);assert.equal(candidate.stats().closed,341);
-  assert.equal(candidate.stats().pages,341*(path==='app.js'?4:3));
+  assert.equal(candidate.stats().pages,341*(path==='supply-enricher-v2.js'?3:4));
  });
  for(const mode of ['load','page','text'])test(path+' releases resources after '+mode+' failure',async()=>{
   const r=reader(source(path),name,end,mode);
@@ -62,7 +68,7 @@ test('Fenie calculations stay locked while the implementation moves out of app.j
  assert(!/Compensaci\\[oó\\]n Excedente/.test(app));
  for(const token of ['Tipo lectura','Origen lectura','Qué revisar'])assert(app.includes(token),token);
  for(const token of ['chartCoverage','No determinada','LECTURA'])assert(report.includes(token),token);
- assert(app.includes("format==='endesa')return formats.parseEndesa"));
+ assert(app.includes("format==='endesa')return markInvoiceSource(formats.parseEndesa"));
  assert(app.includes('Factura no compatible todavía'));
  assert(enricher.includes("format==='uenergia'?parseUenergiaSupply(pdfData,file):format==='iberdrola'?parseIberdrolaSupply(pdfData,file):format==='repsol'?parseRepsolSupply(pdfData,file):format==='naturgy'?parseNaturgySupply(pdfData,file):format==='sea'?parseSeaSupply(pdfData,file):format==='som-energia'?parseSomEnergiaSupply(pdfData,file):format==='fenie'?parseSupply(allLines):format==='endesa'?parseEndesaSupply(pdfData.pages,file):{}"));
  assert(enricher.includes("retailer:'Endesa Energía S.A.U.'"));
@@ -98,7 +104,7 @@ test('Bulk loader tracks large folders without concurrent auxiliary PDF readers'
 test('Historical completeness persistence remains fail-closed, cross-checked and PDF-free',()=>{
  const s=source('xtra-history.js');
  const persist=slice(s,'async function persistOne','async function renderSummary');
- for(const token of ["/Correcta/i.test(ui.status)","ui.balance==='OK'","same(ui.kwh,x.kwh,.02)","same(ui.energy,x.energy)","same(ui.power,x.power)","same(ui.excess,x.excess)","same(ui.reactive,x.reactive)","same(ui.total,x.total)"])assert(persist.includes(token),token);
+ for(const token of ["ui.matched===true","ui.readOk===true","ui.balanced===true","same(ui.kwh,x.kwh,.02)","same(ui.energy,x.energy)","same(ui.power,x.power)","same(ui.excess,x.excess)","same(ui.reactive,x.reactive)","same(ui.total,x.total)"])assert(persist.includes(token),token);
  assert(persist.indexOf('if(!validated)return')<persist.indexOf("supabase.rpc('upsert_xtra_energy_history_v3'"));
  const payload=persist.slice(persist.indexOf('const payload={'),persist.indexOf("const {data,error}=await"));
  for(const forbidden of [/file\.name/,/arrayBuffer/,/getDocument/,/rawPages/,/pdfData/,/filename/i])assert(!forbidden.test(payload),String(forbidden));

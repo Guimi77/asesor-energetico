@@ -38,28 +38,15 @@ test('el maestro de suministros reutiliza el parser U Energia',()=>{
 });
 
 
-test('el cruce con la fila principal soporta la columna de diagnostico movida',()=>{
-  assert.match(history,/const offset=c\[1\]\?\.dataset\?\.validationReason\?1:0/);
-  assert.match(history,/c\[2\+offset\]/);
-  assert.match(history,/c\[12\+offset\]/);
-  assert.match(history,/c\[13\+offset\]/);
+test('el cruce con la lectura principal no consume texto ni columnas localizadas',()=>{
+  assert.match(history,/historySnapshot\?\.\(file,parsed\)/);
+  assert.match(history,/waitForMainRow\(file,x\)/);
+  assert.match(history,/ui\.matched===true&&ui\.readOk===true&&ui\.balanced===true/);
+  assert.doesNotMatch(history,/rowSnapshot|Correcta\/i/);
 });
 
-test('la exclusión U Energia conserva la huella técnica sin CUPS ni nº factura identificativos',()=>{
-  const exclusionLine=history.split('\n').find(line=>line.includes('HISTORY_EXCLUSIONS='));
-  assert.ok(exclusionLine);
-  assert.match(exclusionLine,/billingStart:'2026-07-04'/);
-  assert.match(exclusionLine,/billingEnd:'2026-08-04'/);
-  assert.match(exclusionLine,/kwh:83/);
-  assert.match(exclusionLine,/power:11\.88/);
-  assert.match(exclusionLine,/total:52\.73/);
-  assert.doesNotMatch(exclusionLine,/invoiceNumber|cups:/);
-  assert.match(history,/item\.billingStart===x\?\.period\?\.start/);
-  assert.match(history,/same\(item\.kwh,x\?\.kwh,\.02\)/);
-  assert.match(history,/same\(item\.power,x\?\.power,\.02\)/);
-  assert.match(history,/same\(item\.total,x\?\.total,\.02\)/);
-  assert.match(history,/reason:'user_excluded_invoice'/);
-  assert.match(history,/excludedHistoryInvoice\(x\)/);
+test('ninguna factura se descarta comparando huellas de importes sin identidad documental',()=>{
+  assert.doesNotMatch(history,/HISTORY_EXCLUSIONS|excludedHistoryInvoice\(x\)|user_excluded_invoice/);
 });
 
 test('la regresion CI comprueba sintaxis y tests U Energia',()=>{

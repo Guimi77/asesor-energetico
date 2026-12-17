@@ -12,7 +12,7 @@ window.addEventListener('DOMContentLoaded',()=>{
   if(signupCopy)signupCopy.textContent='Crea tu cuenta. El rol se asigna de forma segura desde Supabase según las reglas de acceso internas.';
 
   const uploadCopy=document.querySelector('#dropZone p');
-  if(uploadCopy)uploadCopy.textContent='Puedes cargar PDF sueltos, seleccionar una carpeta completa o arrastrar directamente la carpeta al recuadro. Se leerán todos los PDF que contenga, también los de sus subcarpetas. Los documentos se procesan en el navegador; los PDF originales de facturas identificadas y validadas se archivan de forma privada en Supabase.';
+  if(uploadCopy)uploadCopy.textContent='Puedes cargar PDF sueltos o una carpeta, incluidas sus subcarpetas. La lectura se hace en tu navegador. Si se guarda una factura validada en el histórico, su PDF original puede archivarse de forma privada en Supabase.';
 
   const privacy=document.querySelector('.privacy');
   if(privacy)privacy.textContent='● Lectura local · archivo privado de PDF originales validados en Supabase';
@@ -21,7 +21,7 @@ window.addEventListener('DOMContentLoaded',()=>{
   if(historic){
     const p=historic.querySelector('p');
     const status=historic.querySelector('.status');
-    if(p)p.textContent='Aquí se conservan únicamente datos estructurados por CUPS y periodo: consumos, precios, potencias, tarifas, maxímetros, excesos, reactiva, recargos, impuestos, cambios y actuaciones. Los PDF originales de facturas validadas pueden archivarse de forma privada.';
+    if(p)p.textContent='El histórico conserva datos estructurados por CUPS y periodo. Los PDF originales vinculados a facturas validadas pueden archivarse de forma privada en Supabase.';
     if(status)status.textContent='Piloto GRUPO XTRA · histórico estructurado';
   }
 
@@ -144,7 +144,7 @@ window.addEventListener('DOMContentLoaded',()=>{
     if(document.querySelector('script[data-xtra-history]'))return;
     const script=document.createElement('script');
     script.type='module';
-    script.src='xtra-history.js?v=2a5c65a10d28';
+    script.src='xtra-history.js?v=cfafa6ec1de0';
     script.dataset.xtraHistory='1';
     document.body.appendChild(script);
   };

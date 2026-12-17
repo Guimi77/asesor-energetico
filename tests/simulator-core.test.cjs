@@ -38,3 +38,19 @@ assert.equal(missingView.current.annual,null);near(missingView.commission.annual
 const invalid={...sample,sourceProvenance:{annualSupplement:{...sample.sourceProvenance.annualSupplement,total:999}}};
 assert.equal(comparisonView(invalid,offer,calculate(invalid,offer)).commission.annual,null);
 console.log('PASS independent billed period, SIPS annual, monthly mean, missing prices and inconsistent total');
+
+{
+ const synthetic={...offer,annualKwhMax:100000};
+ const longYear={...sample,consumptionBasis:'period',sourceProvenance:{annualSupplement:{
+   ...sample.sourceProvenance.annualSupplement,period:{days:366}
+ }}};
+ const leapView=comparisonView(longYear,synthetic,calculate(longYear,synthetic));
+ assert.equal(leapView.evidence.days,366);
+ near(leapView.proposed.annual,4.6*366*(.117018+.043085)+9.2*366/365+6748*.148);
+ const over={...sample,days:365,consumptionBasis:'annual',annualConsumption:75000,energy:[36000,36000,36000].map(quantity=>row(quantity,0,0))};
+ assert.throws(()=>calculate(over,synthetic),/total anual no coincide/);
+ assert.equal(preview(over,synthetic).complete,false);
+ assert.equal(calculate({...over,annualConsumption:null},synthetic).authorizationRequired,true);
+ const wrongDays={...longYear,sourceProvenance:{annualSupplement:{...longYear.sourceProvenance.annualSupplement,period:{days:364}}}};
+ assert.equal(comparisonView(wrongDays,synthetic,calculate(wrongDays,synthetic)).annualAvailable,false);
+}

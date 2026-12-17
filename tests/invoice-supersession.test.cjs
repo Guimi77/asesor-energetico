@@ -112,3 +112,45 @@ test('one known issue date and one unknown date is still ambiguous',()=>{
   assert.equal(unknown.possibleSupersession,true);
   assert.equal(result.ambiguous,2);
 });
+
+const importExample=(extra={})=>({
+  invoiceNumber:'SYNTH-42',sourceFormat:'fenie',cups:'ES0000000000000001AA',
+  period:'01/11/2026 - 30/11/2026 (30 días)',readOk:true,balanced:true,
+  kwh:100,energy:12,power:4,excess:0,reactive:0,total:18,...extra
+});
+test('la carga conserva números de factura repetidos de suministros y comercializadoras distintos',()=>{
+  const rows=[];
+  const base=importExample(), second=importExample({cups:'ES0000000000000002AA'});
+  const third=importExample({sourceFormat:'sea'});
+  for(const row of [base,second,third,importExample()])api.addImportRow(rows,row);
+  assert.deepEqual(rows,[base,second,third]);
+});
+test('una lectura válida puede sustituir una lectura fallida de la misma factura, no al revés',()=>{
+  const rows=[];
+  const failed=importExample({readOk:false,total:null}), good=importExample();
+  api.addImportRow(rows,failed); api.addImportRow(rows,good); api.addImportRow(rows,failed);
+  assert.deepEqual(rows,[good]);
+});
+test('el histórico identifica la factura concreta sin depender del idioma ni del primero en la tabla',()=>{
+  const first=importExample({invoiceNumber:'SYNTH-41',kwh:123});
+  const correction=importExample({kwh:137});
+  const history=importExample({sourceFormat:undefined,retailer:'FENÍE ENERGÍA S.A.',period:{start:'2026-11-01',end:'2026-11-30'}});
+  const result=api.historySnapshot([first,correction],history,correction);
+  assert.equal(result.matched,true);assert.equal(result.readOk,true);assert.equal(result.kwh,137);
+  assert.equal(api.historySnapshot([first,correction],history,first).matched,false);
+  assert.equal(api.historySnapshot([first,correction],{...history,retailer:'SEA'},correction).matched,false);
+});
+test('el histórico bloquea una lectura sustituida, ambigua o incompatible con la copia de referencia',()=>{
+  const base=importExample();
+  for(const extra of [{superseded:true},{possibleSupersession:true}]){
+    const row=importExample(extra);
+    assert.equal(api.historySnapshot([row],base,row).blocked,true);
+  }
+  assert.equal(api.historySnapshot([base],base,importExample({kwh:99})).blocked,true);
+});
+test('los indicadores suman únicamente lecturas válidas sin confundir ausencias con ceros',()=>{
+  const valid=importExample({kwh:0,total:'12.50'}), noAmount=importExample({kwh:null,total:'  '});
+  const error=importExample({readOk:false,kwh:200,total:50}), mismatch=importExample({balanced:false});
+  assert.deepEqual(api.validatedTotals([valid,noAmount,error,mismatch,importExample({possibleSupersession:true})]),{kwh:0,total:12.5});
+  assert.deepEqual(api.validatedTotals([noAmount,error]),{kwh:null,total:null});
+});

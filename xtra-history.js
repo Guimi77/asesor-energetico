@@ -143,7 +143,7 @@ const task=pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer())})
 const pages=[],raw=[];
 try{
 const pdf=await task.promise;
-for(let i=1;i<=Math.min(pdf.numPages,3);i++){
+for(let i=1;i<=pdf.numPages;i++){
 const p=await pdf.getPage(i),c=await p.getTextContent();
 raw.push(c.items);pages.push(lines(c.items));
 }
@@ -508,21 +508,15 @@ return{file:file.name,invoiceNumber:row.invoiceNumber,cups:row.cups,tariff,perio
 
 function isSampolHistory(d){return /SAMPOL\s+INGENIER[IÍ]A\s+Y\s+OBRAS\s*,?\s*S\.?\s*A\.?/i.test(d?.text||'')}
 function extractHistory(d,file){if(isSampolHistory(d))return extractSampol(d,file);const uenergia=window.IBTUenergiaParser;if(uenergia?.detect?.(d))return extractUenergia(d,file);const iberdrola=window.IBTIberdrolaParser;if(iberdrola?.detect?.(d))return extractIberdrola(d,file);const repsol=window.IBTRepsolParser;if(repsol?.detect?.(d))return extractRepsol(d,file);const naturgy=window.IBTNaturgyParser;if(naturgy?.detect?.(d))return extractNaturgy(d,file);const sea=window.IBTSeaParser;if(sea?.detect?.(d))return extractSea(d,file);const som=window.IBTSomEnergiaParser;if(som?.detect?.(d))return extractSomEnergia(d,file);const fenie=window.IBTFenieParser;if(fenie?.detect?.(d))return extractFenie(d,file);const formats=window.IBTInvoiceFormats,format=formats?.detect?.(d.text);if(format==='endesa')return extractEndesa(d,file);return null;}
-function parseUiNumber(s){return num(String(s||'').replace(/\s*€/g,''))}
-function rowSnapshot(cups,periodText){
-for(const tr of document.querySelectorAll('#resultsBody tr')){
- const c=tr.children;if(c.length<16)continue;
- const offset=c[1]?.dataset?.validationReason?1:0;
- if(cupsKey(c[2+offset]?.textContent)!==cupsKey(cups))continue;
- if(norm(c[3+offset]?.textContent)!==norm(periodText))continue;
- return {status:norm(c[0]?.textContent),kwh:parseUiNumber(c[5+offset]?.textContent),energy:parseUiNumber(c[6+offset]?.textContent),power:parseUiNumber(c[7+offset]?.textContent),excess:parseUiNumber(c[8+offset]?.textContent),reactive:parseUiNumber(c[9+offset]?.textContent),total:parseUiNumber(c[12+offset]?.textContent),balance:norm(c[13+offset]?.textContent)}
+async function waitForMainRow(file,parsed){
+ for(let i=0;i<600;i++){
+  const result=window.IBTAnalysisRuntime?.historySnapshot?.(file,parsed);
+  if(result)return result;
+  await new Promise(resolve=>setTimeout(resolve,100));
+ }
+ return null;
 }
-return null;
-}
-async function waitForMainRow(cups,periodText){for(let i=0;i<600;i++){const r=rowSnapshot(cups,periodText);if(r)return r;await new Promise(r=>setTimeout(r,100))}return null}
-const HISTORY_SKIP_LABELS={no_internal_session:'sin sesión interna',fenie_ocr_failed:'OCR FENIE fallido',cups_missing:'CUPS ausente',invoice_number_missing:'nº factura ausente',billing_period_missing:'periodo ausente',power_detail_unreliable:'detalle potencia no fiable',main_parser_not_found:'fila principal no localizada',crosscheck_failed:'no coincide con parser principal',user_excluded_invoice:'factura excluida expresamente',existing_invoice_differs:'diferencias con el histórico que requieren revisión',cups_not_assigned_to_account:'CUPS no autorizado para esta cuenta',client_session_required:'sesión de cliente no autorizada',holder_identity_mismatch:'identidad del titular distinta de la ficha',required_fields_missing:'faltan datos esenciales',invalid_validation:'validación inválida',invalid_invoice_identity:'identificación de factura inválida',invalid_billing_values:'periodo o valores inválidos',economic_validation_failed:'importes no coherentes',invalid_detail:'detalle por periodos inválido',period_details_missing:'faltan periodos de consumo',energy_periods_mismatch:'consumo por periodos no cuadra',possible_refacturation_ambiguous:'posible rectificativa: revisión necesaria'};
-const HISTORY_EXCLUSIONS=[{source:'uenergia',billingStart:'2026-07-04',billingEnd:'2026-08-04',kwh:83,power:11.88,total:52.73,reason:'Cambio de titular · factura anterior no deseada en histórico'}];
-function excludedHistoryInvoice(x){return HISTORY_EXCLUSIONS.find(item=>item.source==='uenergia'&&item.billingStart===x?.period?.start&&item.billingEnd===x?.period?.end&&same(item.kwh,x?.kwh,.02)&&same(item.power,x?.power,.02)&&same(item.total,x?.total,.02))||null;}
+const HISTORY_SKIP_LABELS={no_internal_session:'sin sesión interna',fenie_ocr_failed:'OCR FENIE fallido',cups_missing:'CUPS ausente',invoice_number_missing:'nº factura ausente',billing_period_missing:'periodo ausente',power_detail_unreliable:'detalle potencia no fiable',main_parser_not_found:'fila principal no localizada',crosscheck_failed:'no coincide con parser principal',existing_invoice_differs:'diferencias con el histórico que requieren revisión',cups_not_assigned_to_account:'CUPS no autorizado para esta cuenta',client_session_required:'sesión de cliente no autorizada',holder_identity_mismatch:'identidad del titular distinta de la ficha',required_fields_missing:'faltan datos esenciales',invalid_validation:'validación inválida',invalid_invoice_identity:'identificación de factura inválida',invalid_billing_values:'periodo o valores inválidos',economic_validation_failed:'importes no coherentes',invalid_detail:'detalle por periodos inválido',period_details_missing:'faltan periodos de consumo',energy_periods_mismatch:'consumo por periodos no cuadra',possible_refacturation_ambiguous:'posible rectificativa: revisión necesaria'};
 function skipSummary(reasons){
 const entries=Object.entries(reasons||{}).filter(([,count])=>count>0);
 return entries.length?' · '+entries.map(([reason,count])=>`${HISTORY_SKIP_LABELS[reason]||reason}: ${count}`).join(' · '):'';
@@ -614,12 +608,12 @@ const source=await readPdf(file),uenergia=window.IBTUenergiaParser,iberdrola=win
 if(prepared.error)return {skipped:true,reason:'fenie_ocr_failed'};
 const x=extractHistory(prepared.data,file);
 if(!x?.cups)return {skipped:true,reason:'cups_missing'};
-const excluded=excludedHistoryInvoice(x);if(excluded)return {skipped:true,reason:'user_excluded_invoice',detail:excluded.reason};
 if(!x.invoiceNumber||/^Por identificar$/i.test(x.invoiceNumber))return {skipped:true,reason:'invoice_number_missing'};
 if(!x.period.start||!x.period.end)return {skipped:true,reason:'billing_period_missing'};
 if(!x.powerReliable)return {skipped:true,reason:'power_detail_unreliable'};
-const ui=await waitForMainRow(x.cups,x.periodText);if(!ui)return {skipped:true,reason:'main_parser_not_found'};
-const validated=/Correcta/i.test(ui.status)&&ui.balance==='OK'&&same(ui.kwh,x.kwh,.02)&&same(ui.energy,x.energy)&&same(ui.power,x.power)&&same(ui.excess,x.excess)&&same(ui.reactive,x.reactive)&&same(ui.total,x.total);
+const ui=await waitForMainRow(file,x);if(!ui)return {skipped:true,reason:'main_parser_not_found'};
+const hasRequiredAmounts=['kwh','energy','power','total'].every(field=>typeof ui[field]==='number'&&Number.isFinite(ui[field]));
+const validated=ui.matched===true&&ui.readOk===true&&ui.balanced===true&&!ui.blocked&&hasRequiredAmounts&&same(ui.kwh,x.kwh,.02)&&same(ui.energy,x.energy)&&same(ui.power,x.power)&&same(ui.excess,x.excess)&&same(ui.reactive,x.reactive)&&same(ui.total,x.total);
 if(!validated)return {skipped:true,reason:'crosscheck_failed'};
 const payload={validated:true,cups:x.cups,invoice_number:x.invoiceNumber,billing_start:x.period.start,billing_end:x.period.end,issue_date:x.issueDate,billing_days:x.period.days,tariff:x.tariff,retailer:x.retailer,distributor:x.distributor,
 source_holder_name:x.holderName,source_holder_tax_id:x.holderTaxId,source_supply_address:x.sourceSupplyAddress,access_contract_number:x.accessContract,contract_number:x.contract,contract_type:x.contractType,contract_end_date:x.contractEndDate,meter_number:x.meterNumber,reading_status:x.readingStatus,reading_source_label:x.readingSourceLabel,

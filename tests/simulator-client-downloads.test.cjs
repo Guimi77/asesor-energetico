@@ -80,3 +80,26 @@ test('the new modules have exact content-based cache versions',()=>{
 });
 
 test('missing invoice amount is derived from explicit rate without mutating source',()=>{const o=opts();o.lastInvoice.energy[0].currentCost=null;o.lastInvoice.energy[0].currentPrice=.2;const before=JSON.stringify(o);const m=reports.build(o);near(m.invoice.current,95);assert.equal(JSON.stringify(o),before);});
+
+test('client PDF cannot give the catalog price a later expiry; omitted validity follows the catalog',()=>{
+ const o={...opts(),kind:'prices'};
+ delete o.quote.input.priceSource;
+ o.quote.tariff={...o.quote.tariff,sourceType:'catalog',verified:true,active:true,from:'2026-01-01',until:'2026-12-31'};
+ assert.throws(()=>reports.build({...o,validUntil:'2027-01-01'}),/vencimiento/);
+ assert.equal(reports.build(o).validUntil,'2026-12-31');
+ assert.equal(reports.build({...o,validUntil:'2026-12-31'}).validUntil,'2026-12-31');
+});
+
+test('projected comparison keeps 366-day annual basis separate from the 30-day invoice',()=>{
+ const o=opts();o.annual={...o.annual,days:366};
+ const m=reports.build(o);
+ assert.equal(m.invoice.days,30);assert.equal(m.annual.days,366);
+ near(m.annual.offered,660+191.2*366/365);
+});
+
+test('customer documents are not issued using an unapproved above-limit annual consumption',()=>{
+ const o=opts();
+ o.annual={...o.annual,energy:[10000,10000,10001],total:30001};
+ assert.throws(()=>reports.build(o),/autorización/);
+ assert.throws(()=>reports.build({...o,kind:'prices'}),/autorización/);
+});

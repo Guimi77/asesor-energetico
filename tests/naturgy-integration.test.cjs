@@ -17,7 +17,7 @@ test('production loads Naturgy before its runtime consumers',()=>{
 test('main parser routes Naturgy outside the FENIE OCR fallback',()=>{
   const app=source('app.js');
   assert(app.includes('const naturgy=window.IBTNaturgyParser'));
-  assert(app.includes('naturgy?.detect?.(d))return naturgy.parse'));
+  assert(app.includes('naturgy?.detect?.(d))return markInvoiceSource(naturgy.parse'));
   assert(app.includes('window.IBTNaturgyParser?.detect?.(original)'));
   const direct=app.indexOf('window.IBTNaturgyParser?.detect?.(original)');
   const ocr=app.indexOf('const fallback=window.IBTFenieOcrFallback');
@@ -44,7 +44,7 @@ test('Naturgy history remains behind the validated main-row crosscheck',()=>{
   const start=history.indexOf('async function persistOne');
   const end=history.indexOf('async function renderSummary',start);
   const persist=history.slice(start,end);
-  const crosscheck=persist.indexOf("const validated=/Correcta/i.test(ui.status)&&ui.balance==='OK'");
+  const crosscheck=persist.indexOf("const validated=ui.matched===true&&ui.readOk===true&&ui.balanced===true");
   const reject=persist.indexOf("if(!validated)return {skipped:true,reason:'crosscheck_failed'}");
   const write=persist.indexOf("supabase.rpc('upsert_xtra_energy_history_v3'");
   assert(crosscheck>=0&&reject>crosscheck&&write>reject);
