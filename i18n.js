@@ -950,7 +950,10 @@
   }
 });
   Object.assign(CATALOG,{
-    "Introduce la misma Comisión variable (€/MWh) que eliges en Feníe. Este cálculo muestra lo que cobraríais, no cómo cambia el precio del cliente.":{ca:"Introdueix la mateixa comissió variable (€/MWh) que tries a Feníe. Aquest càlcul mostra què cobraríeu, no com canvia el preu del client.",en:"Enter the same variable commission (€/MWh) you select in Feníe. This calculates what you would earn, not changes to the customer's price."},
+    "Introduce la misma comisión variable (€/MWh) que eliges en Feníe. La comisión a probar se suma al precio base de energía. La potencia no cambia.":{ca:"Introdueix la mateixa comissió variable (€/MWh) que tries a Feníe. La comissió de prova se suma al preu base de l’energia. La potència no canvia.",en:"Enter the variable commission (€/MWh) you select in Feníe. The trial commission is added to the base energy price. Power charges stay the same."},
+    "Recargo anual al cliente sin impuestos:":{ca:"Recàrrec anual al client sense imposts:",en:"Annual customer surcharge before tax:"},
+    "Base + comisión a probar":{ca:"Base + comissió de prova",en:"Base + trial commission"},
+    "Sin comisión":{ca:"Sense comissió",en:"No commission"},
     "Estimación: referencia del producto; no sustituye la comisión de tu oferta.":{ca:"Estimació: referència del producte; no substitueix la comissió de la teva oferta.",en:"Estimate: product reference, not a substitute for the commission in your offer."},
     "Solo comisión variable, sin cuotas ni bonus. El cálculo es interno: no se guarda ni sale en el PDF.":{ca:"Només comissió variable, sense quotes ni bonificacions. El càlcul és intern: no es desa ni surt al PDF.",en:"Variable commission only, excluding fixed payments and bonuses. This internal calculation is not saved or included in the PDF."}
   });

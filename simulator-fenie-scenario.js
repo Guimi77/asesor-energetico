@@ -31,7 +31,10 @@ function estimate(product,entry,input){
  if(product.access==='2.0TD'&&Math.max(...power)>15)issues.push('La potencia supera el máximo aplicable en 2.0TD.');
  if(issues.length)throw Error(issues.join('. '));
  const sum=(q,r)=>q.reduce((total,x,i)=>total+x*r[i],0);
- const powerCost=sum(power,entry.power)*days,energyCost=sum(energy,entry.energy),total=powerCost+energyCost;
+ const commissionRate=input.commissionRate??0;
+ if(!number(commissionRate))throw Error('Introduce una comisión variable válida en €/MWh.');
+ const commission=energy.reduce((total,x)=>total+x,0)*commissionRate/1000;
+ const powerCost=sum(power,entry.power)*days,energyCost=sum(energy,entry.energy)+commission,total=powerCost+energyCost;
  if(!Number.isFinite(total))throw Error('El importe supera el rango admitido.');
  return {powerCost,energyCost,total,difference:number(currentCost)?currentCost-total:null};
 }

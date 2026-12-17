@@ -37,6 +37,14 @@
    try { const n=parse($(id)); $(id)?.removeAttribute('aria-invalid'); return n; }
    catch { $(id)?.setAttribute('aria-invalid','true'); return null; }
  }
+ // null means no commission entered; invalid entries never produce a quote.
+ function fenieTrialFor(offer,date){
+   const field=$('simFenieFeeTrialRate');
+   if(!roleOK()||!fenieMode()||!field||offer!==fenieProduct()?.id||date!==$('simDate').value||
+      fenieFeeScope!==JSON.stringify([offer,$('simCups')?.value.trim().toUpperCase(),date]))return null;
+   try{return parse(field);}catch{return NaN;}
+ }
+ const currentFenieTrial=()=>fenieTrialFor(fenieProduct()?.id,$('simDate')?.value);
  function updateFenieFee(){
    const panel=$('simFenieCommission');if(!panel)return;
    const product=fenieProduct();
@@ -78,6 +86,7 @@
        })[estimate.kind];
      }else if(annual!==null&&name==='Trial')details='Sin una referencia vigente. Introduce la comisión de la oferta.';
      text(root+'Amount',display);
+     text(root+'CustomerImpact',display);
      text(root+'Detail',details);
      return exact?annual/1000*rate:null;
    });
@@ -88,7 +97,12 @@
 
  }
  function bindFenieFee(){
-   for(const id of fenieFeeFields)$(id).addEventListener('input',updateFenieFee);
+   for(const id of fenieFeeFields)$(id).addEventListener('input',()=>{
+     if(id==='simFenieFeeTrialRate'){
+       invalidate();
+       window.dispatchEvent(new Event('ibt-fenie-trial-changed'));
+     }else updateFenieFee();
+   });
  }
  function clearRanking(){
    rankingRequest++;
@@ -110,8 +124,8 @@
    if($('simLiveResults'))$('simLiveResults').hidden=true;
    if($('simResultPlaceholder'))$('simResultPlaceholder').hidden=false;
    document.querySelectorAll('#simRows [data-amount],#simRows [data-average],#simRows [data-total]').forEach(el=>el.textContent='—');
-   paintRates();
    updateFenieFee();
+   paintRates();
    if($('simCopy'))$('simCopy').disabled=true;
    if($('simQuoteHighlights'))$('simQuoteHighlights').hidden=true;
    if($('simClientDocuments'))$('simClientDocuments').hidden=fenieMode();
@@ -141,7 +155,7 @@
      return `<section class="sim-detail" aria-labelledby="sim-${kind}-title">
        <div class="sim-heading"><h3 id="sim-${kind}-title">${label}</h3><span>${power?'Precios en €/kW/día · Fees en €/kW/año':'Precios en €/kWh · Fees en €/MWh'}</span></div>
        <div class="sim-scroll" tabindex="0" role="region" aria-label="Detalle de ${label.toLowerCase()}"><table class="sim-table">
-       <thead><tr><th>Periodo</th><th data-quantity-label="${kind}">${power?'kW':annualMode()?'kWh/año':'kWh del periodo'}</th><th>Precio actual</th><th title="Precio base sin FEE">Precio fee 0<small class="sim-unit-hint">Sin FEE</small></th><th title="Precio final con FEE incluido">${fenieMode()?'Precio Feníe':'Precio EBT'}<small class="sim-unit-hint">${fenieMode()?'Tarifario fijo':'Con FEE'}</small></th><th>FEE editable</th><th data-cost-heading="current">Coste Actual</th><th data-cost-heading="proposed">Coste ENERGÍA BT</th><th>Ingreso bruto EBT</th></tr></thead><tbody>
+       <thead><tr><th>Periodo</th><th data-quantity-label="${kind}">${power?'kW':annualMode()?'kWh/año':'kWh del periodo'}</th><th>Precio actual</th><th title="Precio base sin FEE">Precio fee 0<small class="sim-unit-hint">Sin FEE</small></th><th title="Precio final con FEE incluido">${fenieMode()?'Precio Feníe':'Precio EBT'}<small class="sim-unit-hint">${fenieMode()?(power?'Sin comisión':'Base + comisión a probar'):'Con FEE'}</small></th><th>FEE editable</th><th data-cost-heading="current">Coste Actual</th><th data-cost-heading="proposed">Coste ENERGÍA BT</th><th>Ingreso bruto EBT</th></tr></thead><tbody>
        ${Array.from({length:n},(_,i)=>`<tr id="sim-row-${kind}-${i}" data-kind="${kind}" data-index="${i}" data-current-basis="${sources.get('sim-row-'+kind+'-'+i)?.basis||'cost'}">
        <th scope="row">P${i+1}</th><td><input id="sim-${kind}-${i}-quantity" class="sim-amount" inputmode="decimal" type="text" placeholder="Pendiente" aria-label="${kind} quantity P${i+1}"></td>
        <td><input id="sim-${kind}-${i}-currentPrice" class="sim-unit-price" inputmode="decimal" type="text" placeholder="Pendiente" aria-label="Precio actual ${label.toLowerCase()} P${i+1}"><span data-no-current-price hidden>—</span></td>
@@ -252,11 +266,12 @@
  function paintRates(){
    if(!mounted||!$('simOffer')||!core())return;
    const tariff=roleOK()?selectedPrices():null;
+   const trial=fenieMode()?currentFenieTrial():null;
    for(const row of document.querySelectorAll('#simRows tr[data-kind]')){
      const kind=row.dataset.kind,i=Number(row.dataset.index),p='sim-'+kind+'-'+i+'-';
      const raw=tariff?.[kind]?.[i],base=typeof raw==='number'?(kind==='power'&&(tariff.powerUnit||'EUR_KW_YEAR')==='EUR_KW_YEAR'?raw/365:raw):null;
      let fee=null;try{fee=parse($(p+'fee'));}catch{}
-     text(p+'base',decimal(base));text(p+'proposedPrice',decimal(fenieMode()?base:base!==null&&fee!==null?base+fee/(kind==='power'?365:1000):null));
+     text(p+'base',decimal(base));text(p+'proposedPrice',decimal(fenieMode()?base!==null&&kind==='energy'?(Number.isNaN(trial)?null:base+(trial??0)/1000):base:base!==null&&fee!==null?base+fee/(kind==='power'?365:1000):null));
    }
    if(fenieMode()){
      text('simTariffSource',tariff?'Feníe · Catálogo privado · Vigente desde '+tariff.from+' hasta '+tariff.until:fenieProduct()?.mode==='commercial'?'Este fijo usa dos franjas propias de Feníe, no los seis periodos regulados.':'No hay tarifario fijo Feníe activo para la fecha seleccionada.');
@@ -377,17 +392,19 @@
  function previewFenie(validate){
    const {data,invalid}=collectDraft();
    const badValues=invalid.filter(message=>!message.includes(' fee '));
+   const trial=currentFenieTrial();
    let warning='',tariff=selectedPrices();
    try{
+     if(Number.isNaN(trial))throw Error('Introduce una comisión variable válida en €/MWh.');
      fenieEligibility(data);
      if(!tariff)throw Error('No hay precios fijos Feníe activos para la fecha seleccionada.');
    }catch(error){warning=error.message;tariff=null;}
-   for(const kind of ['power','energy'])data[kind]=data[kind].map(row=>({...row,fee:0}));
+   for(const kind of ['power','energy'])data[kind]=data[kind].map(row=>({...row,fee:kind==='power'?0:trial??0}));
    const draft=core().preview(data,tariff);
    const complete=!badValues.length&&tariff&&draft.result.proposed!==null;
    renderComparison(data,draft.tariff,draft.result,{provisional:!validate,partial:!complete});
    text('simVersionUsed',complete?'Feníe · vigencia comercial hasta '+tariff.until:'');
-   const message=badValues[0]||warning||(complete?'Comparación Feníe calculada. No se aplica FEE de SEA ni se modifica el histórico.':'Completa los consumos por periodo y los días.');
+   const message=badValues[0]||warning||(complete?'Comparación Feníe calculada. '+(trial===null?'Precios base: comisión no introducida.':'Comisión incluida solo en energía.'):'Completa los consumos por periodo y los días.');
    text('simValidationStatus',message);
    $('simValidationStatus').dataset.state=complete?'ready':'pending';
    $('simulatorMount').dataset.calculationState=complete?(validate?'validated':'preview'):'partial';
@@ -433,6 +450,7 @@
    if(results.offers.length){
      const note=make('p','Mismos kW y kWh anuales. Solo energía y potencia, sin impuestos, alquiler ni servicios. '+
        (providers.has('SEA')&&results.seaFeesDefaulted?'SEA: los FEE no informados se calculan a cero; confirma el precio final antes de contratar. ':'')+
+       (providers.has('FENIE')?'Feníe: solo se incluye la comisión escrita para la oferta seleccionada. El resto son precios base. ':'')+
        (results.baseline!==null?'Se aplican los precios unitarios de referencia al consumo anual; no es el gasto anual histórico.':''));
      const table=make('table'),head=make('thead'),titles=make('tr'),body=make('tbody');
      let sortKey='total',descending=false;
@@ -440,7 +458,8 @@
      const rows=results.offers.map((row,index)=>{
        const tr=make('tr');
        tr.classList.toggle('sim-best-lowest',row===best);
-       for(const value of [label(row),row.name,eur(row.powerCost),eur(row.energyCost),eur(row.total),row.annualSavings===null?'—':eur(row.annualSavings)])tr.append(make('td',value));
+       const name=row.provider==='FENIE'?row.name+(row.commissionRate===null?' · Precio base':' · Con comisión'):row.name;
+       for(const value of [label(row),name,eur(row.powerCost),eur(row.energyCost),eur(row.total),row.annualSavings===null?'—':eur(row.annualSavings)])tr.append(make('td',value));
        const cell=make('td'),button=make('button','Usar oferta');button.className='secondary';button.type='button';
        button.addEventListener('click',()=>applyBestOffer(row));cell.append(button);tr.append(cell);
        return {row,tr,index};
@@ -522,7 +541,9 @@
      if(request!==rankingRequest||!roleOK()||!button.isConnected)return;
      const unavailable=[...(sea.status==='rejected'?['SEA']:[]),...(fenie.status==='rejected'?['Feníe']:[])];
      if(unavailable.length===2)throw Error('No se pudieron consultar los catálogos de SEA y Feníe. Vuelve a probar.');
-     const fenieEvidence={publicCharging:$('simFeniePublicCharge')?.checked===true,commercialEnergyByOffer:window.IBTFenieTariffs?.commercialEvidence()};
+     const trial=currentFenieTrial();
+     const commissionByOffer=fenieMode()&&trial!==null?{[fenieProduct().id]:trial}:{};
+     const fenieEvidence={commissionByOffer,publicCharging:$('simFeniePublicCharge')?.checked===true,commercialEnergyByOffer:window.IBTFenieTariffs?.commercialEvidence()};
      const results=window.EBTBestOffer.rank({input:data,seaCatalog:sea.value??[],fenieVersions:fenie.value??[],fenieEvidence});
      if(sea.status==='rejected')results.excluded=results.excluded.filter(x=>x.provider!=='SEA');
      if(fenie.status==='rejected')results.excluded=results.excluded.filter(x=>x.provider!=='FENIE');
@@ -1205,18 +1226,18 @@
    <div id="simFenieSpecial" hidden><p>Este producto usa dos franjas propias de Feníe. Introduce sus consumos sin convertirlos desde P1–P6.</p><button id="simFenieOpenSpecial" type="button" class="secondary">Introducir franjas Feníe</button></div></section>
    <section id="simFenieCommission" class="sim-client-tools sim-fenie-commission" hidden aria-labelledby="simFenieFeeHeading">
      <h3 id="simFenieFeeHeading">Ganancia variable Feníe · interna</h3>
-     <p class="sim-note">Introduce la misma Comisión variable (€/MWh) que eliges en Feníe. Este cálculo muestra lo que cobraríais, no cómo cambia el precio del cliente.</p>
+     <p class="sim-note">Introduce la misma comisión variable (€/MWh) que eliges en Feníe. La comisión a probar se suma al precio base de energía. La potencia no cambia.</p>
      <div class="sim-toolbar"><label>Consumo anual para la comisión (kWh)<input id="simFenieFeeKwh" type="text" inputmode="decimal" autocomplete="off" aria-label="Consumo anual para la comisión (kWh)"></label>
      </div>
      <p id="simFenieFeeBasis" class="sim-note"></p>
      <div class="sim-fenie-fee-options">
        <fieldset><legend>Referencia (opcional)</legend>
          <label>Comisión variable (€/MWh)<input id="simFenieFeeReferenceRate" type="text" inputmode="decimal" autocomplete="off" aria-label="Comisión variable de referencia (€/MWh)"></label>
-         <p>Ingreso variable al año: <output id="simFenieFeeReferenceAmount">—</output></p><p class="sim-note" id="simFenieFeeReferenceDetail"></p>
+         <p>Ingreso variable al año: <output id="simFenieFeeReferenceAmount">—</output></p><p>Recargo anual al cliente sin impuestos: <output id="simFenieFeeReferenceCustomerImpact">—</output></p><p class="sim-note" id="simFenieFeeReferenceDetail"></p>
        </fieldset>
        <fieldset><legend>A probar</legend>
          <label>Comisión variable (€/MWh)<input id="simFenieFeeTrialRate" type="text" inputmode="decimal" autocomplete="off" aria-label="Comisión variable a probar (€/MWh)"></label>
-         <p>Ingreso variable al año: <output id="simFenieFeeTrialAmount">—</output></p><p class="sim-note" id="simFenieFeeTrialDetail"></p>
+         <p>Ingreso variable al año: <output id="simFenieFeeTrialAmount">—</output></p><p>Recargo anual al cliente sin impuestos: <output id="simFenieFeeTrialCustomerImpact">—</output></p><p class="sim-note" id="simFenieFeeTrialDetail"></p>
        </fieldset>
      </div>
      <p>Diferencia anual frente a la referencia: <output id="simFenieFeeDelta">—</output></p><p id="simFenieFeeDeltaHelp" class="sim-note"></p><p id="simFenieFeeSource" class="sim-note"></p>
@@ -1373,7 +1394,7 @@
      power:data.power.map(row=>row.quantity),energy:data.energy.map(row=>row.quantity),
      currentCost:!annualMode()&&!data.newSupply&&costs.every(x=>Number.isFinite(x)&&x>=0)?costs.reduce((a,b)=>a+b,0):null};
  }
- window.IBTSimulator=Object.freeze({openForSupply,context,applyPdfDraft,reportContext,applyAnnualEvidence,setManualAnnual,fenieInputs,open:()=>{if(roleOK())$('simuladorNav')?.click()}});
+ window.IBTSimulator=Object.freeze({openForSupply,context,applyPdfDraft,reportContext,applyAnnualEvidence,setManualAnnual,fenieInputs,fenieTrialFor,open:()=>{if(roleOK())$('simuladorNav')?.click()}});
  window.addEventListener('ibt-role-changed',sync);
  window.addEventListener('ibt-client-classifications-changed',syncRelationship);
  function syncSeaCatalog(){
