@@ -55,7 +55,7 @@ function rank({input,seaCatalog=[],fenieVersions=[],fenieEvidence={}}={}){
  const {energy,days,total,kind:basis}=annualBasis(input,ne);
  const baseline=compareCurrent(input,power,energy,days);
  const offers=[],excluded=[];
- function skip(provider,offer,name,reason){excluded.push({provider,offer,name,reason});}
+ function skip(provider,offer,name,reason,extras={}){excluded.push({provider,offer,name,reason,...extras});}
  function add(provider,offer,name,entry,powerCost,energyCost,extras={}){
   const total=powerCost+energyCost;
   if(![powerCost,energyCost,total].every(valid))return skip(provider,offer,name,'Resultado fuera de rango.');
@@ -73,8 +73,9 @@ function rank({input,seaCatalog=[],fenieVersions=[],fenieEvidence={}}={}){
   // Keep the existing conservative internal caution for 2.0TD, and the
   // documented 3.0TD restriction. A quote requiring approval isn't a winner.
   if(core.needsAuthorization(access,entry,total)&&fenieEvidence.seaAuthorized!==true){
-   const limit=core.annualLimit(access,entry).toLocaleString('es-ES');
-   skip('SEA',offer,name,'Más de '+limit+' kWh/año: consultar autorización a SEA para el consumo o agrupación.');continue;
+   const limit=core.annualLimit(access,entry);
+   skip('SEA',offer,name,'Más de '+limit.toLocaleString('es-ES')+' kWh/año: consultar autorización a SEA para el consumo o agrupación.',
+     {annualKwhMax:limit});continue;
   }
   if(fees.some(x=>x!=null&&x!==''&&!valid(x))){skip('SEA',offer,name,'FEE indicado no válido.');continue;}
   try{
