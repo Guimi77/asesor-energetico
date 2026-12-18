@@ -91,6 +91,9 @@ const migration = 'supabase/migrations/20261119114837_explicit_empty_supply_and_
     }
     await db.query(fs.readFileSync(path.join(root, 'tests/supply-alias-clear-regression.sql'), 'utf8'));
     console.log('PASS private alias absent/text/empty/reset states, reload/import persistence, authorization and preserved legacy names');
+    await db.query(fs.readFileSync(path.join(root, 'supabase/migrations/20261218133821_restrict_banking_to_admin.sql'), 'utf8'));
+    await db.query(fs.readFileSync(path.join(root, 'tests/master-supply-edit-banking-permissions.sql'), 'utf8'));
+    console.log('PASS only active administrators can see or change banking; contacts and stored IBAN are preserved');
   } finally {
     await db.end();
   }
