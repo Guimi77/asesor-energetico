@@ -187,7 +187,7 @@ window.addEventListener('DOMContentLoaded',()=>{
   const loadAnalysisUi=()=>{
     if(document.querySelector('script[data-analysis-ui]')){loadAlertsUi();return;}
     const script=document.createElement('script');
-    script.src='analysis-ui.js?v=d15669940f10';
+    script.src='analysis-ui.js?v=463d52725129';
     script.dataset.analysisUi='1';
     script.onload=()=>{
       loadAlertsUi();

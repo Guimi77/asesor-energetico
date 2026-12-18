@@ -17,11 +17,11 @@ async function render(role){
   };
   const clients=[{id:'synthetic',name:'Synthetic customer'}];
   const window={addEventListener(){},ibtCurrentProfile:{role},ibtSupabase:{from(table){
-    return {select(){return {order(){
-      return Object.assign(Promise.resolve({data:table==='clients'?clients:[],error:null}),{eq:async()=>({data:[],error:null})});
-    }};}};
+    const query=(data)=>({order:()=>query(data),eq:(k,v)=>query(data.filter(row=>row[k]===v)),
+      range:async(start,end)=>({data:data.slice(start,end+1),error:null})});
+    return {select:()=>query(table==='clients'?clients:[])};
   }}};
-  vm.runInNewContext(source,{window,document,console});
+  vm.runInNewContext(source,{window,document,console,AbortController});
   await window.IBTAnalysisUI.initialize();
   return host.innerHTML;
 }

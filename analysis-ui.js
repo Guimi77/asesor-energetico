@@ -3,6 +3,9 @@
 
   const INTERNAL_ROLES = new Set(['admin','staff']);
   const ALL_CLIENTS = '__all__';
+  const INVOICE_BATCH_SIZE = 8;
+  const PAGE_SIZE = 100;
+  const timedOut=error=>error?.code==='57014'||/statement timeout/i.test(String(error?.message||''));
   const PHONE_DISPLAY = '661 728 397';
   const PHONE_LINK = '661728397';
   const $ = (selector, root = document) => root.querySelector(selector);
@@ -66,59 +69,93 @@
     });
   }
 
-  async function loadClients() {
-    const {data, error} = await window.ibtSupabase.from('clients').select('id,name,status').order('name');
-    if (error) throw error;
-    return data || [];
+  // The full portfolio is still included, but each request is bounded like
+  // Histórico. Keep a deterministic order so repeated dates cannot drop rows.
+  async function readPages(makeQuery, request, accepts = () => true, shrinkOnTimeout = true) {
+    const rows = [], seen = new Set();
+    let offset = 0, size = PAGE_SIZE;
+    while (request.current()) {
+      let query = makeQuery().order('id', {ascending:true}).range(offset, offset + size - 1);
+      if (typeof query.abortSignal === 'function') query = query.abortSignal(request.signal);
+      const {data, error} = await query;
+      if (!request.current()) return [];
+      if (error) {
+        if (shrinkOnTimeout && timedOut(error) && size > 10) {
+          size = Math.max(10, Math.floor(size / 2));
+          continue;
+        }
+        throw error;
+      }
+      if (!Array.isArray(data)) throw Error('Resultado incompleto de Análisis.');
+      for (const row of data) {
+        if (!row?.id || !accepts(row) || seen.has(row.id)) throw Error('Resultado incoherente de Análisis.');
+        seen.add(row.id);
+        rows.push(row);
+      }
+      if (data.length < size) return rows;
+      offset += data.length;
+    }
+    return [];
+  }
+  async function loadClients(request) {
+    return readPages(() => request.db.from('clients').select('id,name,status').order('name'),request);
   }
 
-  async function loadScope(clientId, token) {
-    const supabase = window.ibtSupabase;
+  async function loadScope(clientId, request) {
+    const supabase = request.db;
     const allClients = clientId === ALL_CLIENTS && INTERNAL_ROLES.has(window.ibtCurrentProfile?.role);
-
-    let holderQuery = supabase.from('holders').select('id,client_id,legal_name,status').order('legal_name');
-    if (!allClients) holderQuery = holderQuery.eq('client_id', clientId);
-    const {data: holders, error: holderError} = await holderQuery;
-    if (holderError) throw holderError;
-    if (token !== state.loadToken) return;
-
-    const holderIds = (holders || []).map(h => h.id);
+    const holders = await readPages(() => {
+      const q=supabase.from('holders').select('id,client_id,legal_name,status').order('legal_name');
+      return allClients ? q : q.eq('client_id', clientId);
+    },request,row=>allClients||row.client_id===clientId);
+    if (!request.current()) return;
+    const holderIds = holders.map(h => h.id);
+    const allowedHolders = new Set(holderIds);
+    const supplyQuery=()=>supabase.from('supplies').select('id,holder_id,cups,supply_name,address,city,province,current_tariff,status').order('cups');
     let supplies = [];
-    if (holderIds.length) {
-      let supplyQuery = supabase.from('supplies').select('id,holder_id,cups,supply_name,address,city,province,current_tariff,status').order('cups');
-      if (!allClients) supplyQuery = supplyQuery.in('holder_id', holderIds);
-      const {data, error} = await supplyQuery;
-      if (error) throw error;
-      const allowedHolders = new Set(holderIds);
-      supplies = (data || []).filter(s => allowedHolders.has(s.holder_id));
+    if (holderIds.length && allClients) {
+      // Preserve the established behavior for unlinked/retired holders.
+      supplies = (await readPages(supplyQuery,request)).filter(s=>allowedHolders.has(s.holder_id));
+    } else if (holderIds.length) {
+      const batchSize = 120; // Only the light supply metadata query uses this group size.
+      for (let offset=0; offset<holderIds.length && request.current(); offset+=batchSize) {
+        const batch=holderIds.slice(offset,offset+batchSize);
+        supplies.push(...await readPages(()=>supplyQuery().in('holder_id',batch),request,s=>batch.includes(s.holder_id)));
+      }
     }
-    if (token !== state.loadToken) return;
+    if (!request.current()) return;
 
     const activeSupplies = supplies.filter(s => activeStatus(s.status));
-    const supplyIds = activeSupplies.map(s => s.id);
-    let records = [];
-    if (supplyIds.length) {
-      const invoiceSelect = `
-        id,supply_id,invoice_number,billing_start,billing_end,billing_days,tariff,
-        consumption_kwh,energy_cost_eur,excess_cost_eur,reactive_cost_eur,total_eur,
-        validation_status,reading_status,
-        invoice_power_periods(period,contracted_kw),
-        invoice_maximeters(period,maximeter_kw,reliable,source),
-        invoice_excesses(period,excess_kw,amount_eur),
-        invoice_reactive(period,reactive_kvarh,amount_eur)
-      `;
-      const batchSize = 120;
-      for (let offset = 0; offset < supplyIds.length; offset += batchSize) {
-        const batch = supplyIds.slice(offset, offset + batchSize);
-        const {data, error} = await supabase.from('invoices').select(invoiceSelect).in('supply_id', batch).order('billing_start', {ascending:true});
-        if (error) throw error;
-        records.push(...(data || []));
-        if (token !== state.loadToken) return;
+    const supplyIds = [...new Set(activeSupplies.map(s => s.id))];
+    const records = [];
+    const invoiceSelect = `
+      id,supply_id,invoice_number,billing_start,billing_end,billing_days,tariff,
+      consumption_kwh,energy_cost_eur,excess_cost_eur,reactive_cost_eur,total_eur,
+      validation_status,reading_status,
+      invoice_power_periods(period,contracted_kw),
+      invoice_maximeters(period,maximeter_kw,reliable,source),
+      invoice_excesses(period,excess_kw,amount_eur),
+      invoice_reactive(period,reactive_kvarh,amount_eur)
+    `;
+    async function readInvoiceBatch(batch) {
+      try {
+        return await readPages(() => supabase.from('invoices').select(invoiceSelect)
+          .in('supply_id',batch).order('billing_start',{ascending:true}),request,row=>batch.includes(row.supply_id),batch.length===1);
+      } catch (error) {
+        if (!request.current()) return [];
+        if (!timedOut(error) || batch.length===1) throw error;
+        const split = Math.ceil(batch.length / 2);
+        return (await readInvoiceBatch(batch.slice(0,split))).concat(await readInvoiceBatch(batch.slice(split)));
       }
-      records.sort((a,b) => String(a.billing_start || '').localeCompare(String(b.billing_start || '')));
     }
-    if (token !== state.loadToken) return;
-    state.holders = holders || [];
+    for (let offset=0; offset<supplyIds.length && request.current(); offset+=INVOICE_BATCH_SIZE) {
+      records.push(...await readInvoiceBatch(supplyIds.slice(offset,offset+INVOICE_BATCH_SIZE)));
+    }
+    if (!request.current()) return;
+    if (new Set(records.map(r=>r.id)).size!==records.length) throw Error('Análisis ha recibido facturas repetidas.');
+    records.sort((a,b) => String(a.billing_start || '').localeCompare(String(b.billing_start || ''))
+      || String(a.id).localeCompare(String(b.id)));
+    state.holders = holders;
     state.supplies = supplies;
     state.records = records;
   }
@@ -136,7 +173,7 @@
       host.innerHTML = `<div class="analysis-client-select"><label>Cliente<select id="analysisClient">${options}</select></label></div>`;
       $('#analysisClient')?.addEventListener('change', event => {
         state.clientId = event.target.value;
-        refresh();
+        refresh({replace:true});
       });
     } else {
       host.innerHTML = `<div class="analysis-client-select"><label>Cliente<div class="analysis-client-fixed">${esc(current?.name || 'Cliente')}</div></label></div>`;
@@ -263,31 +300,59 @@
       ${renderContact()}`;
   }
 
-  async function refresh() {
-    if (!state.clientId || state.loading) return;
+  let loadingRequest=null;
+  const sessionKey=()=>{
+    const profile=window.ibtCurrentProfile;
+    return profile?.role&&profile.active!==false?JSON.stringify([profile.id,profile.role]):'';
+  };
+  function beginRequest(){
+    loadingRequest?.controller.abort();
+    const db=window.ibtSupabase, key=sessionKey(), token=++state.loadToken;
+    state.sessionKey=key;
+    const controller=new AbortController();
+    const current=()=>!!key&&token===state.loadToken&&key===sessionKey()&&db===window.ibtSupabase&&!controller.signal.aborted;
+    loadingRequest={db,key,controller,signal:controller.signal,current};
+    return loadingRequest;
+  }
+  function finishRequest(request){
+    if(loadingRequest===request){loadingRequest=null;state.loading=false;}
+  }
+  function showLoadError(host,error,retry){
+    if(!host)return;
+    const text=timedOut(error)
+      ?'La consulta de Análisis ha tardado demasiado. Puedes reintentar o seleccionar un cliente.'
+      :'No se ha podido cargar el análisis completo. Puedes reintentar.';
+    host.innerHTML=`<div class="analysis-error" role="status"><p>${text}</p><button class="secondary" type="button" id="analysisRetry">Reintentar</button></div>`;
+    $('#analysisRetry')?.addEventListener('click',retry);
+  }
+  async function refresh({replace=false} = {}) {
+    if (!state.clientId || !sessionKey() || (state.loading&&!replace)) return;
     const host = $('#analysisContent');
     if (host) host.innerHTML = '<div class="analysis-loading">Preparando análisis…</div>';
     state.loading = true;
-    const token = ++state.loadToken;
+    const request = beginRequest();
     try {
-      await loadScope(state.clientId, token);
-      if (token === state.loadToken) render();
+      await loadScope(state.clientId, request);
+      if (request.current()) render();
     } catch (error) {
-      console.error('Carga de análisis', error);
-      if (token === state.loadToken && host) host.innerHTML = `<div class="analysis-error">No se ha podido cargar el análisis: ${esc(error?.message || error)}</div>`;
-    } finally {
-      if (token === state.loadToken) state.loading = false;
-    }
+      if(request.current()){console.error('Carga de análisis', error);showLoadError(host,error,()=>void refresh({replace:true}));}
+    } finally { finishRequest(request); }
   }
 
   async function initialize() {
     ensureView();
     bindNav();
-    if (!window.ibtSupabase || !window.ibtCurrentProfile || state.loading) return;
+    if (!window.ibtSupabase || !sessionKey() || loadingRequest?.current()) return;
+    const host = $('#analysisContent');
+    if (host) host.innerHTML = '<div class="analysis-loading">Cargando análisis…</div>';
+    state.loading = true;
+    const request = beginRequest();
     try {
-      state.clients = await loadClients();
+      const clients = await loadClients(request);
+      if (!request.current()) return;
+      state.clients = clients;
       if (!state.clients.length) {
-        $('#analysisContent').innerHTML = '<div class="analysis-empty">No hay ningún cliente asignado a esta cuenta.</div>';
+        if(host)host.innerHTML = '<div class="analysis-empty">No hay ningún cliente asignado a esta cuenta.</div>';
         return;
       }
       const internal = INTERNAL_ROLES.has(window.ibtCurrentProfile?.role);
@@ -297,16 +362,27 @@
         state.clientId = state.clients[0].id;
       }
       clientControl();
+      finishRequest(request);
       await refresh();
     } catch (error) {
-      console.error('Inicialización de análisis', error);
-      $('#analysisContent').innerHTML = `<div class="analysis-error">No se ha podido iniciar el análisis: ${esc(error?.message || error)}</div>`;
-    }
+      if(request.current()){console.error('Inicialización de análisis', error);showLoadError(host,error,()=>void initialize());}
+    } finally { finishRequest(request); }
   }
 
   window.addEventListener('ibt-role-changed', () => {
     bindNav();
-    if (!$('#analisisView')?.classList.contains('hidden')) initialize();
+    const key=sessionKey();
+    if(state.sessionKey!==key){
+      state.sessionKey=key;
+      loadingRequest?.controller.abort();
+      loadingRequest=null;
+      state.loadToken++;
+      state.loading=false;
+      state.clients=[];state.holders=[];state.supplies=[];state.records=[];state.clientId='';
+      $('#analysisClientControl')?.replaceChildren();
+      $('#analysisContent')?.replaceChildren();
+    }
+    if (key&&!$('#analisisView')?.classList.contains('hidden')) initialize();
   });
   window.addEventListener('supply-lifecycle-loaded', () => {
     if (!$('#analisisView')?.classList.contains('hidden')) refresh();
