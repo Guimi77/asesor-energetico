@@ -11,7 +11,7 @@ function status(s){if($('simSipsStatus'))$('simSipsStatus').textContent=s;}
 function cancel(){epoch++;}
 function clear(){cancel();rawText='';uiRevision++;if($('simSipsRaw'))$('simSipsRaw').value='';}
 function scope(){let c;try{c=ctx();}catch{return session();}return session()+'|'+c.identity.cups+'|'+c.quote.input.access;}
-function touch(){uiRevision++;if($('simClientReviewed'))$('simClientReviewed').checked=false;}
+function touch(){uiRevision++;}
 function attachImage(){if(allowed())mount();}
 function numeric(value){
  const s=String(value??'').trim();
@@ -43,9 +43,8 @@ function refreshEvidence(){
 }
 function makeModel(kind){
  if(!allowed())throw Error('Acceso interno requerido.');
- if(!$('simClientReviewed').checked)throw Error('Confirma la revisi\u00f3n de los datos y precios finales.');
  const c=ctx({forExport:true});
- return {model:root.EBTSimulatorClientReport.build({...c,identity:{...c.identity,name:$('simClientName').value||c.identity.name,address:$('simClientAddress').value||c.identity.address},kind,validUntil:$('simClientValidUntil').value}),c};
+ return {model:root.EBTSimulatorClientReport.build({...c,kind,validUntil:$('simClientValidUntil').value}),c};
 }
 async function exportPdf(kind){
  if(!allowed())return;
@@ -72,22 +71,21 @@ function mount(){
  +'<label>Total (kWh/año)<input id="simSipsTotal" inputmode="decimal" placeholder="Sin dato"></label></div></div>';
  $('simRows').before(section);
  const docs=document.createElement('section');docs.className='sim-client-tools';docs.id='simClientDocuments';
- docs.innerHTML='<h3>Documentos para el cliente</h3><div class="sim-sips-fields"><label>Nombre del cliente<input id="simClientName" maxlength="160"></label><label>Direcci\u00f3n del suministro<input id="simClientAddress" maxlength="240"></label><label>Oferta v\u00e1lida hasta (opcional)<input id="simClientValidUntil" type="date"></label></div>'
- +'<p id="simClientEvidence" class="sim-note"></p><p class="sim-note">Comparativa: ahorro anual estimado si hay reparto anual revisado; ahorro del periodo con la \u00faltima factura revisada y sus d\u00edas reales. El otro PDF muestra solo precios finales, sin ahorro ni datos comerciales internos.</p>'
- +'<label class="sim-check"><input id="simClientReviewed" type="checkbox">He revisado los datos y precios finales que se enviar\u00e1n al cliente.</label>'
+ docs.innerHTML='<div class="sim-client-doc-head"><h3>Documentos para el cliente</h3><label>Oferta v\u00e1lida hasta (opcional)<input id="simClientValidUntil" type="date"></label></div>'
+ +'<p id="simClientEvidence" class="sim-note"></p>'
  +'<div class="sim-actions"><button class="primary" type="button" id="simComparePdf">COMPARATIVA CON AHORRO</button><button class="secondary" type="button" id="simPricesPdf">COMPARATIVA SIN AHORRO</button></div><p id="simClientDocStatus" role="status" aria-live="polite"></p>';
  $('simMessage').before(docs);
  $('simSipsAccess').value=$('simAccess').value;
  $('simSipsFields').addEventListener('input',applyManual);
  $('simAccess').addEventListener('change',()=>{for(const el of $('simSipsFields').querySelectorAll('input'))el.value='';$('simSipsAccess').value=$('simAccess').value;applyManual({target:$('simSipsAccess')});});
- for(const id of ['simClientName','simClientAddress','simClientValidUntil'])$(id).oninput=touch;
+ $('simClientValidUntil').oninput=touch;
  $('simComparePdf').onclick=()=>void exportPdf('comparison');$('simPricesPdf').onclick=()=>void exportPdf('prices');
  refreshEvidence();
 }
 root.addEventListener('ibt-role-changed',()=>{clear();});
 root.addEventListener('ibt-simulator-context-changed',()=>{clear();if($('simSipsSection')){
  for(const el of $('simSipsSection').querySelectorAll('input')){if(el.type==='checkbox')el.checked=false;else el.value='';}
- $('simSipsAccess').value=$('simAccess').value;for(const id of ['simClientName','simClientAddress','simClientValidUntil'])$(id).value='';status('');touch();refreshEvidence();
+ $('simSipsAccess').value=$('simAccess').value;$('simClientValidUntil').value='';$('simClientDocStatus').textContent='';status('');touch();refreshEvidence();
  }});
 root.addEventListener('ibt-simulation-invalidated',()=>{touch();refreshEvidence();});
 root.addEventListener('ibt-simulator-evidence-changed',refreshEvidence);

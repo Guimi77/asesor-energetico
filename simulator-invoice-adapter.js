@@ -189,7 +189,8 @@
      }
    } else issues.push(label+': desglose fiable del coste de potencia no disponible.');
    const normalized=row.simulatorNormalized;
-   if(normalized?.validation?.readOk===true&&normalized.invoice?.number===invoice&&cupsKey(normalized.supply?.cups)===cupsKey(cups)&&normalized.invoice?.tariff===access){
+   const verifiedModel=normalized?.validation?.readOk===true&&normalized.invoice?.number===invoice&&cupsKey(normalized.supply?.cups)===cupsKey(cups)&&normalized.invoice?.tariff===access;
+   if(verifiedModel){
      for(const [kind,rows,field] of [['power',power,'unit_price_eur_kw_day'],['energy',energy,'unit_price_eur_kwh']]){
        const source=normalized[kind]?.periods;
        if(normalized.validation.completeness?.[kind+'_price_components']!=='extracted'||!Array.isArray(source))continue;
@@ -199,7 +200,9 @@
    // If the parser detected contradictory contracted power, it cannot be used.
    if(issues.some(t=>t.includes('potencias contradictorias')))
      return {ok:false,issues};
-   return {ok:true,issues,invoice,cups,access,...period,power,energy,source:{
+   const field=(...values)=>values.find(value=>typeof value==='string'&&value.trim()&&!/^(?:por identificar|sin datos?|[—-])$/iu.test(value.trim()))?.trim().slice(0,240)||'';
+   const identity={name:field(verifiedModel&&normalized.parties?.holder?.name,row.company),address:field(verifiedModel&&normalized.supply?.address,row.supplyAddress)};
+   return {ok:true,issues,invoice,cups,access,...period,power,energy,identity,source:{
      file:label,invoiceNumber:invoice,from:period.start,to:period.end,
      parser:row.sourceFormat||'unknown',parserRevision:row.parserRevision||row.parserVersion||'',
      consumptionKwh:decimal(row.kwh)
