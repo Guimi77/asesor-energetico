@@ -156,13 +156,18 @@
 #simBestResults th .sim-best-sort:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
 #simBestResults details { margin-top:.6rem; }
 
-#simulatorMount .sim-fenie-commission {margin:12px 0}
-#simulatorMount .sim-fenie-rate {display:block;max-width:280px;font-weight:650}
-#simulatorMount .sim-fenie-rate input {display:block;width:100%;margin-top:5px}
-#simulatorMount .sim-fenie-totals {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:12px 0}
-#simulatorMount .sim-fenie-totals > div {min-width:0;padding:9px 10px;border:1px solid var(--sim-line);border-radius:8px;overflow-wrap:anywhere}
-#simulatorMount .sim-fenie-totals dd {font-weight:750;margin:4px 0 0}
+#simulatorMount .sim-fenie-commission {margin:8px 0;padding:9px 10px}
+#simulatorMount .sim-fenie-commission-head {display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px 12px}
+#simulatorMount .sim-fenie-commission-head h3 {margin:0;font-size:14px}
+#simulatorMount .sim-fenie-rate {display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-width:0;font-size:12px;font-weight:650}
+#simulatorMount .sim-fenie-rate input {width:8em;max-width:100%;margin:0}
+#simulatorMount .sim-fenie-totals {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:6px 0;font-size:11px;line-height:1.2}
+#simulatorMount .sim-fenie-totals > div {min-width:0;padding:4px 7px;border:1px solid var(--sim-line);border-radius:8px;overflow-wrap:anywhere}
+#simulatorMount .sim-fenie-totals dd {font-size:12px;font-weight:750;margin:2px 0 0}
+#simulatorMount .sim-fenie-commission-notes {display:flex;flex-wrap:wrap;gap:2px 12px}
+#simulatorMount .sim-fenie-commission-notes .sim-note {margin:0}
 @media(max-width:700px){#simulatorMount .sim-fenie-totals{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){#simulatorMount .sim-fenie-rate{display:grid;grid-template-columns:minmax(0,1fr) auto;width:100%}}
 
 
 

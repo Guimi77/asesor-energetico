@@ -107,6 +107,12 @@ const annual=[1200,2400,3600];
   await top.getByRole('button',{name:'Usar oferta'}).click();
   assert.equal(await p.inputValue('#simProvider'),'FENIE');
   assert.equal(await p.inputValue('#simOffer'),'2.0TD:Fijo Energético 1P');
+  assert.deepEqual(await p.evaluate(()=>{
+   const ids=['simSipsSection','simBestSection','simFenieCommission','simRows'];
+   const nodes=ids.map(id=>document.getElementById(id));
+   return nodes.every((el,i)=>i===0||Boolean(nodes[i-1].compareDocumentPosition(el)&Node.DOCUMENT_POSITION_FOLLOWING))
+     ? ids : [];
+  }),['simSipsSection','simBestSection','simFenieCommission','simRows']);
   assert.equal(await p.inputValue('#sim-energy-0-currentPrice'),'0.3');
   assert.equal(await p.inputValue('#simSipsP1'),'1200');
   assert.equal(await p.locator('#fenieScenario').count(),0);
