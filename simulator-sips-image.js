@@ -1,7 +1,7 @@
 /* Only this isolated frame handles screenshot bytes; the app CSP is unchanged. */
 (function(root){
 'use strict';
-const framePath='simulator-sips-ocr-frame.html?v=3bd4ea715c9f';
+const framePath='simulator-sips-ocr-frame.html?v=fa2e5e8d4018';
 function read(file,{signal,enhanced=false}={}){
  if(!file||!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>8*1024*1024)
    return Promise.reject(Error('Carga una captura PNG, JPG o WebP de hasta 8 MB.'));

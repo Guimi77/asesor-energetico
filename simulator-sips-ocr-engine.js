@@ -51,7 +51,7 @@ async function decode(file,signal,enhanced){
    const p=pixels.data;
    for(let i=0;i<p.length;i+=4){
      const shade=.2126*p[i]+.7152*p[i+1]+.0722*p[i+2];
-     const ink=enhanced?(shade<145?0:255):shade>164?255:shade;
+     const ink=enhanced?(shade<178?0:255):shade>164?255:shade;
      p[i]=p[i+1]=p[i+2]=ink;
    }
    ctx.putImageData(pixels,0,0);

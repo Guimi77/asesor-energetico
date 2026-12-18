@@ -99,6 +99,26 @@ const modules=['i18n.js','simulator-core.js','simulator-sips-parser.js','simulat
   await apply.click();
   for(const [i,n] of [10300,11200,12000,14100,5000,35000].entries())
    assert.equal(await p.inputValue('#simSipsP'+(i+1)),String(n));
+  simulateIncompleteReading=false;
+  await p.selectOption('#simAccess','2.0TD');
+  const paste=(selector,payload)=>p.evaluate(({selector,payload})=>{
+   const transfer=new DataTransfer();
+   if(payload)transfer.items.add(new File([Uint8Array.from(atob(payload),c=>c.charCodeAt(0))],'clipboard.png',{type:'image/png'}));
+   else transfer.setData('text/plain','1234');
+   const target=selector?document.querySelector(selector):document.body;
+   return target.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:transfer}));
+  },{selector,payload});
+  const pasteRequests=requests.length;
+  assert.equal(await paste('#simSipsP1',two),true,'clipboard must not intercept editing a quantity');
+  assert.equal(await paste(null,null),true,'ordinary text paste must continue unhandled');
+  await p.locator('#simuladorView').evaluate(el=>el.style.display='none');
+  assert.equal(await paste(null,two),true,'clipboard must not intercept a hidden simulator');
+  await p.locator('#simuladorView').evaluate(el=>el.style.display='');
+  assert.equal(requests.length,pasteRequests,'no OCR when the paste is not handled');
+  assert.equal(await paste(null,two),false,'pasted image is handled in the visible simulator');
+  await apply.waitFor({state:'visible',timeout:15000});
+  assert.equal(await sum(),'');
+  await apply.click();assert.equal(await sum(),'6912');
   for(const width of [1440,390,320]){
    await p.setViewportSize({width,height:900});
    assert.equal(await p.locator('#simSipsSection').evaluate(el=>el.scrollWidth<=el.clientWidth),true);
