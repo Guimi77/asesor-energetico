@@ -650,8 +650,11 @@
    periodRows({preserve:true});
    if(row.provider==='FENIE'&&fenieProduct()?.mode==='commercial'){
      window.IBTFenieTariffs?.openScenario(row.offer,{preserve:true});
-   }
-   $('simOffer').focus();
+     $('simOffer').focus();
+   }else if(row.provider==='FENIE'&&!$('simFenieCommission').hidden){
+     // Continue below the ranking without jumping to the top or opening the keyboard.
+     $('simFenieFeeHeading').focus({preventScroll:true});
+   }else $('simOffer').focus();
    text('simBestStatus',(row.provider==='FENIE'?'Feníe':'SEA')+' · '+row.name+' seleccionada. Total anual estimado: '+eur(row.total)+'.'+
      (row.seaFeesDefaulted?' Los FEE que faltaban se han dejado a cero para esta simulación.':''));
  }
@@ -1474,7 +1477,7 @@
    <div id="simFenieSpecial" hidden><p>Este producto usa dos franjas propias de Feníe. Introduce sus consumos sin convertirlos desde P1–P6.</p><button id="simFenieOpenSpecial" type="button" class="secondary">Introducir franjas Feníe</button></div></section>
    <section id="simFenieCommission" class="sim-client-tools sim-fenie-commission" hidden aria-labelledby="simFenieFeeHeading">
      <div class="sim-fenie-commission-head">
-       <h3 id="simFenieFeeHeading">Coste y ganancia Feníe</h3>
+       <h3 id="simFenieFeeHeading" tabindex="-1">Coste y ganancia Feníe</h3>
        <label class="sim-fenie-rate"><span>Comisión variable Feníe (€/MWh)</span>
          <input id="simFenieFeeTrialRate" type="text" inputmode="decimal" autocomplete="off" aria-label="Comisión variable Feníe (€/MWh)" placeholder="Sin indicar"/>
        </label>

@@ -104,7 +104,16 @@ const annual=[1200,2400,3600];
   assert.equal(await p.textContent('#simBestStatus'),summary);
   assert.equal(await p.evaluate(()=>qa.reads.length),reads);
   await by('Ahorro/año').click();
-  await top.getByRole('button',{name:'Usar oferta'}).click();
+  await p.setViewportSize({width:540,height:430});
+  const useDefaultFenie=top.getByRole('button',{name:'Usar oferta'});
+  await useDefaultFenie.evaluate(e=>e.scrollIntoView({block:'center',inline:'nearest'}));
+  assert.ok(await p.locator('#simOffer').evaluate(el=>el.getBoundingClientRect().bottom<0),'upper selector starts offscreen');
+  await useDefaultFenie.click();
+  assert.equal(await p.evaluate(()=>document.activeElement?.id),'simFenieFeeHeading');
+  assert.ok(await p.locator('#simOffer').evaluate(el=>el.getBoundingClientRect().bottom<0),'selecting Feníe must not send the user back to the top');
+  await p.keyboard.press('Tab');
+  assert.equal(await p.evaluate(()=>document.activeElement?.id),'simFenieFeeTrialRate');
+  await p.setViewportSize({width:1280,height:900});
   assert.equal(await p.inputValue('#simProvider'),'FENIE');
   assert.equal(await p.inputValue('#simOffer'),'2.0TD:Fijo Energético 1P');
   assert.deepEqual(await p.evaluate(()=>{
