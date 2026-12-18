@@ -110,6 +110,22 @@ async function parseInvoiceFile(file,{recordDiagnostics=true,allowOcr=true,maxPa
    const p=window.ibtCurrentProfile;
    return !!p && p.active!==false && ['admin','staff'].includes(p.role);
  };
+ const simulatorReads=new WeakMap();
+ function simulatorHistoryProof(files,results){
+   const actor=window.ibtCurrentProfile?.id,integrity=invoiceIntegrity();
+   if(!internalReaderAllowed()||!actor||!integrity||files?.length!==results?.length||!files?.length)return null;
+   const byFile=new Map(),batch=[];
+   for(let i=0;i<files.length;i++){
+     const read=simulatorReads.get(results[i]);
+     if(!read||read.actor!==actor||read.file!==files[i])return null;
+     const row=structuredClone(read.row);
+     byFile.set(read.file,row);
+     integrity.addImportRow(batch,row);
+   }
+   const active=integrity.reconcile(batch).active;
+   return (file,parsed)=>internalReaderAllowed()&&window.ibtCurrentProfile.id===actor&&byFile.has(file)
+     ?integrity.historySnapshot(active,parsed,byFile.get(file)):null;
+ }
  const adminTariffReaderAllowed=()=>{
    const p=window.ibtCurrentProfile;
    return !!p && p.active!==false && p.role==='admin';
@@ -141,19 +157,23 @@ async function parseInvoiceFile(file,{recordDiagnostics=true,allowOcr=true,maxPa
    if(!file || typeof file.arrayBuffer!=='function' || !/\.pdf$/i.test(file.name||'') ||
       !Number.isSafeInteger(file.size) || file.size<1 || file.size>15*1024*1024)
      throw Error('PDF no válido o demasiado grande (máximo 15 MB)');
+   const actor=window.ibtCurrentProfile.id;
    const row=await parseInvoiceFile(file,{recordDiagnostics:false,allowOcr:false,maxPages:25});
-   if(!internalReaderAllowed())throw Error('Sesión interna finalizada durante la lectura');
+   if(!internalReaderAllowed()||window.ibtCurrentProfile.id!==actor)throw Error('Sesión interna finalizada durante la lectura');
    if(!row || typeof row!=='object')throw Error('Parser sin resultado');
    const providers=[window.IBTFenieParser,window.IBTSeaParser,window.IBTUenergiaParser,window.IBTIberdrolaParser,window.IBTRepsolParser,window.IBTNaturgyParser,window.IBTSomEnergiaParser,window.IBTSampolParser];
    const provider=providers.find(p=>p?.parseNormalized&&p.revision&&p.revision===row.parserRevision);
    if(row.readOk&&provider){
      const original=await pdfData(file,{recordDiagnostics:false,maxPages:25});
-     if(!internalReaderAllowed())throw Error('Sesión interna finalizada durante la lectura');
+     if(!internalReaderAllowed()||window.ibtCurrentProfile.id!==actor)throw Error('Sesión interna finalizada durante la lectura');
      const model=provider.parseNormalized(normalizePdfData(original),file,{parserVersion:PARSER_VERSION,readingClassifier:window.IBTReadingStatus?.classify});
      if(model?.validation?.readOk&&model.invoice?.number===row.invoiceNumber&&model.supply?.cups===row.cups)row.simulatorNormalized=model;
    }
-   return structuredClone(row);
+   const result=structuredClone(row);
+   simulatorReads.set(result,{file,actor,row});
+   return result;
   },
+  historyProof:simulatorHistoryProof,
   // Private tariff readers reuse PDF.js without affecting invoice parsing.
   previewText:async(file)=>(await privateTariffPages(file)).map((items,i)=>
    '--- Página '+(i+1)+' ---\n'+items.map(item=>String(item?.str||'')).join(' ')).join('\n').slice(0,60000),
