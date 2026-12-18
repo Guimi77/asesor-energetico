@@ -47,6 +47,7 @@ function asTestScript(file){
   },pages);
   for(const name of ['pdf-text-normalizer.js','invoice-supersession.js','reading-status.js','fenie-parser.js','i18n.js'])
     await p.addScriptTag({content:source(name)});
+  await p.addScriptTag({content:source('drop-fix.js')});
   await p.addScriptTag({content:asTestScript('app.js')});
   await p.addScriptTag({content:asTestScript('xtra-history.js')});
   await p.evaluate(()=>IBTI18n.setLanguage('en'));
@@ -70,6 +71,21 @@ function asTestScript(file){
   assert.equal(added.history.saved,2);
   assert.deepEqual(added.storage.map(x=>x.invoice),['SYNTH-FENIE-009','SYNTH-FENIE-008']);
   assert.equal(added.storage[0].cups,added.storage[1].cups);
+  // Production wires both drop-fix and native handlers on the same target.
+  // A converted drop must reach the history queue through change exactly once.
+  await p.evaluate(()=>{
+   const transfer=new DataTransfer();
+   transfer.items.add(new File(['%PDF-3'],'synthetic-drag.pdf',{type:'application/pdf'}));
+   document.querySelector('#dropZone').dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:transfer}));
+  });
+  await p.waitForFunction(()=>window.testDone>=3);
+  await p.waitForTimeout(300);
+  const dragged=await p.evaluate(()=>({batches:testDone,history:testHistory,
+   writes:testRpc.filter(x=>x.name==='upsert_xtra_energy_history_v3').length}));
+  assert.equal(dragged.batches,3);
+  assert.equal(dragged.writes,5);
+  assert.equal(dragged.history.saved,1);
+  assert.equal(await p.textContent('#historyUploadStatus'),'1 saved');
   assert.deepEqual(errors,[]);
   console.log('PASS invoice input in English: both same-number supplies stored, fourth-page read by both paths, unsupported ignored.');
  }finally{await browser.close();}
