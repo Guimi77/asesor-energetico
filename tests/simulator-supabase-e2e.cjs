@@ -38,7 +38,7 @@ const migrations = [
   'supabase/migrations/20261210153500_private_ebt_possible_clients.sql'
 ];
 const scripts = ['simulator-sips-parser.js','simulator-client-report.js','simulator-documents-ui.js','simulator-core.js','simulator-offer-input.js','simulator-invoice-adapter.js','simulator-tariff-ui.js',
-  'simulator-ui.js','simulator-pdf-ui.js','simulator-candidate-ui.js'];
+  'simulator-ui.js','simulator-supply-gain.js','simulator-pdf-ui.js','simulator-candidate-ui.js'];
 let browser, server;
 async function setup() {
   await db.connect();
@@ -141,6 +141,7 @@ async function serve() {
     +'<form id="qaLogin"><input id="qaEmail" type="email"><input id="qaPassword" type="password"><button>Login</button></form>'
     +'<button id="qaLogout">Logout</button><p id="qaLoginStatus">signed-out</p>'
     +'<button id="simuladorNav">Simulador</button><button id="settingsNav">Ajustes</button>'
+    +'<div id="simSupplyGain" hidden><strong id="simSupplyGainValue" role="status"></strong></div>'
     +'<section id="simuladorView"><div id="simulatorMount"></div></section><div id="settingsView"></div>'
     +'<script src="/sdk.js"></script><script>('+bootstrap.toString()+')('+JSON.stringify(api.href)+','+JSON.stringify(config.ANON_KEY)+')</script>'
     +scripts.map(file=>'<script src="/'+file+'"></script>').join('');
@@ -356,9 +357,32 @@ async function snapshot() {
     assert.equal(await page.isDisabled('#simSave'),true);assert.equal(await page.textContent('#simClientMonthly'),'114,17\u00a0\u20ac');
     assert.equal((await db.query('select count(*)::int as n from private.ebt_simulations')).rows[0].n,savedCount);
     console.log('PASS real session can calculate a declared-price proposal without activating or writing catalog data');scenarios++;
+    // Save a real simulation linked to an existing supply and read it back
+    // through the same component used by the native Clientes modal.
+    const gainSupplyId='40000000-0000-4000-8000-000000000001';
+    await page.evaluate(id=>window.IBTSimulator.openForSupply({
+      cups:'ES0000000000000001AA0F',supplyId:id,tariff:'2.0TD',p1:4,p2:4}),gainSupplyId);
+    await page.waitForFunction(()=>document.getElementById('simDays').value==='30');
+    await page.selectOption('#simBasis','annual');
+    await page.selectOption('#simOffer','ABF 3P 15');
+    await page.fill('#simDate','2026-12-10');
+    for(const [kind,rows] of [['power',[[4,.09,0],[4,.025,2]]],['energy',[[1200,.2,5],[2400,.17,5],[3600,.13,5]]]]){
+      for(let i=0;i<rows.length;i++)for(const [j,key] of ['quantity','currentPrice','fee'].entries())
+        await page.fill('#sim-'+kind+'-'+i+'-'+key,String(rows[i][j]));
+    }
+    await page.click('#simCalculate');
+    await page.waitForFunction(()=>!document.getElementById('simSave').disabled);
+    await page.click('#simSave');
+    await page.waitForFunction(()=>document.getElementById('simMessage').textContent.includes('independiente'));
+    await page.evaluate(id=>window.IBTSimulatorSupplyGain.load(id),gainSupplyId);
+    assert.match(await page.textContent('#simSupplyGainValue'),/^44,00\s*€/);
+    assert.equal(await page.isVisible('#simSupplyGain'),true);
+    console.log('PASS saved annual gain is read back through the protected supply RPC');scenarios++;
     for(const role of ['client','inactive']){
       await page.click('#qaLogout');await login(page,role);
       assert.equal(await page.textContent('#simulatorMount'),'');
+      assert.equal(await page.textContent('#simSupplyGainValue'),'');
+      assert.equal(await page.isVisible('#simSupplyGain'),false);
       for(const name of ['get_sea_tariff_catalog','get_ebt_simulations','list_ebt_possible_clients'])await rejectRpc(page,name);
       await rejectRpc(page,'register_ebt_possible_client',{p_simulation_id:randomUUID(),p_client_name:'TEST',p_client_tax_id:null,
         p_holder_name:'TEST',p_holder_tax_id:null,p_cups:null,p_supply_address:null,p_city:null});
