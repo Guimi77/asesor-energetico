@@ -607,17 +607,18 @@ function historyWriteDetails(items){
  }
  box.appendChild(list);
 }
-async function persistOne(file){
+async function persistOne(file,simulator=null){
 const profile=window.ibtCurrentProfile,supabase=window.ibtSupabase;
 if(!supabase||!['admin','staff','client'].includes(profile?.role))return {skipped:true,reason:'no_internal_session'};
-const source=await readPdf(file),uenergia=window.IBTUenergiaParser,iberdrola=window.IBTIberdrolaParser,repsol=window.IBTRepsolParser,naturgy=window.IBTNaturgyParser,sea=window.IBTSeaParser,som=window.IBTSomEnergiaParser,fallback=window.IBTFenieOcrFallback;let prepared;if(isSampolHistory(source)||uenergia?.detect?.(source))prepared={data:source,attempted:false,error:null};else prepared=(iberdrola?.detect?.(source)||repsol?.detect?.(source)||naturgy?.detect?.(source)||sea?.detect?.(source)||som?.detect?.(source))?{data:source,attempted:false,error:null}:fallback?.prepare?await fallback.prepare(file,source,pdfjsLib):{data:source,attempted:false,error:null};
+if(simulator&&!simulator.current())return {skipped:true,reason:'simulator_context_changed'};
+const source=await readPdf(file),uenergia=window.IBTUenergiaParser,iberdrola=window.IBTIberdrolaParser,repsol=window.IBTRepsolParser,naturgy=window.IBTNaturgyParser,sea=window.IBTSeaParser,som=window.IBTSomEnergiaParser,fallback=window.IBTFenieOcrFallback;let prepared;if(simulator||isSampolHistory(source)||uenergia?.detect?.(source))prepared={data:source,attempted:false,error:null};else prepared=(iberdrola?.detect?.(source)||repsol?.detect?.(source)||naturgy?.detect?.(source)||sea?.detect?.(source)||som?.detect?.(source))?{data:source,attempted:false,error:null}:fallback?.prepare?await fallback.prepare(file,source,pdfjsLib):{data:source,attempted:false,error:null};
 if(prepared.error)return {skipped:true,reason:'fenie_ocr_failed'};
 const x=extractHistory(prepared.data,file);
 if(!x?.cups)return {skipped:true,reason:'cups_missing'};
 if(!x.invoiceNumber||/^Por identificar$/i.test(x.invoiceNumber))return {skipped:true,reason:'invoice_number_missing'};
 if(!x.period.start||!x.period.end)return {skipped:true,reason:'billing_period_missing'};
 if(!x.powerReliable)return {skipped:true,reason:'power_detail_unreliable'};
-const ui=await waitForMainRow(file,x);if(!ui)return {skipped:true,reason:'main_parser_not_found'};
+const ui=simulator?simulator.proof(file,x):await waitForMainRow(file,x);if(!ui)return {skipped:true,reason:'main_parser_not_found'};
 const hasRequiredAmounts=['kwh','energy','power','total'].every(field=>typeof ui[field]==='number'&&Number.isFinite(ui[field]));
 const validated=ui.matched===true&&ui.readOk===true&&ui.balanced===true&&!ui.blocked&&hasRequiredAmounts&&same(ui.kwh,x.kwh,.02)&&same(ui.energy,x.energy)&&same(ui.power,x.power)&&same(ui.excess,x.excess)&&same(ui.reactive,x.reactive)&&same(ui.total,x.total);
 if(!validated)return {skipped:true,reason:'crosscheck_failed'};
@@ -629,6 +630,7 @@ energy_periods:x.energyPeriods,power_periods:x.powerPeriods,maximeters:x.maximet
 if(Array.isArray(x.compensationPeriods)){payload.compensation_periods=x.compensationPeriods;payload.exported_kwh=x.exportedKwh}
 async function archiveAfterPersistence(result) {
   // Archive only after the backend has accepted this invoice, never before validation.
+  if(simulator&&!simulator.current())return result;
   if (!result?.ok || !['inserted','inserted_refacturation','existing_refreshed','existing_unchanged'].includes(String(result.mode || '').toLowerCase())) return result;
   const docs = window.IBTInvoiceDocuments;
   if (!docs?.archive) return {...result,documentArchive:{status:'error',reason:'Módulo de archivo no disponible'}};
@@ -640,15 +642,30 @@ if(profile.role==='client'){
   if(clientError)throw clientError;
   return archiveAfterPersistence({...(clientData||{ok:false,reason:'save_without_result'}),completeness:clientData?.ok?x.assessment:null,historyReview:clientData?.ok&&x.assessment==='needs_review'?{invoiceNumber:x.invoiceNumber,reasons:reviewReasons(x.completeness)}:null});
  }
- const {data,error}=await supabase.rpc('upsert_xtra_energy_history_v3',{p_payload:payload});if(error)throw error;
+ if(simulator){
+   if(!simulator.current())return {skipped:true,reason:'simulator_context_changed'};
+   const canonical=cupsKey(x.cups);
+   if(!/^ES[A-Z0-9]{18}$/.test(canonical))return {skipped:true,reason:'invalid_invoice_identity'};
+   const {data:matches,error:lookupError}=await supabase.from('supplies').select('id,cups_key').like('cups_key',canonical+'%').limit(3);
+   if(lookupError)throw lookupError;
+   if(!Array.isArray(matches)||matches.length!==1||cupsKey(matches[0].cups_key)!==canonical||
+      (simulator.supplyId&&matches[0].id!==simulator.supplyId))return {skipped:true,reason:'simulator_supply_not_found'};
+   if(!simulator.current())return {skipped:true,reason:'simulator_context_changed'};
+ }
+ // A disappearing CUPS must not create a new customer from the simulator.
+ // The existing server helper needs a holder name only for provisional creation.
+ const {data,error}=await (simulator
+   ?supabase.rpc('upsert_xtra_energy_history_v3',{p_payload:{...payload,source_holder_name:null}})
+   :supabase.rpc('upsert_xtra_energy_history_v3',{p_payload:payload}));if(error)throw error;
 let result=data||{ok:false};
-if(result?.ok){
+if(result?.ok&&(!simulator||simulator.current())){
   try{
     const {data:completenessData,error:completenessError}=await supabase.rpc('enrich_xtra_invoice_completeness',{p_payload:payload});
     if(completenessError)console.warn('Completitud XTRA:',file.name,completenessError);
     else if(completenessData?.ok===false)console.warn('Completitud XTRA:',file.name,completenessData);
     else if(completenessData?.ok)result={...result,completeness:completenessData.completeness};
   }catch(completenessError){console.warn('Completitud XTRA:',file.name,completenessError)}
+  if(simulator&&!simulator.current())return result;
   try{
     const {data:readingData,error:readingError}=await supabase.rpc('enrich_xtra_invoice_reading_status',{p_payload:{validated:true,cups:x.cups,invoice_number:x.invoiceNumber,billing_start:x.period.start,billing_end:x.period.end,consumption_kwh:x.kwh,total_eur:x.total,reading_status:x.readingStatus,reading_source_label:x.readingSourceLabel}});
     if(readingError)console.warn('Calidad lectura XTRA:',file.name,readingError);
@@ -703,9 +720,47 @@ function enqueue(files){
   if(saved>0)window.dispatchEvent(new CustomEvent('ibt-central-data-changed',{detail:{action:'history_ingest',saved,inserted,updated}}));
  }).catch(e=>{console.warn('Cola histórico XTRA',e);historyStatus('No se ha completado el guardado del histórico. Revisa la conexión.','review',{saved:confirmedWrites,pending:false})});
 }
+// Simulator submissions use the same validated write path while leaving the
+// general uploader's queue counters and analysis rows untouched.
+function ingestSimulator(files,rows,{stillCurrent=()=>true,supplyId=null}={}){
+ const profile=window.ibtCurrentProfile,db=window.ibtSupabase,actor=profile?.id;
+ const current=()=>!!actor&&!!db&&window.ibtSupabase===db&&window.ibtCurrentProfile?.id===actor&&
+   window.ibtCurrentProfile.active!==false&&['admin','staff'].includes(window.ibtCurrentProfile.role)&&stillCurrent();
+ const items=[...files];
+ const omit=reason=>items.map(()=>({kind:'omitted',reason}));
+ if(!current())return Promise.resolve(omit('no_internal_session'));
+ const proof=window.IBTInvoiceReader?.historyProof?.(items,rows);
+ if(!proof)return Promise.resolve(omit('main_parser_not_found'));
+ const work=queue.then(async()=>{
+   const outcomes=[];
+   let inserted=0,updated=0;
+   for(const file of items){
+     if(!current()){outcomes.push({kind:'omitted',reason:'simulator_context_changed'});continue;}
+     try{
+       const result=await persistOne(file,{current,proof,supplyId});
+       const outcome=historyWriteOutcome(result);
+       if(outcome.kind==='inserted')inserted++;
+       if(outcome.kind==='updated')updated++;
+       outcomes.push({kind:outcome.kind,mode:result?.mode,reason:outcome.reason,archive:result?.documentArchive?.status});
+     }catch{
+       outcomes.push({kind:'error'});
+     }
+   }
+   const saved=inserted+updated;
+   if(saved&&window.ibtCurrentProfile?.id===actor&&window.ibtSupabase===db){
+     const detail={saved,inserted,updated,source:'simulator'};
+     window.dispatchEvent(new CustomEvent('xtra-history-updated',{detail}));
+     window.dispatchEvent(new CustomEvent('ibt-central-data-changed',{detail:{...detail,action:'history_ingest'}}));
+   }
+   return outcomes;
+ });
+ queue=work.catch(()=>{});
+ return work;
+}
 const input=$('#fileInput');if(input)input.addEventListener('change',e=>enqueue(e.target.files),{capture:true});
 const dz=$('#dropZone');if(dz)dz.addEventListener('drop',e=>enqueue(e.dataTransfer?.files||[]),{capture:true});
 const clearData=$('#clearData');if(clearData)clearData.addEventListener('click',clearHistoryUploadUi,{capture:true});
 window.addEventListener('ibt-role-changed',()=>setTimeout(renderSummary,0));
 window.addEventListener('DOMContentLoaded',()=>setTimeout(renderSummary,0));
-window.XtraHistory={refresh:renderSummary,mode:'structured-history-only',completenessVersion:COMPLETENESS_VERSION,fenieShadowSummary:fenieHistoryShadowSummary,endesaShadowSummary:endesaHistoryShadowSummary};
+window.XtraHistory={refresh:renderSummary,ingestSimulator,mode:'structured-history-only',completenessVersion:COMPLETENESS_VERSION,fenieShadowSummary:fenieHistoryShadowSummary,endesaShadowSummary:endesaHistoryShadowSummary};
+

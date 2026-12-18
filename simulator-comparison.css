@@ -193,3 +193,9 @@
 #simSavedList .sim-saved-values{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:8px;margin:6px 0}
 #simSavedList .sim-saved-values dt{font-size:.82rem}
 #simSavedList .sim-saved-values dd{margin:0;font-weight:600}
+#simulatorMount #simPdfHistoryResults{list-style:none;padding:0;margin:6px 0 0}
+#simulatorMount #simPdfHistoryResults li{display:flex;align-items:center;gap:4px 8px;flex-wrap:wrap;padding:4px 0;font-size:.78rem}
+#simulatorMount .sim-pdf-filename{font-weight:750;overflow-wrap:anywhere;min-width:0}
+#simulatorMount .sim-pdf-history-saved{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:#d4f3ed;color:#00675e;font-weight:900}
+#simulatorMount .sim-pdf-history-state{color:#425b5a}
+#simulatorMount #simPdfHistoryResults small{color:#87520c}

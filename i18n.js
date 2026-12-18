@@ -7,6 +7,16 @@
 
   // UI-only catalogue. Energy data, parser output and stored business data are never translated or mutated here.
   const CATALOG={
+    'Guardada en Histórico':{ca:'Desada a Històric',en:'Saved to History'},
+    'Actualizada en Histórico':{ca:'Actualitzada a Històric',en:'Updated in History'},
+    'Ya estaba en Histórico':{ca:'Ja era a Històric',en:'Already in History'},
+    'Sustituida: no guardada':{ca:'Substituïda: no desada',en:'Superseded: not saved'},
+    'Guardado no confirmado':{ca:'Desament no confirmat',en:'Save not confirmed'},
+    'No guardada en Histórico':{ca:'No desada a Històric',en:'Not saved to History'},
+    'No guardada: comprueba que el CUPS esté en Clientes':{ca:'No desada: comprova que el CUPS sigui a Clients',en:'Not saved: check the supply is in Customers'},
+    'Comprobando guardado en Histórico…':{ca:'Comprovant el desament a Històric…',en:'Checking the save to History…'},
+    'PDF original no archivado':{ca:'PDF original no arxivat',en:'Original PDF not archived'},
+    'o pulsa para elegir · validación antes de guardar':{ca:'o prem per triar · validació abans de desar',en:'or click to choose · checked before saving'},
     'Guardando…':{ca:'Desant…',en:'Saving…'},
     'Ver detalle del guardado':{ca:'Veure detall del desament',en:'View save details'},
     'Idioma':{ca:'Idioma',en:'Language'},

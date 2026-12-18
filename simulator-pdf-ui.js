@@ -1,5 +1,5 @@
-/* Simulator PDF workflow: local common parsers -> portable adapter -> explicit review.
-   No OCR, cloud upload, invoice writes, or implicit zeroes. */
+/* Simulator PDFs use the local common parser. Only accepted drafts are sent
+   to the shared historical validation and archival workflow. No local OCR. */
 (() => {
  'use strict';
  const $=id=>document.getElementById(id);
@@ -37,7 +37,7 @@
      const files=Array.from(event.dataTransfer.files||[]),error=fileError(files);
      if(error){status(error);return;}
      // Use the same input/change/review pipeline as the file picker. A drop
-     // starts local parsing, never applies data or writes to master/history.
+     // starts with local parsing; history uses only the validated result.
      try{
        const transfer=new DataTransfer();files.forEach(file=>transfer.items.add(file));
        $('simPdf').files=transfer.files;
@@ -53,7 +53,7 @@
    box.innerHTML='<div class="sim-actions"><button type="button" class="secondary" id="simPdfRead">Leer facturas PDF localmente</button>'
     +'<button type="button" class="primary" id="simPdfApply" disabled>Aplicar datos revisados</button></div>'
     +'<p id="simPdfReviewStatus" role="status" aria-live="polite">Los PDF se leen en el navegador con los parsers comunes, sin OCR ni subida.</p>'
-    +'<div id="simPdfReviewList"></div>';
+    +'<div id="simPdfReviewList"></div><ul id="simPdfHistoryResults" aria-live="polite" hidden></ul>';
    $('simPdfStatus').after(box);
    $('simPdfRead').addEventListener('click',()=>void readFiles());
    $('simPdfApply').addEventListener('click',apply);
@@ -65,7 +65,8 @@
    if($('simPdfReviewPanel'))$('simPdfReviewPanel').querySelector('.sim-actions').hidden=false;
    if($('simPdfApply'))$('simPdfApply').disabled=true;
    if($('simPdfReviewList'))$('simPdfReviewList').replaceChildren();
-   if(notify)status('PDF pendientes de lectura y revisión. Sin cambios en facturas ni histórico.');
+   const history=$('simPdfHistoryResults');if(history){history.replaceChildren();history.hidden=true;}
+   if(notify)status('PDF pendientes de lectura y revisión.');
    else status('');
  }
  function render(result){
@@ -148,7 +149,7 @@
          from:last.start,to:last.end,days:last.days,power:last.power,energy:last.energy,identity:last.identity};
      }
      render(result);
-     review=result.ok?{draft:result.draft,fileStamp,ctxStamp}:null;
+     review=result.ok?{draft:result.draft,fileStamp,ctxStamp,files,rows}:null;
      $('simPdfApply').disabled=!review;
      status(result.ok
        ?result.draft.complete
@@ -169,6 +170,60 @@
      if(pending && allowed() && pending.files===stamp() && pending.context===context())void readFiles();
    }
  }
+ function historyIngest(){
+   if(window.XtraHistory?.ingestSimulator)return Promise.resolve(window.XtraHistory);
+   return new Promise(resolve=>{
+     const start=Date.now();
+     const check=()=>{
+       if(window.XtraHistory?.ingestSimulator||Date.now()-start>=5000)resolve(window.XtraHistory);
+       else setTimeout(check,100);
+     };
+     check();
+   });
+ }
+ function paintHistory(files,outcomes){
+   const list=$('simPdfHistoryResults');if(!list)return;
+   list.replaceChildren();list.hidden=false;
+   for(const [i,file] of files.entries()){
+     const row=document.createElement('li'),name=document.createElement('span'),state=document.createElement('span');
+     const outcome=outcomes?.[i],saved=outcome?.kind==='inserted'||outcome?.kind==='updated';
+     name.className='sim-pdf-filename';name.textContent=file.name;row.append(name);
+     if(saved){
+       const tick=document.createElement('span');
+       tick.className='sim-pdf-history-saved';tick.textContent='✓';tick.setAttribute('aria-hidden','true');
+       row.append(tick);
+     }
+     state.className='sim-pdf-history-state';
+     if(saved)state.textContent=outcome.kind==='updated'?'Actualizada en Histórico':'Guardada en Histórico';
+     else if(outcome?.mode==='existing_unchanged')state.textContent='Ya estaba en Histórico';
+     else if(outcome?.kind==='duplicate')state.textContent='Sustituida: no guardada';
+     else if(outcome?.kind==='error'||outcome?.kind==='unconfirmed')state.textContent='Guardado no confirmado';
+     else if(outcome?.reason==='simulator_supply_not_found')state.textContent='No guardada: comprueba que el CUPS esté en Clientes';
+     else if(outcome?.kind==='omitted')state.textContent='No guardada en Histórico';
+     else state.textContent='Comprobando guardado en Histórico…';
+     row.append(state);
+     if(outcome?.archive==='error'){
+       const note=document.createElement('small');note.textContent='PDF original no archivado';row.append(note);
+     }
+     list.append(row);
+   }
+ }
+ async function saveToHistory({files,rows,fileStamp},token){
+   const actor=window.ibtCurrentProfile?.id,appliedContext=context();
+   const stillCurrent=()=>!!actor&&token===epoch&&allowed()&&window.ibtCurrentProfile?.id===actor&&stamp()===fileStamp&&context()===appliedContext;
+   if(!stillCurrent())return;
+   paintHistory(files);
+   let outcomes;
+   try{
+     const history=await historyIngest();
+     if(!stillCurrent())return;
+     if(!history?.ingestSimulator)throw Error('Histórico no disponible');
+     outcomes=await history.ingestSimulator(files,rows,{stillCurrent,supplyId:window.IBTSimulator.context().supplyId});
+   }catch{
+     outcomes=files.map(()=>({kind:'error'}));
+   }
+   if(stillCurrent())paintHistory(files,outcomes);
+ }
  function apply(){
    if(!allowed()||!review||!window.IBTSimulator?.applyPdfDraft)return;
    if(review.fileStamp!==stamp()||review.ctxStamp!==context()){
@@ -176,16 +231,18 @@
      status('La selección o el CUPS ha cambiado. Vuelve a leer antes de aplicar.');
      return;
    }
-   const draft=review.draft;
+   const accepted=review,draft=accepted.draft;
    const result=window.IBTSimulator.applyPdfDraft(draft);
    if(!result?.ok){status('Precarga rechazada: '+(result?.reason||'inconsistencia'));return;}
    const summary=draft.sourceInvoices?.map(x=>x.invoiceNumber).filter(Boolean).join(', ')||'PDF';
+   review=null;
    $('simPdfApply').disabled=true;
    $('simPdfReviewList').replaceChildren();
    $('simPdfReviewPanel').querySelector('.sim-actions').hidden=true;
    status(result.complete
      ?'Factura '+summary+' · '+draft.from+' a '+draft.to+' · aplicada'
      :'Datos disponibles aplicados. Los periodos sin lectura/coste siguen vacíos y el cálculo se bloqueará hasta completarlos.');
+   void saveToHistory(accepted,epoch);
  }
  document.addEventListener('change',event=>{
    if(event.target?.id==='simPdf'){mount();clear({notify:true});if($('simPdf')?.files.length){if($('simPdfRead').disabled)dropRead={files:stamp(),context:context()};else void readFiles();}}

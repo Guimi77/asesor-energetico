@@ -225,6 +225,48 @@ check('dropping complete PDF applies locally and never invokes the invoice uploa
   assert.equal(await page.isDisabled('#simPdfApply'),true);assert.equal(await page.inputValue('#simDays'),'31');
   assert.equal(await page.locator('#simCups').evaluate(el=>el.readOnly),true);
 });
+check('history icon appears only when the exact dropped invoice has a confirmed new write',async page=>{
+ await page.evaluate(()=>{
+   window.XtraHistory={ingestSimulator:(files,rows,{stillCurrent})=>new Promise(resolve=>{
+     qa.historyPending={files:files.map(f=>f.name),invoice:rows[0].invoiceNumber,stillCurrent,resolve};
+   })};
+ });
+ await drop(page,['first.pdf']);
+ await page.waitForFunction(()=>window.qa.historyPending?.files[0]==='first.pdf');
+ assert.equal(await page.locator('.sim-pdf-history-saved').count(),0);
+ assert.equal(await page.evaluate(()=>qa.historyPending.invoice),'TEST-PDF');
+ await page.evaluate(()=>qa.historyPending.resolve([{kind:'inserted',mode:'inserted'}]));
+ await page.locator('.sim-pdf-history-saved').waitFor();
+ assert.match(await page.textContent('#simPdfHistoryResults'),/first\.pdf.*Guardada en Histórico/);
+ await drop(page,['duplicate.pdf']);
+ await page.waitForFunction(()=>window.qa.historyPending?.files[0]==='duplicate.pdf');
+ assert.equal(await page.locator('.sim-pdf-history-saved').count(),0);
+ await page.evaluate(()=>qa.historyPending.resolve([{kind:'duplicate',mode:'existing_unchanged'}]));
+ await page.getByText('Ya estaba en Histórico',{exact:true}).waitFor();
+ assert.equal(await page.locator('.sim-pdf-history-saved').count(),0);
+});
+check('invalid reads and stopped sessions do not paint a confirmed history icon',async page=>{
+ await page.evaluate(()=>{
+   qa.pdf.readOk=false;
+   window.XtraHistory={ingestSimulator:(files,rows,{stillCurrent})=>new Promise(resolve=>{
+     qa.historyPending={stillCurrent,resolve};
+   })};
+ });
+ await drop(page,['bad.pdf']);
+ await page.waitForFunction(()=>document.querySelector('#simPdfReviewStatus').textContent.includes('bloqueada'));
+ assert.equal(await page.evaluate(()=>!!qa.historyPending),false);
+ await page.evaluate(()=>{qa.pdf.readOk=true;});
+ await drop(page,['valid.pdf']);
+ await page.waitForFunction(()=>!!qa.historyPending);
+ await page.evaluate(()=>{
+   window.ibtCurrentProfile={id:'synthetic-external',role:'client',active:true};
+   window.dispatchEvent(new Event('ibt-role-changed'));
+   qa.stillCurrentAfterLogout=qa.historyPending.stillCurrent();
+   qa.historyPending.resolve([{kind:'inserted',mode:'inserted'}]);
+ });
+ assert.equal(await page.evaluate(()=>qa.stillCurrentAfterLogout),false);
+ assert.equal(await page.locator('.sim-pdf-history-saved').count(),0);
+});
 check('mixed or oversized file batches do not partially replace the PDF selection',async page=>{
   await drop(page,['bad.txt','synthetic.pdf']);assert.deepEqual(await page.evaluate(()=>window.qa.pdfReads),[]);
   await drop(page,Array.from({length:13},(_,i)=>'synthetic-'+i+'.pdf'));assert.deepEqual(await page.evaluate(()=>window.qa.pdfReads),[]);

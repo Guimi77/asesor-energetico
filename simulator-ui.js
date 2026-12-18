@@ -1415,9 +1415,9 @@
      {validationState:'reviewed',cups:draft.cups,access,number:draft.sourceInvoices[0].invoiceNumber,
        from:draft.from,to:draft.to,days:draft.days,power:structuredClone(draft.power),energy:structuredClone(draft.energy)}:null;
    window.dispatchEvent(new Event('ibt-simulator-evidence-changed'));
-   text('simPdfStatus','PDF revisados y aplicados al formulario. Sin escrituras en el histórico.');
+   text('simPdfStatus','PDF revisados y aplicados al formulario.');
    msg('Datos de facturas revisados y aplicados en memoria, del '+draft.from+' al '+draft.to+
-     '. Completa los campos pendientes; ni el maestro ni el histórico se han modificado.');
+     '. Completa los campos pendientes si los hay.');
    return {ok:true,complete:!!draft.complete};
  }
   function attachImage(file){
@@ -1522,7 +1522,7 @@
    
    <div id="simQuoteHighlights" class="sim-quote-highlights" hidden aria-live="polite"><div><span>El cliente pagaría · media mensual</span><strong id="simClientMonthly">—</strong><small>Potencia + energía, FEE incluido</small></div><div><span>Ingreso bruto previsto EBT · mensual</span><strong id="simIncomeMonthly">—</strong><small>FEE de potencia + FEE de energía</small></div><p>Previsión anual ÷ 12. Antes de impuestos, alquiler y servicios. No es beneficio neto ni factura final.</p></div>
    <div class="sim-source-bar"><label>Suministro (opcional)<input id="simCups" placeholder="Nombre, alias de cliente, CUPS o alias de suministro" autocomplete="off" aria-controls="simSupplyMatches" aria-describedby="simLookupStatus"></label><button id="simCupsSearch" type="button" class="secondary">Buscar última factura</button>
-   <div id="simPdfDrop" class="sim-pdf-drop" role="button" tabindex="0" aria-controls="simPdf"><strong>Arrastra facturas PDF</strong><span>o pulsa para elegir · lectura local</span></div></div>
+   <div id="simPdfDrop" class="sim-pdf-drop" role="button" tabindex="0" aria-controls="simPdf"><strong>Arrastra facturas PDF</strong><span>o pulsa para elegir · validación antes de guardar</span></div></div>
    <ul id="simSupplyMatches" aria-label="Suministros encontrados" hidden></ul>
    <p id="simLookupStatus" class="sim-note" role="status" aria-live="polite">Busca por nombre, alias de cliente, CUPS o alias de suministro.</p>
    <div class="sim-fields sim-context"><label>Base de consumo<select id="simBasis"><option value="period">Periodo facturado</option><option value="annual">Consumo anual declarado</option></select></label>
