@@ -1252,6 +1252,7 @@
 
     updatePowerPeriodVisibility();
     window.IBTSupplyCommercialFee?.clear();
+    window.IBTSimulatorSupplyGain?.clear();
     if ($('#supplyFeeSection')) $('#supplyFeeSection').hidden = true;
     $('#clientName').focus({ preventScroll:true });
   }
@@ -1265,11 +1266,13 @@
     $('#clientEditorTitle').textContent = `Editar suministro · ${supply.cups}`;
     fillForm(supply);
     window.IBTSupplyCommercialFee?.load(supply.supplyId);
+    window.IBTSimulatorSupplyGain?.load(supply.supplyId);
     $('#cancelClient')?.focus({ preventScroll:true });
   }
 
   function closeForm() {
     window.IBTSupplyCommercialFee?.clear();
+    window.IBTSimulatorSupplyGain?.clear();
     editingCups = '';
     $('#clientEditor').classList.add('hidden');
     $('#clientEditor').removeAttribute('aria-modal');

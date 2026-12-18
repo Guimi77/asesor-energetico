@@ -15,7 +15,7 @@ const styles=[...index.matchAll(/<link[^>]+href="([^"?]+)[^"]*"/g)]
 const html=index.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'')
   .replace(/<link\b[^>]*>/gi,'').replace(/<img\b[^>]*>/gi,'')
   +'<style>'+styles+'</style><style>#authGate{display:none!important}</style>';
-const modules=['master-v2.js','simulator-core.js','simulator-invoice-adapter.js',
+const modules=['master-v2.js','simulator-core.js','simulator-supply-gain.js','simulator-invoice-adapter.js',
   'simulator-tariff-ui.js','simulator-ui.js','simulator-pdf-ui.js',
   'simulator-candidate-ui.js','client-archive-integrated.js','drop-fix.js','ui-compact.js'];
 function bootstrap(){
@@ -49,6 +49,11 @@ function bootstrap(){
   window.ibtSupabase={
     rpc:async(name,args)=>{
       window.qa.calls.push({name,args});
+      if(name==='get_ebt_simulations'){
+        const data=structuredClone(window.qa.simulations||[]);
+        if(window.qa.defer.simulations)await new Promise(done=>{(window.qa.pending.simulations||=[]).push(done);});
+        return {data,error:null};
+      }
       if(name==='get_sea_tariff_catalog')return {data:[],error:null};
       if(name==='get_internal_supply_commercial_fee')return {data:{ok:true,energy:{P1:0.005,P2:0.005,P3:0.005},power:{P1:0.1,P2:0.1}},error:null};
       throw Error('Unexpected RPC '+name);
@@ -354,6 +359,66 @@ check('invalid detail replaces old success with a rejection, never invented amou
   assert.doesNotMatch(await page.textContent('#simInvoiceStatus'),/Precargados/);
   assert.equal(await page.inputValue('#sim-energy-2-quantity'),'');
   assert.equal(await page.getAttribute('#simInvoiceStatus','aria-busy'),'false');
+});
+check('Clientes shows the latest saved gross annual gain only for the selected supply',async page=>{
+  await page.evaluate(()=>{
+    const input={access:'2.0TD',offer:'ABF 3P 15',date:'2026-12-18',days:365,
+      consumptionBasis:'annual',annualConsumption:3000,newSupply:true,
+      power:[{quantity:4,fee:36.5},{quantity:4,fee:0}],
+      energy:[{quantity:1000,fee:6},{quantity:1000,fee:6},{quantity:1000,fee:6}]};
+    const tariff={access:'2.0TD',offer:input.offer,version:'synthetic',from:'2026-01-01',
+      powerUnit:'EUR_KW_DAY',power:[.1,.2],energy:[.1,.1,.1],active:true,verified:true,state:'active'};
+    const row=(input,overrides={})=>({supply_id:'synthetic-supply',created_at:'2026-12-18T07:00:00Z',
+      tariff_snapshot:tariff,input_snapshot:input,result_snapshot:EBTSimulatorCore.calculate(input,tariff),...overrides});
+    const monthly={...input,days:30,consumptionBasis:undefined};
+    const noFee={...input,power:input.power.map(r=>({...r,fee:0})),energy:input.energy.map(r=>({...r,fee:0}))};
+    const supplement={...monthly,energy:monthly.energy.map(r=>({...r,quantity:100})),
+      sourceProvenance:{annualSupplement:{annualConfirmed:true,access:'2.0TD',source:'reviewed_excel',
+        validationState:'reviewed',period:{days:366},total:3000,energy:[1000,1000,1000]}}};
+    qa.records={annual:row(input),monthly:row(monthly),zero:row(noFee),supplement:row(supplement),
+      wrong:row(input,{supply_id:'different-supply'})};
+  });
+  await page.click('[data-view="clientes"]');
+  const open=()=>page.locator('.supply-data-link').first().click();
+  const close=()=>page.locator('#cancelClient').click();
+  const status=page.locator('#simSupplyGainValue');
+  const show=async(rows,expected)=>{
+    await page.evaluate(keys=>{qa.simulations=keys.map(key=>qa.records[key]);},rows);
+    await open();
+    await page.waitForFunction(text=>document.getElementById('simSupplyGainValue').textContent.includes(text),expected);
+    assert.equal(await status.isVisible(),true);
+    if (/^[0-9]/.test(expected)) assert.ok((await status.textContent()).startsWith(expected+'\u00a0€'));
+    await close();
+    assert.equal(await status.textContent(),'');
+  };
+  await show([], 'Sin simulaciones guardadas');
+  await show(['annual'], '164,00'); // 146 power + 18 energy.
+  await show(['monthly','annual'], 'no tiene una base anual');
+  await show(['zero','annual'],'0,00');
+  await show(['supplement'],'164,40'); // The 366-day basis must stay intact.
+  await show(['wrong'],'No se ha podido consultar');
+  assert.deepEqual(await page.evaluate(()=>qa.calls.filter(c=>c.name==='get_ebt_simulations').map(c=>c.args)),
+    Array(6).fill({p_supply_id:'synthetic-supply'}));
+});
+check('pending gain is cleared on close and staff session change',async page=>{
+  await page.evaluate(()=>{qa.defer.simulations=true;qa.simulations=[];});
+  await page.click('[data-view="clientes"]');
+  const open=()=>page.locator('.supply-data-link').first().click();
+  const status=page.locator('#simSupplyGainValue');
+  await open();
+  await page.waitForFunction(()=>qa.pending.simulations?.length===1);
+  await page.locator('#cancelClient').click();
+  await page.evaluate(()=>qa.pending.simulations.shift()());
+  assert.equal(await status.textContent(),'');
+  await open();
+  await page.waitForFunction(()=>qa.pending.simulations?.length===1);
+  await page.evaluate(()=>{
+    ibtCurrentProfile={id:'synthetic-client-account',role:'client',active:true};
+    dispatchEvent(new Event('ibt-role-changed'));
+    qa.pending.simulations.shift()();
+  });
+  assert.equal(await status.textContent(),'');
+  assert.equal(await status.isVisible(),false);
 });
 (async()=>{
   const browser=await chromium.launch({headless:true,executablePath:process.env.EBT_CHROMIUM_PATH||undefined});let failed=0;
