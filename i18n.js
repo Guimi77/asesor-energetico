@@ -387,6 +387,7 @@
     'Cambios, lecturas o patrones que merecen comprobación antes de sacar conclusiones.':{ca:'Canvis, lectures o patrons que convé comprovar abans de treure conclusions.',en:'Changes, readings or patterns worth checking before drawing conclusions.'},
     '¿Quieres que revisemos alguno de estos puntos?':{ca:'Vols que revisem algun d’aquests punts?',en:'Would you like us to review any of these points?'},
     'Llámanos y estudiaremos el caso contigo antes de plantear cualquier cambio.':{ca:'Crida’ns i estudiarem el cas amb tu abans de plantejar cap canvi.',en:'Call us and we will review the case with you before considering any change.'},
+    'Escríbenos o llámanos y revisaremos tu caso contigo.':{ca:'Escriu-nos o crida’ns i revisarem el teu cas amb tu.',en:'Message or call us and we’ll review your case with you.'},
     'Llamar':{ca:'Cridar',en:'Call'},
     'Preparando análisis…':{ca:"Preparant l'anàlisi…",en:'Preparing analysis…'},
     'No se ha podido preparar el análisis. El histórico sigue disponible.':{ca:"No s'ha pogut preparar l'anàlisi. L'històric continua disponible.",en:'The analysis could not be prepared. History remains available.'},
