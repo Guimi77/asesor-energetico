@@ -104,6 +104,7 @@
    const panel=$('simCandidatePanel');
    if(panel){panel.hidden=false;feedback('Simulación guardada. Puedes comprobar duplicados y registrar un posible cliente.');}
  });
+ window.addEventListener('ibt-simulation-archived',event=>{if(event.detail?.id===simulationId)reset();});
  window.addEventListener('ibt-simulation-invalidated',reset);
  window.addEventListener('ibt-role-changed',()=>{
    if(!allowed())reset();

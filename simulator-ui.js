@@ -982,26 +982,89 @@
      button.disabled=false;msg('No se pudo guardar la simulación: '+error.message);
    }
  }
+ function savedRow(record,node,current){
+   const el=(tag,value)=>{const item=document.createElement(tag);if(value!==undefined)item.textContent=value;return item;};
+   const s=record.input_snapshot||{},t=record.tariff_snapshot||{},r=record.result_snapshot||{};
+   const fenie=record.provider==='FENIE',provider=fenie?'FENIE':'SEA';
+   const dateValue=record.created_at&&new Date(record.created_at);
+   const date=dateValue&&Number.isFinite(dateValue.getTime())?dateValue.toLocaleString('es-ES',{dateStyle:'short',timeStyle:'short'}):'Sin fecha';
+   const offer=t.offer||s.product||'Oferta sin identificar',cups=record.cups_hint||'Sin CUPS';
+   const title=(fenie?'Feníe':'SEA')+' · '+offer+' · '+cups+' · '+date;
+   const row=el('div');row.className='sim-saved-row';
+   const details=el('details');details.className='sim-saved-details';
+   details.append(el('summary',title+(record.validation_state?' · '+record.validation_state:'')));
+   details.addEventListener('toggle',()=>{
+     if(!details.open||details.childElementCount>1)return;
+     const money=v=>Number.isFinite(v)?eur(v):'—';
+     const qty=(v,unit)=>Number.isFinite(v)?formatKwh(v)+' '+unit:'—';
+     const list=el('dl');list.className='sim-saved-values';
+     const field=(name,value)=>{const group=el('div');group.append(el('dt',name),el('dd',value));list.append(group);};
+     field('Fecha de la oferta',s.date||'—');
+     field('Tarifario',t.version||'—');
+     field('Días simulados',qty(s.days??r.days,'días'));
+     field('Consumo anual',qty(fenie?s.annualKwh:s.annualConsumption??s.annualSupplement?.total,'kWh'));
+     field('Coste actual del periodo',money(r.current));
+     field('Coste propuesto del periodo',money(r.proposed));
+     field('Diferencia del periodo',money(r.difference));
+     if(fenie){
+       field('Comisión variable interna',qty(s.commissionRate,'€/MWh'));
+       const gain=r.annualGain;
+       const range=Number.isFinite(gain?.min)&&Number.isFinite(gain?.max)&&gain.max>gain.min
+         ?money(gain.min)+' – '+money(gain.max):money(gain?.min);
+       field(gain?.kind==='reference'?'Ganancia anual estimada (interna)':'Ganancia anual (interna)',range);
+     }else field('Comisión interna del periodo',money(r.commission));
+     details.append(list);
+     for(const [values,label,unit] of [[s.power,'Potencia','kW'],[s.energy,'Consumo simulado','kWh']]){
+       if(!Array.isArray(values)||!values.length)continue;
+       const bands=fenie&&unit==='kWh'&&values.length===2;
+       details.append(el('p',label+': '+values.slice(0,6).map((v,i)=>
+         (bands?'Franja ':'P')+(i+1)+' '+qty(fenie?v:v?.quantity,unit)).join(' · ')));
+     }
+     details.append(el('p','Datos de la simulación guardada. No modifican la simulación abierta.'));
+   });
+   row.append(details);
+   if(record.can_archive===true&&typeof record.id==='string'&&record.id){
+     const x=el('button','×');x.type='button';x.className='secondary sim-saved-remove';
+     x.setAttribute('aria-label','Quitar simulación: '+title);
+     x.title='Quitar de la lista';
+     x.addEventListener('click',async()=>{
+       if(!current()||!row.isConnected||x.disabled)return;
+       if(!window.confirm('¿Quitar esta simulación de la lista?\n'+title+'\nNo se modifican el suministro, las facturas ni el histórico.'))return;
+       x.disabled=true;
+       try{
+         const {data,error}=await window.ibtSupabase.rpc('archive_ebt_simulation',{
+           p_id:record.id,p_provider:provider,p_supply_id:record.supply_id??null});
+         if(error||data?.ok!==true)throw Error('archive_failed');
+         if(!current()||!row.isConnected)return;
+         row.remove();if(!node.hasChildNodes())node.textContent='Sin simulaciones guardadas.';
+         window.dispatchEvent(new CustomEvent('ibt-simulation-archived',{detail:{id:record.id}}));
+         msg('Simulación quitada de la lista. No se han modificado las facturas ni el suministro.');
+         $('simSaved')?.focus({preventScroll:true});
+       }catch{
+         if(current()&&row.isConnected){x.disabled=false;msg('No se pudo quitar la simulación. Actualiza la lista y vuelve a intentarlo.');}
+       }
+     });
+     row.append(x);
+   }
+   return row;
+ }
  async function savedHistory(){
    if(!roleOK()||!window.ibtSupabase)return;
-   const request=++historyRequest;
+   const request=++historyRequest,node=$('simSavedList');
    const selectedSupplyId=supply?.supplyId||null;
+   const current=()=>{
+     if(!roleOK()||request!==historyRequest||selectedSupplyId!==(supply?.supplyId||null))return false;
+     return Boolean(node?.isConnected);
+   };
    try{
      const {data,error}=await window.ibtSupabase.rpc('get_ebt_simulations',{p_supply_id:selectedSupplyId});
-     if(!roleOK() || request!==historyRequest || selectedSupplyId!==(supply?.supplyId||null))return;
+     if(!current())return;
      if(error)throw error;
      if(!Array.isArray(data))throw Error('Respuesta inesperada');
-     const node=$('simSavedList');node.replaceChildren();
-     for(const record of data.slice(0,30)){
-       const item=document.createElement('p');
-       item.textContent=[record.created_at,record.cups_hint||'Sin CUPS',record.tariff_snapshot?.offer||'',
-          record.tariff_snapshot?.version||'',record.validation_state||''].join(' · ');
-       node.append(item);
-     }
+     node.replaceChildren(...data.slice(0,30).map(record=>savedRow(record,node,current)));
      if(!node.hasChildNodes())node.textContent='Sin simulaciones guardadas.';
    }catch(error){
-     if(roleOK() && request===historyRequest)
-       msg('No se pudo consultar las simulaciones: '+error.message);
+     if(current())msg('No se pudo consultar las simulaciones: '+error.message);
    }
  }
  function clearSupplySuggestions(){

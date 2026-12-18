@@ -83,6 +83,7 @@ jobs:
       - run: node tests/simulator-best-offer-browser.cjs
       - run: node tests/simulator-seasonal-reference-browser.cjs
       - run: node tests/simulator-fenie-single-fee-browser.cjs
+      - run: node tests/simulator-saved-browser.cjs
       - name: Read synthetic SEA screenshots with the pinned browser OCR engine
         env:
           EBT_SIPS_OCR_ASSETS: ${{ runner.temp }}/sips-ocr-vendor

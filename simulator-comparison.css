@@ -183,3 +183,13 @@
 @media(max-width:999px){
  #simulatorMount .sim-sips-fields .sim-sips-capture{grid-column:1/-1}
 }
+
+#simSavedList{display:grid;gap:6px}
+#simSavedList:not(:empty){margin:12px 0}
+#simSavedList .sim-saved-row{display:flex;align-items:flex-start;gap:8px;padding:4px 8px;border:1px solid #d5e5e6;border-radius:8px;background:#fff}
+#simSavedList .sim-saved-details{flex:1;min-width:0;overflow-wrap:anywhere}
+#simSavedList summary{cursor:pointer;padding:7px 0;color:#145356}
+#simSavedList .sim-saved-remove{flex:none;min-width:34px;min-height:34px;padding:0 6px;font-size:1.15rem;line-height:1;color:#9c2c32}
+#simSavedList .sim-saved-values{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:8px;margin:6px 0}
+#simSavedList .sim-saved-values dt{font-size:.82rem}
+#simSavedList .sim-saved-values dd{margin:0;font-weight:600}
