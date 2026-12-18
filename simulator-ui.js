@@ -744,6 +744,10 @@
  async function copyWolf(){
    const quote=copySnapshot();if(!roleOK()||!quote)return;
    try{
+     if(!supply?.cups&&$('simCups')?.value.trim()&&!enteredCups()){
+       msg('Elige un suministro de la búsqueda o deja el campo vacío antes de copiar a WOLF.');
+       return;
+     }
      const {input:data,result:calculation,tariff:chosenTariff}=structuredClone(quote),proof=data.sourceProvenance?.annualBreakdown;
      if(data.access==='3.0TD' && data.annualConsumption===null)msg('Aplicabilidad pendiente: revisa el consumo anual del suministro o agrupación.');
      // WOLF asks for annual consumption by period, not the simulated billing kWh.
@@ -791,7 +795,7 @@
    // Freeze all click-time values so an in-flight save never combines different CUPS/inputs.
    const request={
      p_request_id:saveKey,p_supply_id:supply?.supplyId||null,
-     p_cups:supply?.cups||$('simCups')?.value.trim()||null,
+     p_cups:supply?.cups||enteredCups()||null,
      p_tariff_id:chosenTariff.id,
      p_input:structuredClone(lastInput),p_result:structuredClone(calculation)
    };
@@ -830,8 +834,49 @@
        msg('No se pudo consultar las simulaciones: '+error.message);
    }
  }
+ function clearSupplySuggestions(){
+   const list=$('simSupplyMatches');
+   if(list){list.replaceChildren();list.hidden=true;}
+ }
  function cancelCupsLookup(){
    clearTimeout(cupsLookupTimer);cupsLookupTimer=0;cupsLookupToken++;
+   clearSupplySuggestions();
+ }
+ const searchText=value=>String(value??'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();
+ const enteredCups=()=>window.EBTSimulatorInvoiceAdapter?.normalizeCups($('simCups')?.value)||'';
+ function suggestSupplies(){
+   const input=$('simCups'),list=$('simSupplyMatches'),adapter=window.EBTSimulatorInvoiceAdapter;
+   if(!roleOK()||!input||!list||input.readOnly||hasPdf||dataOrigin?.type==='local_pdf_common_parsers')return;
+   const q=searchText(input.value);
+   clearSupplySuggestions();
+   if(q.length<2){lookupStatus('Busca por nombre, alias de cliente, CUPS o alias de suministro.');return;}
+   const found=[],seen=new Set(),compact=q.replace(/\s/g,'');
+   const rows=window.EnergyMaster?.all()||[];
+   for(const row of rows){
+     const full=adapter?.normalizeCups(row?.cups);
+     if(!full||seen.has(full))continue;
+     const fields=[row.client,row.clientName,row.clientAlias,row.holder,row.holderName,row.company,row.portfolioName,row.portfolioAlias,row.alias,row.supplyAlias,row.name];
+     if(!fields.some(value=>searchText(value).includes(q))&&!full.toLowerCase().includes(compact))continue;
+     seen.add(full);found.push({row,full});
+   }
+   if(!found.length){lookupStatus('Sin coincidencias en el maestro cargado. También puedes escribir un CUPS completo.');return;}
+   for(const {row,full} of found.slice(0,8)){
+     const li=document.createElement('li'),button=document.createElement('button');
+     button.type='button';button.className='secondary';
+     const title=document.createElement('strong');
+     title.textContent=[row.client||row.clientName||row.holder||row.holderName||row.company,row.clientAlias].filter(Boolean).join(' · ')||'Suministro';
+     const detail=document.createElement('span');
+     detail.textContent=[row.alias||row.supplyAlias||row.name,full].filter(Boolean).join(' · ');
+     button.append(title,detail);li.append(button);list.append(li);
+     button.addEventListener('click',()=>{
+       if(!roleOK()||input.readOnly||hasPdf||dataOrigin?.type==='local_pdf_common_parsers')return;
+       set('simCups',full);
+       input.focus();
+       void lookupCups();
+     });
+   }
+   list.hidden=false;
+   lookupStatus(found.length>8?'Elige un suministro o escribe más para acotar.':'Elige un suministro para cargar su última factura válida.');
  }
  function lookupStatus(message){text('simLookupStatus',message);}
  function cupsEdited(){
@@ -849,15 +894,17 @@
    typedCupsKey=key;
    invalidate();
    window.dispatchEvent(new Event('ibt-simulator-context-changed'));
-   lookupStatus(key?'Buscando la última factura del CUPS. Solo lectura.':'Introduce un CUPS completo (20 o 22 caracteres) para consultar el histórico.');
-   if(key)cupsLookupTimer=setTimeout(()=>void lookupCups(),450);
+   if(key){
+     lookupStatus('Buscando la última factura del CUPS. Solo lectura.');
+     cupsLookupTimer=setTimeout(()=>void lookupCups(),450);
+   }else suggestSupplies();
  }
  async function lookupCups(){
    cancelCupsLookup();
    if(!roleOK() || !mounted)return;
    const adapter=window.EBTSimulatorInvoiceAdapter;
    const key=adapter?.cupsKey($('simCups').value);
-   if(!key){lookupStatus('Introduce un CUPS completo de 20 o 22 caracteres.');return;}
+   if(!key){suggestSupplies();return;}
    if(hasPdf || dataOrigin?.type==='local_pdf_common_parsers'){
      lookupStatus('Hay PDF seleccionados o revisados. Inicia una nueva simulación para sustituirlos por el histórico.');return;
    }
@@ -1079,7 +1126,7 @@
  // Applies only a reviewed, structured draft from the shared parser adapter.
  // The proposal's FEE remains an editable commercial value, never a supply write.
  function context(){
-   return {supplyId:supply?.supplyId||null,cups:supply?.cups||$('simCups')?.value||'',
+   return {supplyId:supply?.supplyId||null,cups:supply?.cups||enteredCups(),
      tariff:supply?.tariff||null};
  }
  function applyPdfDraft(draft){
@@ -1113,7 +1160,7 @@
    $('simCups').value=supply?.cups||draft.cups;
    // The CUPS imported from a PDF is immutable for this draft. A new CUPS requires
    // a fresh manual simulation, otherwise provenance could point to a different supply.
-   $('simCups').readOnly=true;
+   $('simCups').readOnly=true;clearSupplySuggestions();
    set('simDays',draft.days);
    // Annual consumption is never inferred from partial invoice coverage.
    set('simAnnual','');
@@ -1166,7 +1213,7 @@
        publicOffer:fenieProduct().name};
      for(const kind of ['power','energy'])data[kind]=data[kind].map(row=>({...row,fee:0}));
    }
-   const cups=supply?.cups||$('simCups')?.value.trim()||'';
+   const cups=supply?.cups||enteredCups()||'';
    const direct=core().annualEvidence(data),supplement=dataOrigin?.annualSupplement;
    let annual=null;
    if(direct){
@@ -1228,9 +1275,10 @@
    </div>
    
    <div id="simQuoteHighlights" class="sim-quote-highlights" hidden aria-live="polite"><div><span>El cliente pagaría · media mensual</span><strong id="simClientMonthly">—</strong><small>Potencia + energía, FEE incluido</small></div><div><span>Ingreso bruto previsto EBT · mensual</span><strong id="simIncomeMonthly">—</strong><small>FEE de potencia + FEE de energía</small></div><p>Previsión anual ÷ 12. Antes de impuestos, alquiler y servicios. No es beneficio neto ni factura final.</p></div>
-   <div class="sim-source-bar"><label>CUPS (opcional)<input id="simCups" placeholder="Escribe o pega el CUPS" autocomplete="off"></label><button id="simCupsSearch" type="button" class="secondary">Buscar última factura</button>
+   <div class="sim-source-bar"><label>Suministro (opcional)<input id="simCups" placeholder="Nombre, alias de cliente, CUPS o alias de suministro" autocomplete="off" aria-controls="simSupplyMatches" aria-describedby="simLookupStatus"></label><button id="simCupsSearch" type="button" class="secondary">Buscar última factura</button>
    <div id="simPdfDrop" class="sim-pdf-drop" role="button" tabindex="0" aria-controls="simPdf"><strong>Arrastra facturas PDF</strong><span>o pulsa para elegir · lectura local</span></div></div>
-   <p id="simLookupStatus" class="sim-note" role="status" aria-live="polite">Al introducir un CUPS se busca su última factura válida guardada.</p>
+   <ul id="simSupplyMatches" aria-label="Suministros encontrados" hidden></ul>
+   <p id="simLookupStatus" class="sim-note" role="status" aria-live="polite">Busca por nombre, alias de cliente, CUPS o alias de suministro.</p>
    <div class="sim-fields sim-context"><label>Base de consumo<select id="simBasis"><option value="period">Periodo facturado</option><option value="annual">Consumo anual declarado</option></select></label>
    <label>Fecha oferta<input id="simDate" type="date"></label><label><span id="simDaysLabel">Días facturados</span><input id="simDays" type="number" step="1" min="1" placeholder="Pendiente"></label>
    <label hidden><span id="simAnnualLabel">Consumo anual acreditado (kWh)</span><input id="simAnnual" type="number" step="any" min="0" placeholder="Sin dato"></label></div>
@@ -1309,7 +1357,16 @@
    $('simFenieOpenSpecial').addEventListener('click',()=>window.IBTFenieTariffs?.openScenario(fenieProduct()?.id));
    $('simBestOffer').addEventListener('click',()=>void searchBestOffer());
    $('simCups').addEventListener('input',cupsEdited);
-   $('simCups').addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();void lookupCups();}});
+   $('simCups').addEventListener('keydown',event=>{
+     if(event.key==='Enter'){event.preventDefault();void lookupCups();}
+     if(event.key==='ArrowDown'&&!$('simSupplyMatches').hidden){
+       event.preventDefault();$('simSupplyMatches').querySelector('button')?.focus();
+     }
+     if(event.key==='Escape')clearSupplySuggestions();
+   });
+   $('simSupplyMatches').addEventListener('keydown',event=>{
+     if(event.key==='Escape'){$('simCups').focus();clearSupplySuggestions();}
+   });
    $('simCupsSearch').addEventListener('click',()=>void lookupCups());
    $('simOffer').addEventListener('change',()=>{markEdited();periodRows({preserve:true});});
    $('simMode').addEventListener('change',()=>{
@@ -1372,7 +1429,7 @@
  function openManual(){
    feedbackRequested=false;validationInterrupted=false;
    if(!roleOK() || navigatingFromSupply || !mounted)return;
-   cancelCupsLookup();typedCupsKey='';lookupStatus('Introduce un CUPS o arrastra una factura PDF.');
+   cancelCupsLookup();typedCupsKey='';lookupStatus('Busca por nombre, alias de cliente, CUPS o alias de suministro.');
    relationshipEdited=false;reportInvoice=null;fenieFeeScope='';set('simRelationship','');setPeriodBasis();historyRequest++;supply=null;invoiceToken++;invoices=[];selected=[];dataOrigin=null;hasPdf=false;clearScreenshot();
    for(const id of ['simCups','simDays','simAnnual'])set(id,'');
    text('simFeeHint','');
@@ -1409,6 +1466,10 @@
      currentCost:!annualMode()&&!data.newSupply&&costs.every(x=>Number.isFinite(x)&&x>=0)?costs.reduce((a,b)=>a+b,0):null};
  }
  window.IBTSimulator=Object.freeze({openForSupply,context,applyPdfDraft,reportContext,applyAnnualEvidence,setManualAnnual,fenieInputs,fenieTrialFor,open:()=>{if(roleOK())$('simuladorNav')?.click()}});
+ window.addEventListener('energy-master-ready',()=>{
+   const field=$('simCups');
+   if(mounted&&field===document.activeElement&&!enteredCups())suggestSupplies();
+ });
  window.addEventListener('ibt-role-changed',sync);
  window.addEventListener('ibt-client-classifications-changed',syncRelationship);
  function syncSeaCatalog(){

@@ -87,7 +87,7 @@ function bootstrap(){
     return {...structuredClone(window.qa.pdf),file:file.name};
   }};
   localStorage.setItem('ibt-energy-master-v1',JSON.stringify([{cups,supplyId:supply.id,clientId:'synthetic-client',
-    holderId:'synthetic-holder',client:'CLIENTE SINTETICO',holder:'TITULAR SINTETICO',tariff:'2.0TD',p1:4,p2:4}]));
+    holderId:'synthetic-holder',client:'CLIENTE SINTÉTICO',clientAlias:'ALIAS FABRICA',alias:'ALIAS NAVE',holder:'TITULAR SINTETICO',tariff:'2.0TD',p1:4,p2:4}]));
   window.addEventListener('error',event=>window.qa.errors.push(event.message));
   window.addEventListener('unhandledrejection',event=>window.qa.errors.push(String(event.reason)));
 }
@@ -111,6 +111,49 @@ check('typed 20/22 CUPS finds the same supply and latest valid non-superseded in
     assert.deepEqual(await page.locator('#simInvoiceList input:checked').evaluateAll(nodes=>nodes.map(el=>el.value)),['latest']);
     await page.waitForFunction(()=>document.getElementById('sim-energy-0-fee').value==='5');
   }
+});
+check('name, client alias, partial CUPS and supply alias use the same verified invoice path',async page=>{
+  for(const query of ['cliente sintetico','alias fabrica','0000000000000001','alias nave']){
+    await page.click('#simuladorNav');
+    await page.fill('#simCups',query);
+    const result=page.locator('#simSupplyMatches button');
+    assert.equal(await result.count(),1);
+    assert.match(await result.textContent(),/CLIENTE SINTÉTICO.*ALIAS FABRICA.*ALIAS NAVE/);
+    if(query==='alias nave'){
+      await page.setViewportSize({width:320,height:900});
+      const box=await result.boundingBox();
+      assert.ok(box&&box.x>=0&&box.x+box.width<=321,'suggestion stays within the mobile screen');
+      assert.equal(await page.isVisible('#simPdfDrop'),true);
+    }
+    const reads=await page.evaluate(()=>window.qa.calls.filter(c=>c.name==='read:supplies').length);
+    await page.waitForTimeout(500);
+    assert.equal(await page.evaluate(()=>window.qa.calls.filter(c=>c.name==='read:supplies').length),reads);
+    assert.deepEqual(await page.evaluate(()=>IBTSimulator.context()),{supplyId:null,cups:'',tariff:null});
+    await page.press('#simCups','ArrowDown');
+    await page.keyboard.press('Enter');
+    await ready(page);
+    assert.equal(await page.inputValue('#simCups'),cups+'0F');
+    assert.equal(await page.evaluate(()=>IBTSimulator.context().supplyId),'synthetic-supply');
+    assert.match(await page.textContent('#simLookupStatus'),/TEST-LATEST/);
+    assert.equal(await result.count(),0);
+  }
+});
+check('shared alias waits for explicit choice; a local-only result cannot access history',async page=>{
+  await page.evaluate(()=>{
+    const other='ES'+'0000000000000002'+'AA';
+    EnergyMaster.replaceActiveFromCentral([
+      {...EnergyMaster.all()[0],clientAlias:'ALIAS COMPARTIDO'},
+      {cups:other,client:'FICHA SINTETICA 2',clientAlias:'ALIAS COMPARTIDO',tariff:'2.0TD'},
+    ]);
+  });
+  await page.fill('#simCups','alias compartido');
+  await page.press('#simCups','Enter');
+  assert.equal(await page.locator('#simSupplyMatches button').count(),2);
+  assert.equal(await page.evaluate(()=>IBTSimulator.context().supplyId),null);
+  assert.equal(await page.evaluate(()=>qa.calls.some(c=>c.name==='read:supplies')),false);
+  await page.getByRole('button',{name:/FICHA SINTETICA 2/}).click();
+  await page.waitForFunction(()=>document.getElementById('simLookupStatus').textContent.includes('No se ha encontrado'));
+  assert.equal(await page.evaluate(()=>qa.calls.some(c=>c.name==='read:invoices')),false);
 });
 check('complete CUPS triggers debounced lookup without a button',async page=>{
   await page.fill('#simCups',cups);await ready(page);

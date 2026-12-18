@@ -26,6 +26,11 @@
 #simulatorMount #simRelationship[data-value="ENEMIGO"] {border-inline-start-color:#16834f}
 #simulatorMount .sim-source-bar {display:grid;grid-template-columns:minmax(210px,1fr) auto minmax(230px,1fr);align-items:end;gap:12px}
 #simulatorMount #simCups {width:100%;font-size:13px;font-variant-numeric:tabular-nums}
+#simulatorMount #simSupplyMatches {list-style:none;padding:0;margin:6px 0;max-height:230px;overflow:auto;max-width:100%}
+#simulatorMount #simSupplyMatches li + li {margin-top:4px}
+#simulatorMount #simSupplyMatches button {display:block;width:100%;text-align:left;overflow-wrap:anywhere;white-space:normal}
+#simulatorMount #simSupplyMatches span {display:block;font-weight:400;font-size:12px}
+
 #simulatorMount .sim-pdf-drop {border:1.5px dashed #008c82;border-radius:8px;padding:8px 14px;cursor:pointer;background:#e7f6f3;display:flex;flex-direction:column;justify-content:center;min-height:53px;color:var(--sim-petrol)}
 #simulatorMount .sim-pdf-drop span {font-size:11px;font-weight:400}
 #simulatorMount .sim-pdf-drop.drag,#simulatorMount .sim-pdf-drop:focus-visible {background:#dcefeb;outline:2px solid #008c82;outline-offset:2px}
