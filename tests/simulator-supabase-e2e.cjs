@@ -73,7 +73,7 @@ async function setup() {
       alter table public.invoices add column invoice_number text, add column billing_days integer,
         add column tariff text, add column consumption_kwh numeric,
         add column energy_cost_eur numeric, add column power_cost_eur numeric,
-        add column source_holder_name text, add column source_supply_address text;
+        add column source_supply_address text;
       alter table public.invoice_energy_periods add column consumption_kwh numeric, add column energy_cost_eur numeric;
       create table public.invoice_power_periods(invoice_id uuid references public.invoices,
         period integer, contracted_kw numeric, billed_power_eur numeric);
