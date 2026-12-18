@@ -145,13 +145,27 @@
       amountEur:amount,status:'extracted',errors:[]};
   }
 
+  // Require a complete invoice-number label. A customer in the right column
+  // can share the heading's line (e.g. "Datos Factura Nueva Empresa").
+  // Bare "Factura N" without punctuation must never consume the next letter.
+  function invoiceNumber(d){
+    const first=d?.pages?.[0]||[];
+    const lines=first.length?first:String(d?.text||'').split(/\r?\n/);
+    const label=/(?:^|\s)(?:Factura\s+n(?:úm(?:ero)?\.?|\.\s*[º°]|[º°]|o\.?|(?=\s*:))|(?:n(?:\.\s*)?[º°]|n[uú]mero|no\.)\s+(?:de\s+)?factura|invoice\s+(?:no\.?|number))(?=\s|:)\s*:?\s*([A-Z0-9][A-Z0-9._\/-]*)(?=\s|$)/i;
+    const matches=new Map();
+    for(const line of lines){
+      const token=String(line).match(label)?.[1];
+      if(!token||/^[A-Z]$/i.test(token)||/^\d{1,2}[/.-]\d{1,2}[/.-]\d{4}$/.test(token))continue;
+      matches.set(token.toUpperCase(),token);
+    }
+    return matches.size===1?matches.values().next().value:'';
+  }
+
   function parse(d,file,options={}){
     const a=d?.pages?.[0]||[],text=String(d?.text||a.join('\n')),
       companyLine=find(a,/(?:Raz[oó]n Social|Company Name)\s*:/i),
       company=(companyLine.match(/(?:Raz[oó]n Social|Company Name)\s*:\s*(.+)$/i)||[])[1]?.trim()||'',
-      invoiceLine=find(a,/(?:N[º°o.]?\s*Factura|N[uú]mero\s+(?:de\s+)?Factura|Factura\s+n[º°o.]?|Invoice\s+(?:no\.?|number))/i),
-      invoiceNumber=((invoiceLine.match(/(?:N[º°o.]?\s*Factura|N[uú]mero\s+(?:de\s+)?Factura|Factura\s+n[º°o.]?|Invoice\s+(?:no\.?|number))\s*:?\s*([A-Z0-9][A-Z0-9._\/-]*)/i)
-        ||text.match(/(?:N[º°o.]?\s*Factura|N[uú]mero\s+(?:de\s+)?Factura|Factura\s+n[º°o.]?|Invoice\s+(?:no\.?|number))\s*:?\s*([A-Z0-9][A-Z0-9._\/-]*)/i)||[])[1])||'Por identificar',
+      number=invoiceNumber(d)||'Por identificar',
       cups=((find(a,/(?:CUPS|CUPS code)\s*:/i).match(/ES[A-Z0-9]{16,24}/i)||text.match(/ES[A-Z0-9]{16,24}/i)||[])[0])||'',
       tariff=((find(a,/(?:Tarifa|Tariff)\s*:/i).match(/(2\.0TD|3\.0TD|6\.1TD|6\.2TD|6\.3TD|6\.4TD)/i)||text.match(/(2\.0TD|3\.0TD|6\.1TD|6\.2TD|6\.3TD|6\.4TD)/i)||[])[1])||'—',
       period=((find(a,/(?:Periodo Facturaci[oó]n|Invoicing Period)\s*:/i).match(/\d{2}\/\d{2}\/\d{4}\s*-\s*\d{2}\/\d{2}\/\d{4}(?:\s*\(\d+\s*(?:d[ií]as|days)\))?/i)||[])[0])||'Por identificar',
@@ -252,7 +266,7 @@
 
     return {
       file:file?.name||'',
-      invoiceNumber,
+      invoiceNumber:number,
       company:company||'Por identificar',
       cups,
       period,
@@ -481,6 +495,7 @@
     detect,
     parse,
     parseNormalized,
+    invoiceNumber,
     powerSectionDetails,
     guaranteeRefundLines,
     revision:REVISION,

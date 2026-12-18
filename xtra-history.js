@@ -155,8 +155,14 @@ await task.destroy();
 function extractFenieLegacy(d,file){
 const a=d.pages[0]||[],text=d.text;
 const reading=window.IBTReadingStatus?.classify?.(text)||{status:'unknown',sourceLabel:null};
-const invoiceLine=find(a,/(?:N[º°o.]?\s*Factura|N[uú]mero\s+(?:de\s+)?Factura|Factura\s+n[º°o.]?|Invoice\s+(?:no\.?|number))/i);
-const invoiceNumber=((invoiceLine.match(/(?:N[º°o.]?\s*Factura|N[uú]mero\s+(?:de\s+)?Factura|Factura\s+n[º°o.]?|Invoice\s+(?:no\.?|number))\s*:?\s*([A-Z0-9][A-Z0-9._\/-]*)/i)||text.match(/(?:N[º°o.]?\s*Factura|N[uú]mero\s+(?:de\s+)?Factura|Factura\s+n[º°o.]?|Invoice\s+(?:no\.?|number))\s*:?\s*([A-Z0-9][A-Z0-9._\/-]*)/i)||[])[1])||'';
+const legacyNumber=()=>{
+  // Compatibility with a previously cached portable module: accept explicit
+  // labels only, not a customer's name on the same line as "Datos Factura".
+  const marker=/(?:^|\s)(?:Factura\s+n(?:úm(?:ero)?\.?|\.\s*[º°]|[º°]|o\.?|(?=\s*:))|(?:n(?:\.\s*)?[º°]|n[uú]mero|no\.)\s+(?:de\s+)?factura|Invoice\s+(?:no\.?|number))(?=\s|:)\s*:?\s*([A-Z0-9][A-Z0-9._\/-]*)(?=\s|$)/i;
+  const found=[...new Set(a.map(line=>line.match(marker)?.[1]).filter(x=>x&&!/^[A-Z]$|^\d{1,2}[/.-]\d{1,2}[/.-]\d{4}$/i.test(x)))];
+  return found.length===1?found[0]:'';
+};
+const invoiceNumber=window.IBTFenieParser?.invoiceNumber?.(d)??legacyNumber();
 const cups=((find(a,/(?:CUPS|CUPS code)\s*:/i).match(/ES[A-Z0-9]{16,24}/i)||text.match(/ES[A-Z0-9]{16,24}/i)||[])[0])||'';
 const tariff=((find(a,/(?:Tarifa|Tariff)\s*:/i).match(/(2\.0TD|3\.0TD|6\.1TD|6\.2TD|6\.3TD|6\.4TD)/i)||text.match(/(2\.0TD|3\.0TD|6\.1TD|6\.2TD|6\.3TD|6\.4TD)/i)||[])[1])||'';
 const periodText=((find(a,/(?:Periodo Facturaci[oó]n|Invoicing Period)\s*:/i).match(/\d{2}\/\d{2}\/\d{4}\s*-\s*\d{2}\/\d{2}\/\d{4}(?:\s*\(\d+\s*(?:d[ií]as|days)\))?/i)||[])[0])||'';
