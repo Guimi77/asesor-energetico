@@ -92,7 +92,11 @@ function seaCapture({text,words},expected={}){
  // Lower-case l / upper-case I commonly looks like 1 in the P1 label.
  // Only normalize the label; values must still be explicit digits and sum.
  const labelFix=value=>String(value??'').replace(/\bP[lI|](?=[:\s|]|$)/g,'P1');
- const source=labelFix(text);
+ const source=labelFix(text).replace(
+   /^([ \t]*Consumo[ \t]*\([ \t]*kWh[ \t]*\)[ \t]*(?:\r?\n[ \t]*)+)PT(?=[ \t]+[\d.,]+[ \t]*(?:\r?\n[ \t]*)+P2[ \t]+[\d.,]+[ \t]*(?:\r?\n|$))/i,
+   '$1P1'
+ ); // OCR can read P1 as PT. Accept it only as the first labelled row of a cropped summary.
+
  const tokens=Array.isArray(words)?words.map(w=>({...w,text:labelFix(w.text)})):null;
  let candidate,error;
  for(const run of [()=>fromWords(tokens,source),()=>parse(source)]){
