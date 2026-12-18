@@ -118,6 +118,41 @@
    }
    return {ok:true};
  }
+ // Compare only invoices from the same supply's current contract, never a
+ // previous tariff or retailer. The UI scopes the invoice list to one supply.
+ function seasonalReferenceCandidates(anchor,invoices){
+   const period=inv=>inv?.validation_status==='valid'&&!inv.superseded_by&&inv.tariff==='3.0TD'&&
+     sourcePeriod({billingStart:inv.billing_start,billingEnd:inv.billing_end,billingDays:inv.billing_days});
+   const base=period(anchor);
+   if(!base||!anchor.retailer||!anchor.contract_type)return [];
+   return (invoices||[]).filter(inv=>{
+     const span=period(inv);
+     return inv.id&&inv.id!==anchor.id&&span&&span.endExclusiveMs<=base.startMs&&
+       base.endExclusiveMs-span.endExclusiveMs<=366*MS&&inv.retailer===anchor.retailer&&
+       inv.contract_type===anchor.contract_type&&(inv.contract_number??null)===(anchor.contract_number??null);
+   }).sort((a,b)=>b.billing_end.localeCompare(a.billing_end)||b.billing_start.localeCompare(a.billing_start));
+ }
+ function seasonalEnergyReferences(candidates,rows,periods){
+   const pending=new Set(periods),refs=[];
+   const read=x=>decimal(typeof x==='string'&&/^\d+(?:\.\d+)?$/.test(x.trim())?Number(x):x);
+   for(const inv of candidates){
+     if(!pending.size)break;
+     const detail=rows.filter(row=>row.invoice_id===inv.id);
+     if(detail.length!==6||new Set(detail.map(row=>Number(row.period))).size!==6||
+       detail.some(row=>!Number.isInteger(Number(row.period))||Number(row.period)<1||Number(row.period)>6||
+         read(row.consumption_kwh)===null||read(row.energy_cost_eur)===null)||
+       read(inv.consumption_kwh)===null||read(inv.energy_cost_eur)===null||
+       !validateStoredDetailTotals([inv],detail,[]).ok)continue;
+     for(const row of detail){
+       const period=Number(row.period),kwh=read(row.consumption_kwh),cost=read(row.energy_cost_eur);
+       const rate=kwh>0&&cost>0?cost/kwh:null;
+       if(pending.has(period)&&Number.isFinite(rate)&&rate>0){
+         refs.push({period,rate,from:inv.billing_start,to:inv.billing_end});pending.delete(period);
+       }
+     }
+   }
+   return refs.sort((a,b)=>a.period-b.period);
+ }
  function validSource(row){
    return !!row&&typeof row==='object'&&row.readOk===true&&row.unsupported!==true&&
      row.balanced!==false&&row.superseded!==true&&row.ocrFallback!==true &&
@@ -272,5 +307,5 @@
        energy.every(x=>x.quantity!==null&&x.currentCost!==null)
    }};
  }
- return Object.freeze({fromParser,aggregate,validateStoredInvoiceRanges,validateStoredDetailTotals,normalizeCups,cupsKey});
+ return Object.freeze({fromParser,aggregate,validateStoredInvoiceRanges,validateStoredDetailTotals,seasonalReferenceCandidates,seasonalEnergyReferences,normalizeCups,cupsKey});
 });

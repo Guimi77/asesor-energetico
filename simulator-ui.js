@@ -538,7 +538,15 @@
        titles.append(th);
      }
      head.append(titles);table.append(head,body);sortRows();
-     target.append(note,table);
+     target.append(note);
+     if(results.historyUnavailable)target.append(make('p','No se pudieron consultar los precios de facturas anteriores. Vuelve a intentar la búsqueda.'));
+     if(results.refs?.length){
+       const refs=make('p','Precios de energía de facturas anteriores: '+results.refs.map(ref=>
+         'P'+ref.period+' ('+ref.from.split('-').reverse().join('/')+'–'+ref.to.split('-').reverse().join('/')+')').join(', ')+
+         '. Estimación anual con las facturas indicadas, no un precio garantizado.');
+       refs.id='simBestSeasonalReferences';target.append(refs);
+     }
+     target.append(table);
    }
    if(results.excluded.length){
      const details=make('details'),items=make('ul');
@@ -564,6 +572,23 @@
    text('simBestStatus',(row.provider==='FENIE'?'Feníe':'SEA')+' · '+row.name+' seleccionada. Total anual estimado: '+eur(row.total)+'.'+
      (row.seaFeesDefaulted?' Los FEE que faltaban se han dejado a cero para esta simulación.':''));
  }
+ async function seasonalRankingReferences(data){
+   const anchor=invoices[0],adapter=window.EBTSimulatorInvoiceAdapter;
+   if(data.newSupply||data.access!=='3.0TD'||!supply?.supplyId||!anchor||
+     reportInvoice?.historyAnchorId!==anchor.id||selected.length!==1||selected[0]!==anchor.id)return [];
+   const annual=core().annualEvidence(data)?data.energy.map(row=>row.quantity):
+     data.consumptionBasis!=='annual'?core().annualSupplementEvidence(data)?.energy:null;
+   if(!annual)return [];
+   const needed=data.energy.flatMap((row,i)=>annual[i]>0&&row.currentPrice===null&&
+     reportInvoice.energy[i]?.quantity===0&&reportInvoice.energy[i]?.currentCost===0?[i+1]:[]);
+   if(!needed.length)return [];
+   const candidates=adapter.seasonalReferenceCandidates(anchor,invoices);
+   if(!candidates.length)return [];
+   const {data:details,error}=await window.ibtSupabase.from('invoice_energy_periods')
+     .select('invoice_id,period,consumption_kwh,energy_cost_eur').in('invoice_id',candidates.map(inv=>inv.id));
+   if(error||!Array.isArray(details))throw Error('Historical energy prices unavailable');
+   return adapter.seasonalEnergyReferences(candidates,details,needed);
+ }
  async function searchBestOffer(){
    if(!roleOK()||!mounted)return;
    clearRanking();
@@ -578,17 +603,23 @@
        if(!Array.isArray(data))throw Error('Catálogo no disponible.');
        return data;
      }));
-     const [sea,fenie]=await Promise.allSettled([fetchCatalog(window.IBTSeaTariffs),fetchCatalog(window.IBTFenieTariffs)]);
+     const [sea,fenie,history]=await Promise.allSettled([fetchCatalog(window.IBTSeaTariffs),fetchCatalog(window.IBTFenieTariffs),
+       withCatalogTimeout(seasonalRankingReferences(data))]);
      if(request!==rankingRequest||!roleOK()||!button.isConnected)return;
      const unavailable=[...(sea.status==='rejected'?['SEA']:[]),...(fenie.status==='rejected'?['Feníe']:[])];
      if(unavailable.length===2)throw Error('No se pudieron consultar los catálogos de SEA y Feníe. Vuelve a probar.');
      const trial=currentFenieTrial();
      const commissionByOffer=fenieMode()&&trial!==null?{[fenieProduct().id]:trial}:{};
      const fenieEvidence={commissionByOffer,publicCharging:$('simFeniePublicCharge')?.checked===true,commercialEnergyByOffer:window.IBTFenieTariffs?.commercialEvidence()};
-     const results=window.EBTBestOffer.rank({input:data,seaCatalog:sea.value??[],fenieVersions:fenie.value??[],fenieEvidence});
+     const refs=history.value??[];
+     // Apply historical prices to the annual ranking only; this must never
+     // rewrite the current bill, the entered prices, the saved quote or a PDF.
+     const rates=new Map(refs.map(ref=>[ref.period,ref.rate]));
+     const input=refs.length?{...data,energy:data.energy.map((row,i)=>rates.has(i+1)?{...row,currentPrice:rates.get(i+1)}:row)}:data;
+     const results=window.EBTBestOffer.rank({input,seaCatalog:sea.value??[],fenieVersions:fenie.value??[],fenieEvidence});
      if(sea.status==='rejected')results.excluded=results.excluded.filter(x=>x.provider!=='SEA');
      if(fenie.status==='rejected')results.excluded=results.excluded.filter(x=>x.provider!=='FENIE');
-     renderBest({...results,unavailable});
+     renderBest({...results,unavailable,refs,historyUnavailable:history.status==='rejected'});
    }catch(error){
      if(request===rankingRequest&&roleOK()&&button.isConnected)text('simBestStatus',error.message);
    }finally{
@@ -992,7 +1023,7 @@
    if(!roleOK()||!id||!window.ibtSupabase){const message='Suministro sin identificador central, no se puede precargar histórico.';invoiceStatus('blocked',message);msg(message);return;}
    try{
      const {data,error}=await window.ibtSupabase.from('invoices')
-       .select('id,invoice_number,billing_start,billing_end,billing_days,tariff,validation_status,superseded_by,consumption_kwh,energy_cost_eur,power_cost_eur,source_holder_name,source_supply_address')
+       .select('id,invoice_number,billing_start,billing_end,billing_days,tariff,validation_status,superseded_by,retailer,contract_type,contract_number,consumption_kwh,energy_cost_eur,power_cost_eur,source_holder_name,source_supply_address')
        .eq('supply_id',id).eq('validation_status','valid').is('superseded_by',null)
        .order('billing_end',{ascending:false,nullsFirst:false})
        .order('billing_start',{ascending:false,nullsFirst:false}).order('id',{ascending:false}).limit(150);
@@ -1099,7 +1130,7 @@
        return {quantity:number(r?.[kind==='power'?'contracted_kw':'consumption_kwh']),currentCost:number(r?.[kind==='power'?'billed_power_eur':'energy_cost_eur'])};
      });
      reportInvoice={validationState:'reviewed',cups:supply.cups,access,number:last.invoice_number,
-       from:last.billing_start,to:last.billing_end,days:lastDays,identity:{name:last.source_holder_name,address:last.source_supply_address},power:detail('power',b.data,np),energy:detail('energy',a.data,ne)};
+       historyAnchorId:items.length===1?last.id:null,from:last.billing_start,to:last.billing_end,days:lastDays,identity:{name:last.source_holder_name,address:last.source_supply_address},power:detail('power',b.data,np),energy:detail('energy',a.data,ne)};
      window.dispatchEvent(new Event('ibt-simulator-evidence-changed'));
      preview();return true;
    }catch(error){if(current()){if(startRevision===calcRevision)return reject('Precarga rechazada: '+error.message);invoiceStatus('cancelled','Precarga descartada: los datos cambiaron durante la consulta.');}}

@@ -81,6 +81,7 @@ jobs:
       - run: node tests/simulator-sea-pdf-browser.cjs
       - run: node tests/simulator-fenie-browser.cjs
       - run: node tests/simulator-best-offer-browser.cjs
+      - run: node tests/simulator-seasonal-reference-browser.cjs
       - run: node tests/simulator-fenie-single-fee-browser.cjs
   postgres-roles:
     runs-on: ubuntu-latest
