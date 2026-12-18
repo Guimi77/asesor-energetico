@@ -83,6 +83,34 @@ function fromWords(words,fallbackText=''){
  const access=normalize(fallbackText).match(/\b(?:2\.0TD|3\.0TD|6\.1TD)\b/i)?.[0]||'';
  return parse(['Consulta SIPS',...cups,'Tarifa '+access,...lines,'Lecturas de activa'].join('\n'));
 }
-const api=Object.freeze({parse,review,fromWords,numeric,cupsKey});
+// A cropped SEA screenshot does not normally contain CUPS or dates. The
+// caller confirms its annual scope and the currently selected supply.
+function seaCapture({text,words},expected={}){
+ const count=expected.access==='3.0TD'?6:expected.access==='2.0TD'?3:0;
+ if(!count)throw Error('El lector de capturas SEA admite tarifas 2.0TD y 3.0TD.');
+ // Lower-case l / upper-case I commonly looks like 1 in the P1 label.
+ // Only normalize the label; values must still be explicit digits and sum.
+ const labelFix=value=>String(value??'').replace(/\bP[lI|](?=[:\s|]|$)/g,'P1');
+ const source=labelFix(text);
+ const tokens=Array.isArray(words)?words.map(w=>({...w,text:labelFix(w.text)})):null;
+ let candidate,error;
+ for(const run of [()=>fromWords(tokens,source),()=>parse(source)]){
+   try{
+     const read=run();
+     if(read.access&&read.access!==expected.access)throw Error('La tarifa de la captura no coincide con la simulación.');
+     if(read.cups&&(!expected.cups||cupsKey(expected.cups)!==cupsKey(read.cups)))throw Error('El CUPS de la captura no coincide con la simulación.');
+     if(read.energy.slice(count).some(q=>q!==null&&q!==undefined&&q!==0))throw Error('La captura contiene consumos de seis periodos. Selecciona 3.0TD.');
+     const energy=read.energy.slice(0,count);
+     if(!energy.every(finite)||!finite(read.total))throw Error('No se han leído todos los periodos y el total. Recorta el cuadro de consumo y vuelve a probar.');
+     if(Math.abs(energy.reduce((sum,q)=>sum+q,0)-read.total)>.01)throw Error('La suma de los periodos no coincide con el total de la captura.');
+     const next={access:expected.access,energy,total:read.total};
+     if(candidate&&next.energy.some((q,i)=>q!==candidate.energy[i]))throw Error('La captura admite más de una lectura. Revisa los consumos manualmente.');
+     candidate=next;
+   }catch(e){if(e.message.includes('más de una lectura')||e.message.includes('CUPS')||e.message.includes('tarifa de la captura')||e.message.includes('seis periodos'))throw e;error=e;}
+ }
+ if(!candidate)throw error||Error('No se pudo leer el cuadro de consumo de SEA.');
+ return candidate;
+}
+const api=Object.freeze({parse,review,fromWords,seaCapture,numeric,cupsKey});
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.EBTSipsParser=api;
 })(globalThis);
