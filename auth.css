@@ -21,3 +21,9 @@
 #authStartupRetry{margin:14px 0 0}
 .auth-pending #authStartup{display:block}
 .auth-pending #authGate .auth-card>:not(.auth-logo):not(#authStartup){display:none!important}
+
+#authStartupStatus[hidden]{display:none}
+.auth-startup-indicator{display:block;width:24px;height:24px;margin:0 auto;border:3px solid #d5ece8;border-block-start-color:var(--bt-teal-deep,#006b68);border-radius:50%;animation:auth-startup-spin .8s linear infinite}
+#authStartupStatus:not([hidden])+.auth-startup-indicator{display:none}
+@keyframes auth-startup-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.auth-startup-indicator{animation:none}}

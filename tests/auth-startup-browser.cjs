@@ -7,8 +7,10 @@ const root=path.join(__dirname,'..');
 const origin='https://auth-startup.test';
 const files=new Set(['index.html','styles.css','auth.css','bt-action-theme.css','auth-startup.js','i18n.js','auth.js','maintenance.js','assets/energia-bt-inferior.jpg']);
 
-async function setup(browser,language,{sdkBlock=false,width=1200}={}){
+async function setup(browser,language,{sdkBlock=false,startupBlock=false,width=1200}={}){
  const ctx=await browser.newContext({viewport:{width,height:800}});
+ let releaseStartup;
+ const startup=new Promise(resolve=>{releaseStartup=resolve;});
  let releaseSdk;
  const sdk=new Promise(resolve=>{releaseSdk=resolve;});
  await ctx.addInitScript(lang=>{
@@ -30,6 +32,7 @@ async function setup(browser,language,{sdkBlock=false,width=1200}={}){
  },language);
  await ctx.route('**/*',async r=>{
    const u=new URL(r.request().url()),f=u.pathname.slice(1)||'index.html';
+   if(u.origin===origin&&f==='auth-startup.js'&&startupBlock)await startup;
    if(u.origin===origin&&files.has(f))return r.fulfill({path:path.join(root,f)});
    if(u.origin==='https://cdn.jsdelivr.net'&&u.pathname.includes('/@supabase/supabase-js@')){
      if(sdkBlock&&!(await sdk))return r.abort();
@@ -38,8 +41,8 @@ async function setup(browser,language,{sdkBlock=false,width=1200}={}){
    return r.abort();
  });
  const p=await ctx.newPage();
- await p.goto(origin+'/',{waitUntil:sdkBlock?'commit':'domcontentloaded'});
- return {ctx,p,releaseSdk};
+ await p.goto(origin+'/',{waitUntil:sdkBlock||startupBlock?'commit':'domcontentloaded'});
+ return {ctx,p,releaseSdk,releaseStartup};
 }
 const status=p=>p.locator('#authStartupStatus');
 async function pending(p,expected){
@@ -54,6 +57,19 @@ const profile={id:'synthetic',role:'client',active:true,display_name:'Test clien
 (async()=>{
  const browser=await chromium.launch();
  try{
+   {
+     const {ctx,p,releaseSdk,releaseStartup}=await setup(browser,'ca',{sdkBlock:true,startupBlock:true,width:360});
+     // A slow copy of the local translation script must not paint Spanish first.
+     await p.locator('.auth-startup-indicator').waitFor();
+     assert.equal(await status(p).isVisible(),false);
+     assert.equal(await status(p).textContent(),'');
+     assert.equal(await p.locator('#loginForm').isVisible(),false);
+     releaseStartup();
+     await pending(p,'Carregant…');
+     assert.equal(await p.locator('.auth-startup-indicator').isVisible(),false);
+     releaseSdk(true);
+     await ctx.close();
+   }
    {
      const {ctx,p,releaseSdk}=await setup(browser,'ca',{sdkBlock:true,width:360});
      // The first loading frame is localized before the SDK has downloaded.
