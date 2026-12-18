@@ -25,7 +25,9 @@
  const fenieProduct=()=>fenieProducts().find(p=>p.id===$('simOffer')?.value);
  const declaredPrices=()=>!fenieMode()&&['manual','reference'].includes($('simPriceSource')?.value);
  const providerName=()=>fenieMode()?'Feníe':'ENERGÍA BT';
- const offerKey=()=>JSON.stringify([supply?.supplyId||supply?.cups||enteredCups()||null,$('simAccess').value,$('simOffer').value]);
+ let receivedSeaDraft=false;
+ const offerKey=()=>receivedSeaDraft?JSON.stringify(['sea-received',supply?.supplyId||supply?.cups||enteredCups()||null,$('simAccess').value,$('simOffer').value]):
+   $('simAccess').value+'|'+$('simOffer').value;
  const msg=t=>{if($('simMessage'))$('simMessage').textContent=t};
  const markEdited=()=>{if(dataOrigin)dataOrigin.userModified=true;};
  const set=(id,v)=>{if($(id)){$(id).value=v==null?'':String(v);if(id==='simRelationship')$(id).dataset.value=$(id).value;}};
@@ -109,6 +111,7 @@
  }
  function enterReceivedSeaOffer(offer){
    if(!roleOK()||hasPdf||!offers[$('simAccess').value]?.includes(offer))return;
+   receivedSeaDraft=true;
    set('simProvider','SEA');
    set('simPriceSource','manual');
    offerChange({preserve:true,preferred:offer});
@@ -1263,6 +1266,7 @@
  async function setSupply(next,{latest=false,editableCups=false}={}){
    feedbackRequested=false;validationInterrupted=false;
    if(!roleOK()||!next?.cups)return;
+   receivedSeaDraft=false;
    cancelCupsLookup();typedCupsKey='';
    historyRequest++;reportInvoice=null;dataOrigin=null;supply=next;fenieFeeScope='';relationshipEdited=false;setPeriodBasis();set('simRelationship','');invalidate();hasPdf=false;clearScreenshot();
    if($('simPdf'))$('simPdf').value='';
@@ -1524,6 +1528,7 @@
      if(fenieMode())void window.IBTFenieTariffs?.refresh();
    });
    $('simProvider').addEventListener('change',()=>{
+     if(fenieMode())receivedSeaDraft=false;
      if($('simAccess').value==='3.0TDVE'&&!fenieMode()){set('simProvider','FENIE');msg('Para 3.0TDVE no hay oferta SEA en este simulador.');return;}
      if(fenieMode()&&$('simAccess').value==='6.1TD'){set('simProvider','SEA');msg('No hay fijos Feníe para 6.1TD en este catálogo.');return;}
      if(fenieMode()&&proposalMode())set('simMode','compare');
@@ -1571,7 +1576,7 @@
    $('simSave').addEventListener('click',()=>void saveSimulation());
    $('simSaved').addEventListener('click',()=>void savedHistory());
    $('simPrepareContract').addEventListener('click',prepareContract);
-   $('simPriceSource').addEventListener('change',()=>{referenceToken++;syncBaseInputs();markEdited();invalidate();});
+   $('simPriceSource').addEventListener('change',()=>{if($('simPriceSource').value!=='manual')receivedSeaDraft=false;referenceToken++;syncBaseInputs();markEdited();invalidate();});
    $('simLoadReference').addEventListener('click',()=>$('simReferenceFile').click());
    $('simReferenceFile').addEventListener('change',()=>void loadReference($('simReferenceFile').files?.[0]));
    $('simDraftDownload').addEventListener('click',downloadDraft);
@@ -1600,7 +1605,7 @@
    $('simuladorNav')?.classList.toggle('hidden',!roleOK());
    if(!roleOK() || changed){
      feedbackRequested=false;calculationBusy=false;validationInterrupted=false;
-     workingOffers.clear();referenceOffers=[];referenceDigest='';readyQuote=null;referenceToken++;
+     receivedSeaDraft=false;workingOffers.clear();referenceOffers=[];referenceDigest='';readyQuote=null;referenceToken++;
      cancelCupsLookup();typedCupsKey='';
      relationshipEdited=false;calcRevision++;historyRequest++;
      supply=null;reportInvoice=null;invoices=[];selected=[];calculation=null;chosenTariff=null;lastInput=null;saveKey=null;fenieRequest=null;dataOrigin=null;hasPdf=false;invoiceToken++;
@@ -1615,6 +1620,7 @@
  function openManual(){
    feedbackRequested=false;validationInterrupted=false;
    if(!roleOK() || navigatingFromSupply || !mounted)return;
+   receivedSeaDraft=false;
    cancelCupsLookup();typedCupsKey='';lookupStatus('Busca por nombre, alias de cliente, CUPS o alias de suministro.');
    relationshipEdited=false;reportInvoice=null;fenieFeeScope='';set('simRelationship','');setPeriodBasis();historyRequest++;supply=null;invoiceToken++;invoices=[];selected=[];dataOrigin=null;hasPdf=false;clearScreenshot();
    for(const id of ['simCups','simDays','simAnnual'])set(id,'');
