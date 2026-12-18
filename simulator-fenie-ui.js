@@ -11,7 +11,7 @@ const status=(id,value)=>{if($(id))$(id).textContent=value;};
 const el=(tag,txt)=>{const node=document.createElement(tag);if(txt!==undefined)node.textContent=txt;return node;};
 const now=()=>{const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10);};
 let versions=[],review=null,session=null,revision=0,readId=0,pending=false,catalogPending=false;
-let variableEstimates=[], variableRequest=null, scenarioSave=null;
+let variableEstimates=[], variableRequest=null, scenarioSave=null, scenarioReviewed=false, scenarioDisplay=null;
 function refreshVariableEstimates(){
  if(!internal()||!window.ibtSupabase||variableRequest)return;
  const rev=revision,k=key();
@@ -196,7 +196,11 @@ function mountScenario(){
    const request=scenarioSave;
    void window.IBTSimulator?.saveFenie?.(request,$('fenieSaveScenario'),message=>status('fenieResult',message),()=>request===scenarioSave);
  });
- view.addEventListener('input',()=>{clearScenarioSave();status('fenieResult','');window.dispatchEvent(new Event('ibt-fenie-evidence-changed'));});
+ view.addEventListener('input',event=>{
+   forgetScenario();
+   if(event.target.id==='fenieDate')window.IBTSimulator?.syncFenieScenarioDate?.(chosen()?.id,event.target.value);
+   status('fenieResult','');window.dispatchEvent(new Event('ibt-fenie-evidence-changed'));
+ });
  view.addEventListener('toggle',()=>{if(view.open)void refresh();});
  paintFields();
 }
@@ -213,8 +217,12 @@ function clearScenarioSave(){
  scenarioSave=null;
  if($('fenieSaveScenario'))$('fenieSaveScenario').disabled=true;
 }
+function forgetScenario(){
+ scenarioReviewed=false;scenarioDisplay=null;clearScenarioSave();
+ window.IBTSimulator?.paintFenieComparison?.({});
+}
 function paintFields(){
- clearScenarioSave();
+ forgetScenario();
  const p=chosen();if(!p)return;
  const n=p.access==='2.0TD'?2:6, m=p.mode==='commercial'?2:n===2?3:6;
  $('fenieSaveScenario').hidden=p.mode!=='commercial';
@@ -228,7 +236,7 @@ function paintFields(){
  status('fenieResult','');
 }
 function copyInputs(){
- clearScenarioSave();
+ forgetScenario();
  if(!internal())return;
  const data=window.IBTSimulator?.fenieInputs?.(),p=chosen();
  if(!data||data.access!==p?.access)return status('fenieResult','La tarifa debe coincidir con la del simulador. Si no coincide, introduce los datos aquí.');
@@ -241,7 +249,7 @@ function copyInputs(){
 function calculate(force){
  if(!internal()||!$('fenieScenario')?.open)return;
  clearScenarioSave();
- if(!force){status('fenieResult','');return;}
+ if(!force){forgetScenario();status('fenieResult','');return;}
  const p=chosen(),entry=domain.select(versions,p,$('fenieDate').value);
  const values=(kind)=>[...$('fenieQuantities').querySelectorAll('input[id^=fenie'+kind+']')].map(e=>read(e.id));
  try{
@@ -255,6 +263,10 @@ function calculate(force){
     const bandYear=[365,366].includes(data.days)&&data.commercialBreakdownVerified;
     const bands=bandYear?data.energy.reduce((total,x)=>total+x,0):null;
     if(bandYear&&Math.abs(bands-data.annualConsumption)>0.01)throw Error('La suma anual de las dos franjas no coincide con el consumo anual.');
+    scenarioReviewed=true;
+    scenarioDisplay={annualKwh:bands??data.annualConsumption,annualCosts:bandYear,days:data.days,
+      power:r.powerCost,energy:r.energyCost,total:r.total};
+    window.IBTSimulator?.paintFenieComparison?.(scenarioDisplay);
     scenarioSave=window.IBTSimulator?.prepareFenieSave?.(p,entry,{
       date:$('fenieDate').value,days:data.days,power:data.power,energy:data.energy,current:data.currentCost,
       commissionRate,eligibleAnnualKwh:data.annualConsumption,p3Share:data.p3Share,publicCharging:data.publicCharging,
@@ -265,12 +277,12 @@ function calculate(force){
   }
   status('fenieResult','Feníe: '+money.format(r.total)+' (potencia '+money.format(r.powerCost)+' · energía '+money.format(r.energyCost)+'). '+(commissionRate===null?'Precio base: comisión no introducida.':'Comisión incluida solo en energía.')+
    (r.difference===null?'':' Diferencia actual menos Feníe: '+money.format(r.difference)+'.'));
- }catch(e){status('fenieResult',e.message);}
+ }catch(e){scenarioDisplay=null;window.IBTSimulator?.paintFenieComparison?.({});status('fenieResult',e.message);}
 }
 function sync(){
  const k=key();
  if(k!==session){
-  clearScenarioSave();revision++;readId++;session=k;versions=[];variableEstimates=[];variableRequest=null;review=null;pending=false;catalogPending=false;
+  scenarioReviewed=false;scenarioDisplay=null;clearScenarioSave();revision++;readId++;session=k;versions=[];variableEstimates=[];variableRequest=null;review=null;pending=false;catalogPending=false;
   $('fenieSettings')?.remove();$('fenieScenario')?.remove();
  }
  if(internal())mountSettings();else{$('fenieSettings')?.remove();$('fenieScenario')?.remove();}
@@ -294,9 +306,19 @@ window.IBTFenieTariffs=Object.freeze({
  refresh,getVersions:()=>internal()?structuredClone(versions):[],
  variableEstimate,
  select:(p,date)=>internal()?domain.select(versions,p,date):null,openScenario,commercialEvidence,
- hideScenario:()=>{const panel=$('fenieScenario');if(panel){panel.hidden=true;panel.open=false;}}
+ hideScenario:()=>{const panel=$('fenieScenario');if(panel){panel.hidden=true;panel.open=false;scenarioReviewed=false;scenarioDisplay=null;}}
 });
-window.addEventListener('ibt-fenie-trial-changed',()=>{clearScenarioSave();status('fenieResult','');});
+window.addEventListener('ibt-fenie-trial-changed',()=>{
+ if(scenarioReviewed&&chosen()?.mode==='commercial'&&$('fenieScenario')?.open)calculate(true);
+ else{clearScenarioSave();status('fenieResult','');}
+});
+window.addEventListener('ibt-fenie-reference-repaint',()=>{
+ if(scenarioDisplay&&$('fenieScenario')?.open)window.IBTSimulator?.paintFenieComparison?.(scenarioDisplay);
+});
+window.addEventListener('ibt-fenie-main-date-changed',event=>{
+ if(chosen()?.id!==event.detail?.product||!$('fenieScenario')?.open)return;
+ $('fenieDate').value=event.detail.date;forgetScenario();status('fenieResult','');
+});
 window.addEventListener('ibt-simulation-invalidated',clearScenarioSave);
 window.addEventListener('ibt-role-changed',sync);
 window.addEventListener('ibt-simulator-context-changed',()=>{if(internal())paintFields();});
