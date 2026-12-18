@@ -962,6 +962,7 @@
     "Base + comisión a probar":{ca:"Base + comissió de prova",en:"Base + trial commission"},
     "Sin comisión":{ca:"Sense comissió",en:"No commission"},
     "Estimación: referencia del producto; no sustituye la comisión de tu oferta.":{ca:"Estimació: referència del producte; no substitueix la comissió de la teva oferta.",en:"Estimate: product reference, not a substitute for the commission in your offer."},
+    "Solo comisión variable, sin cuotas ni bonus. Al guardar, la ganancia queda en la ficha interna, no en el PDF.":{ca:"Només comissió variable, sense quotes ni bonificacions. En desar la simulació, el guany queda a la fitxa interna, no al PDF.",en:"Variable commission only, excluding fixed payments and bonuses. Saving puts the earnings in the internal supply record, not the PDF."},
     "Solo comisión variable, sin cuotas ni bonus. El cálculo es interno: no se guarda ni sale en el PDF.":{ca:"Només comissió variable, sense quotes ni bonificacions. El càlcul és intern: no es desa ni surt al PDF.",en:"Variable commission only, excluding fixed payments and bonuses. This internal calculation is not saved or included in the PDF."}
   });
   function rebuildReverse(){
