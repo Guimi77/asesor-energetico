@@ -972,6 +972,8 @@
     "Coste total del cliente":{ca:"Cost total del client",en:"Total customer cost"},
     "Ganancia bruta anual (interna)":{ca:"Guany brut anual (intern)",en:"Gross annual earnings (internal)"},
     "Costes anuales":{ca:"Costs anuals",en:"Annual costs"},
+    "Costes · media mensual":{ca:"Costs · mitjana mensual",en:"Costs · monthly average"},
+    "kWh · media mensual":{ca:"kWh · mitjana mensual",en:"kWh · monthly average"},
     "Costes de la simulación":{ca:"Costs de la simulació",en:"Simulation costs"},
     "Antes de impuestos.":{ca:"Abans d’imposts.",en:"Before taxes."},
     "Con la comisión indicada.":{ca:"Amb la comissió indicada.",en:"Using the entered commission."},

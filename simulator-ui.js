@@ -30,7 +30,7 @@
  const markEdited=()=>{if(dataOrigin)dataOrigin.userModified=true;};
  const set=(id,v)=>{if($(id)){$(id).value=v==null?'':String(v);if(id==='simRelationship')$(id).dataset.value=$(id).value;}};
  const text=(id,v)=>{if($(id))$(id).textContent=v};
- let fenieFeeScope='',fenieRequest=null;
+ let fenieFeeScope='',fenieRequest=null,fenieCostPreference=null,costViewBeforeFenie=null;
  // Empty means base prices plus an optional internal reference; explicit 0 is an entered commission.
  function fenieTrialFor(offer,date){
    const field=$('simFenieFeeTrialRate');
@@ -53,13 +53,13 @@
    text('simFenieFeeTrialDetail','');text('simFenieFeeSource','');text('simFenieCostCadence','Costes de la simulación');
    paintFenieComparison({});
  }
- function paintFenieComparison({annualKwh=null,annualCosts=false,power=null,energy=null,total=null,days=null}={}){
+ function paintFenieComparison({annualKwh=null,annualCosts=false,monthlyCosts=false,power=null,energy=null,total=null,days=null}={}){
    if(!roleOK()||!fenieMode()||!fenieProduct()||hasPdf)return;
    const trial=currentFenieTrial(),valid=Number.isFinite,annual=valid(annualKwh);
    for(const [id,value] of [['PowerCost',power],['EnergyCost',energy],['TotalCost',total]])
      text('simFenie'+id,valid(value)?eur(value):'—');
    const cadence=$('simFenieCostCadence');
-   cadence.textContent=annualCosts?'Costes anuales':valid(days)?days+' días simulados':'Costes de la simulación';
+   cadence.textContent=annualCosts?'Costes anuales':monthlyCosts?'Costes · media mensual':valid(days)?days+' días simulados':'Costes de la simulación';
    const estimate=annual&&trial===null?window.IBTFenieTariffs?.variableEstimate?.(fenieProduct().id,$('simDate').value):null;
    const lo=estimate?eur(annualKwh/1000*estimate.min):'';
    const hi=estimate?eur(annualKwh/1000*estimate.max):'';
@@ -69,12 +69,19 @@
      !annual?'Sin consumo anual: no se extrapola una factura.':
      trial!==null?'Con la comisión indicada.':estimate?'Estimación de Feníe. El coste mostrado usa el precio base.':'Sin comisión ni referencia vigente.');
    text('simFenieFeeSource',estimate?estimate.source+' · '+estimate.until.split('-').reverse().join('/'):'');
+   if(fenieProduct().mode!=='commercial'){
+     const gain=$('simFenieFeeTrialAmount').textContent;
+     for(const prefix of ['sim','simLive']){
+       $(prefix+'FenieGainRow').hidden=gain==='—';
+       text(prefix+'FenieGainAnnual',gain);
+       $(prefix+'FenieGainAnnual').title=estimate?$('simFenieFeeTrialDetail').textContent:'';
+     }
+   }
  }
  function showFenieProjection(data,view){
-   const annual=!!view?.annualAvailable&&Number.isFinite(view?.proposed?.annual);
-   const basis=annual?'annual':'period';
-   paintFenieComparison({annualKwh:fenieAnnualForGain(data).annualKwh,annualCosts:annual,days:data.days,
-     power:view?.totals.power.proposed[basis]??null,energy:view?.totals.energy.proposed[basis]??null,total:view?.proposed[basis]??null});
+   const basis=view.display;
+   paintFenieComparison({annualKwh:fenieAnnualForGain(data).annualKwh,annualCosts:basis==='annual',monthlyCosts:basis==='monthly',days:data.days,
+     power:view.totals.power.proposed[basis],energy:view.totals.energy.proposed[basis],total:view.proposed[basis]});
  }
  function bindFenieFee(){
    $('simFenieFeeTrialRate').addEventListener('input',()=>{
@@ -140,7 +147,7 @@
        <div class="sim-scroll" tabindex="0" role="region" aria-label="Detalle de ${label.toLowerCase()}"><table class="sim-table">
        <thead><tr><th>Periodo</th><th data-quantity-label="${kind}">${power?'kW':annualMode()?'kWh/año':'kWh del periodo'}</th><th>Precio actual</th><th title="Precio base sin FEE">Precio fee 0<small class="sim-unit-hint">Sin FEE</small></th><th title="Precio final con FEE incluido">${fenieMode()?'Precio Feníe':'Precio EBT'}<small class="sim-unit-hint">${fenieMode()?(power?'Sin comisión':'Base + comisión a probar'):'Con FEE'}</small></th><th>FEE editable</th><th data-cost-heading="current">Coste Actual</th><th data-cost-heading="proposed">Coste ENERGÍA BT</th><th>Ingreso bruto EBT</th></tr></thead><tbody>
        ${Array.from({length:n},(_,i)=>`<tr id="sim-row-${kind}-${i}" data-kind="${kind}" data-index="${i}" data-current-basis="${sources.get('sim-row-'+kind+'-'+i)?.basis||'cost'}">
-       <th scope="row">P${i+1}</th><td><input id="sim-${kind}-${i}-quantity" class="sim-amount" inputmode="decimal" type="text" placeholder="Pendiente" aria-label="${kind} quantity P${i+1}"></td>
+       <th scope="row">P${i+1}</th><td><input id="sim-${kind}-${i}-quantity" class="sim-amount" inputmode="decimal" type="text" placeholder="Pendiente" aria-label="${kind} quantity P${i+1}"><span data-display-quantity hidden>—</span></td>
        <td><input id="sim-${kind}-${i}-currentPrice" class="sim-unit-price" inputmode="decimal" type="text" placeholder="Pendiente" aria-label="Precio actual ${label.toLowerCase()} P${i+1}"><span data-no-current-price hidden>—</span></td>
        <td class="sim-rate"><span id="sim-${kind}-${i}-base">—</span><input id="sim-${kind}-${i}-baseInput" class="sim-unit-price" inputmode="decimal" type="text" placeholder="Precio base" aria-label="Precio base sin FEE ${label.toLowerCase()} P${i+1}" hidden></td><td id="sim-${kind}-${i}-proposedPrice" class="sim-rate sim-after">—</td>
        <td><input id="sim-${kind}-${i}-fee" class="sim-amount" inputmode="decimal" type="text" placeholder="Pendiente" aria-label="${kind} fee P${i+1}"></td>
@@ -213,7 +220,7 @@
    }catch{set('simAnnual','');}
  }
  function basisChange(){
-   feedbackRequested=false;
+   feedbackRequested=false;fenieCostPreference=null;costViewBeforeFenie=null;
    // Do not annualize billed amounts or quantities. The source unit prices
    // of a reviewed invoice are valid inputs for an explicitly labelled projection.
    const keepRates=annualMode()&&reportInvoice?.validationState==='reviewed'&&reportInvoice.access===$('simAccess').value;
@@ -240,6 +247,7 @@
    msg(annualMode()?'Base anual: introduce consumos anuales previstos por periodo; los precios actuales solo se necesitan en Comparativa. No se ha extrapolado ninguna factura.':'Base de periodo: indica los días y los importes o precios del periodo facturado.');
  }
  function setPeriodBasis(){
+   fenieCostPreference=null;costViewBeforeFenie=null;
    set('simBasis','period');set('simCostView','period');
    if($('simDays'))$('simDays').readOnly=false;
    if($('simAnnual'))$('simAnnual').readOnly=false;
@@ -264,18 +272,48 @@
  }
  function renderComparison(data,tariff,result,{provisional=false,partial=false}={}){
    const prefix=partial?'simLive':'sim';
-   const view=core().comparisonView(data,tariff,result),display=$('simCostView').value;
+   const view=core().comparisonView(data,tariff,result);
+   const regularFenie=fenieMode()&&fenieProduct()?.mode!=='commercial';
+   const costChoice=$('simCostView');
+   let display=costChoice.value;
+   if(regularFenie){
+     if(costViewBeforeFenie===null)costViewBeforeFenie=display;
+     const annualBasis=view.annualAvailable&&view.evidence.kind!=='supplement';
+     const selection=fenieCostPreference??(view.annualAvailable?'annual':'period');
+     display=!view.annualAvailable?'period':annualBasis&&selection==='period'?'annual':selection;
+     set('simCostView',display);
+     costChoice.querySelector('option[value="period"]').disabled=annualBasis;
+     costChoice.querySelector('option[value="monthly"]').disabled=!view.annualAvailable;
+     costChoice.querySelector('option[value="annual"]').disabled=!view.annualAvailable;
+   }else{
+     for(const option of costChoice.options)option.disabled=false;
+     if(costViewBeforeFenie!==null){display=costViewBeforeFenie;set('simCostView',display);costViewBeforeFenie=null;}
+   }
+   view.display=display;
+   const projection=regularFenie&&display!=='period'&&view.evidence?.kind==='supplement'?
+     core().annualSupplementEvidence(data):null;
+   const displayedEnergy=regularFenie&&(projection||display==='monthly')?
+     (projection?.energy??data.energy.map(row=>row.quantity)).map(q=>q===null?null:display==='monthly'?q/12:q):null;
+   const quantityLabel=$('simRows').querySelector('[data-quantity-label="energy"]');
+   quantityLabel.textContent=regularFenie&&display==='monthly'?'kWh · media mensual':
+     projection||annualMode()||regularFenie&&view.evidence?.kind==='accredited'?'kWh/año':'kWh del periodo';
    const primary=view.annualAvailable&&view.evidence.kind!=='supplement'?'monthly':'period';
    const costLabel={period:'del periodo',monthly:'Mensual',annual:'Anual'}[display];
    document.querySelectorAll('#simRows [data-cost-heading]').forEach(el=>el.textContent='Coste '+costLabel+' '+(el.dataset.costHeading==='current'?'Actual':providerName()));
    for(const kind of ['power','energy']){
      view.rows[kind].forEach((value,i)=>{
        const row=$('sim-row-'+kind+'-'+i),input=$('sim-'+kind+'-'+i+'-currentCost');
+       const quantity=$('sim-'+kind+'-'+i+'-quantity'),shownQuantity=row.querySelector('[data-display-quantity]');
+       const showProjection=kind==='energy'&&displayedEnergy!==null;
+       quantity.hidden=showProjection;shownQuantity.hidden=!showProjection;
+       if(showProjection)shownQuantity.textContent=Number.isFinite(displayedEnergy[i])?
+         displayedEnergy[i].toLocaleString('es-ES',{maximumFractionDigits:6}):'—';
        const output=row.querySelector('[data-amount="current"]');
        const editing=document.activeElement===input;
-       input.hidden=display!=='period'||data.newSupply||(!editing&&value.current.period!==null);output.hidden=!input.hidden;
+       const editBilled=display==='period';
+       input.hidden=!editBilled||data.newSupply||(!editing&&value.current.period!==null);output.hidden=!input.hidden;
        output.textContent=data.newSupply?'—':showMoney(value.current[display]);
-       if(display==='period'&&!data.newSupply){output.tabIndex=0;output.title='Editar importe';const edit=()=>{output.hidden=true;input.hidden=false;input.focus();};output.onclick=edit;output.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();edit();}};input.onblur=()=>{const hasValue=input.value.trim()!=='';input.hidden=hasValue;output.hidden=!hasValue;};}else{output.removeAttribute('tabindex');output.onclick=null;output.onkeydown=null;}
+       if(editBilled&&!data.newSupply){output.tabIndex=0;output.title='Editar importe';const edit=()=>{output.hidden=true;input.hidden=false;input.focus();};output.onclick=edit;output.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();edit();}};input.onblur=()=>{const hasValue=input.value.trim()!=='';input.hidden=hasValue;output.hidden=!hasValue;};}else{output.removeAttribute('tabindex');output.onclick=null;output.onkeydown=null;}
        row.querySelector('[data-amount="proposed"]').textContent=showMoney(value.cost[display]);
        row.querySelector('[data-amount="commission"]').textContent=showMoney(value.commissionView?.[display]??(display==='period'?value.commission:null));
        text('sim-'+kind+'-'+i+'-base',decimal(value.basePrice));
@@ -283,14 +321,26 @@
      });
      for(const key of ['current','proposed','commission'])document.querySelector('[data-total="'+kind+'-'+key+'"]').textContent=showMoney(view.totals[kind][key][display]);
    }
-   for(const [key,value] of Object.entries(view.average))document.querySelector('[data-average="'+key+'"]').textContent=key==='quantity'&&value!==null?value.toLocaleString('es-ES',{maximumFractionDigits:6}):decimal(value);
+   let average=view.average;
+   if(displayedEnergy){
+     const quantitiesKnown=displayedEnergy.every(q=>Number.isFinite(q));
+     const quantity=quantitiesKnown?displayedEnergy.reduce((sum,q)=>sum+q,0):null;
+     const weightedBase=quantity>0&&view.rows.energy.every(row=>Number.isFinite(row.basePrice))?
+       displayedEnergy.reduce((sum,q,i)=>sum+q*view.rows.energy[i].basePrice,0)/quantity:null;
+     const weighted=value=>quantity>0&&Number.isFinite(value)?value/quantity:null;
+     average={quantity,base:weightedBase,current:weighted(view.totals.energy.current[display]),proposed:weighted(view.totals.energy.proposed[display])};
+   }
+   for(const [key,value] of Object.entries(average))document.querySelector('[data-average="'+key+'"]').textContent=key==='quantity'&&value!==null?value.toLocaleString('es-ES',{maximumFractionDigits:6}):decimal(value);
    for(const [id,value] of [['Current',view.current],['Proposed',view.proposed],['Difference',view.difference],['PowerCommission',view.totals.power.commission],['EnergyCommission',view.totals.energy.commission],['Commission',view.commission]]){
      text(prefix+id,showMoney(value[primary]));text(prefix+id+'Annual',showMoney(value.annual));
    }
-   const ratio=view.ratio===null?'':new Intl.NumberFormat('es-ES',{style:'percent',minimumFractionDigits:2,maximumFractionDigits:2}).format(view.ratio);
+   const shownRatio=regularFenie?
+     (view.current.annual>0&&Number.isFinite(view.difference.annual)?view.difference.annual/view.current.annual:null):view.ratio;
+   const ratio=shownRatio===null?'':new Intl.NumberFormat('es-ES',{style:'percent',minimumFractionDigits:2,maximumFractionDigits:2}).format(shownRatio);
    text(prefix+'DifferenceRatio',ratio?' ('+ratio+')':'');
-   $(prefix+'DifferenceRow').classList.toggle('sim-negative',result.difference!==null&&result.difference<0);
-   $(prefix+'DifferenceRow').classList.toggle('sim-positive',result.difference!==null&&result.difference>=0);
+   const shownDifference=regularFenie?view.difference[display]:result.difference;
+   $(prefix+'DifferenceRow').classList.toggle('sim-negative',shownDifference!==null&&shownDifference<0);
+   $(prefix+'DifferenceRow').classList.toggle('sim-positive',shownDifference!==null&&shownDifference>=0);
    if(!fenieMode())updateProposalHighlights(view,data);
    text(prefix+'ProposedLabel','Coste '+providerName());
    if($(prefix+'CommissionSection'))$(prefix+'CommissionSection').hidden=fenieMode();
@@ -301,6 +351,8 @@
    $('simResults').hidden=partial;$('simResultPlaceholder').hidden=!partial;
    $('simLiveResults').hidden=!partial;
    if(partial)text(prefix+'PreviewNote','Resultados disponibles. Los valores pendientes se muestran con una raya, nunca como cero.');
+   $(prefix+'FenieGainRow').hidden=true;
+   if(regularFenie)showFenieProjection(data,view);
    return view;
  }
  function collectDraft(){
@@ -430,8 +482,7 @@
    for(const kind of ['power','energy'])data[kind]=data[kind].map(row=>({...row,fee:kind==='power'?0:trial??0}));
    const draft=core().preview(data,tariff);
    const complete=!badValues.length&&tariff&&draft.result.proposed!==null;
-   const projected=renderComparison(data,draft.tariff,draft.result,{provisional:!validate,partial:!complete});
-   if(fenieProduct()?.mode!=='commercial')showFenieProjection(data,projected);
+   renderComparison(data,draft.tariff,draft.result,{provisional:!validate,partial:!complete});
    text('simVersionUsed',complete?'Feníe · vigencia comercial hasta '+tariff.until:'');
    const message=badValues[0]||warning||(complete?'Comparación Feníe calculada. '+(trial===null?'Precios base: comisión no introducida.':'Comisión incluida solo en energía.'):'Completa los consumos por periodo y los días.');
    text('simValidationStatus',message);
@@ -1410,7 +1461,8 @@
      <div class="sim-summary">
        <section><div class="sim-heading"><h3>Resultado económico</h3></div><table><thead><tr><th>Potencia + energía</th><th data-primary-heading>Periodo</th><th>Anual</th></tr></thead><tbody>
        <tr id="simCurrentRow"><th scope="row">Coste Comercializadora Actual</th><td id="simCurrent"></td><td id="simCurrentAnnual"></td></tr>
-       <tr><th id="simProposedLabel" scope="row">Coste ENERGÍA BT</th><td id="simProposed" class="sim-after"></td><td id="simProposedAnnual" class="sim-after"></td></tr></tbody>
+       <tr><th id="simProposedLabel" scope="row">Coste ENERGÍA BT</th><td id="simProposed" class="sim-after"></td><td id="simProposedAnnual" class="sim-after"></td></tr>
+       <tr id="simFenieGainRow" hidden><th scope="row">Ganancia bruta anual (interna)</th><td>—</td><td id="simFenieGainAnnual">—</td></tr></tbody>
        <tfoot><tr id="simDifferenceRow"><th scope="row">Diferencia total</th><td id="simDifference"></td><td><span id="simDifferenceAnnual"></span><small id="simDifferenceRatio"></small></td></tr></tfoot></table></section>
        <section id="simCommissionSection"><div class="sim-heading"><h3>Comisiones ENERGÍA BT</h3><span>Ingresos brutos</span></div><table><thead><tr><th>Concepto</th><th data-primary-heading>Periodo</th><th>Anual</th></tr></thead><tbody>
        <tr><th scope="row">Potencia</th><td id="simPowerCommission"></td><td id="simPowerCommissionAnnual"></td></tr>
@@ -1481,6 +1533,7 @@
    $('simBasis').addEventListener('change',basisChange);
    $('simRelationship').addEventListener('change',()=>{relationshipEdited=true;$('simRelationship').dataset.value=$('simRelationship').value;markEdited();invalidate();});
    $('simCostView').addEventListener('change',()=>{
+     if(fenieMode())fenieCostPreference=$('simCostView').value;
      if(calculation&&lastInput&&chosenTariff)renderComparison(lastInput,chosenTariff,calculation);else preview();
    });
    $('simCalculate').addEventListener('click',()=>void calculate());

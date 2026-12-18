@@ -131,6 +131,44 @@ const annual=[1200,2400,3600];
   assert.equal(await p.isDisabled('#fenieSaveScenario'),true);
   await p.click('#fenieCalculate');
   assert.match(await p.textContent('#fenieResult'),/no coincide con el consumo anual/);
+  // Reproduce a partial bill plus separate yearly quantities. Amounts in
+  // both views must use the same cadence while the saved bill stays intact.
+  await p.evaluate(()=>IBTSimulator.open());
+  const bill=await p.evaluate(()=>IBTSimulator.applyPdfDraft({
+    access:'2.0TD',days:30,cups:'ES0000000000000001AA0F',complete:true,
+    from:'2026-11-01',to:'2026-11-30',reason:null,
+    power:[4,4].map(quantity=>({quantity,currentCost:12})),
+    energy:[100,200,300].map(quantity=>({quantity,currentCost:quantity*.2}))
+  }));
+  assert.equal(bill.ok,true);
+  await p.selectOption('#simProvider','FENIE');
+  await p.selectOption('#simOffer','2.0TD:Fijo Energético 1P');
+  await p.fill('#simDate',caseDate);
+  const energyRow='[data-total="energy-proposed"]',powerRow='[data-total="power-proposed"]';
+  const currentTotal=async()=>money(await p.isVisible('#simResults')?'#simProposedAnnual':'#simLiveProposedAnnual');
+  const currentGain=async()=>money(await p.isVisible('#simResults')?'#simFenieGainAnnual':'#simLiveFenieGainAnnual');
+  await p.evaluate(()=>IBTSimulator.setManualAnnual({access:'2.0TD',energy:[1200,2400,3600],total:7200}));
+  await p.waitForFunction(()=>document.querySelector('#simFenieEnergyCost').textContent!=='—');
+  await rate.fill('2');
+  assert.equal(await p.inputValue('#simCostView'),'annual');
+  close(await money(energyRow),1022.4);close(await money('#simFenieEnergyCost'),1022.4);
+  close(await money(powerRow),292);close(await currentTotal(),1314.4);close(await currentGain(),14.4);
+  await rate.fill('8');
+  assert.match(await p.textContent('#sim-energy-0-proposedPrice'),/0,148000/);
+  close(await money(energyRow),1065.6);close(await money('#simFenieEnergyCost'),1065.6);
+  close(await money(powerRow),292);close(await currentTotal(),1357.6);close(await currentGain(),57.6);
+  assert.equal(await p.inputValue('#sim-energy-0-quantity'),'100');
+  assert.match(await p.textContent('#sim-row-energy-0 [data-display-quantity]'),/1[.\s]?200/);
+  await p.selectOption('#simCostView','monthly');
+  close(await money(energyRow),88.8);close(await money('#simFenieEnergyCost'),88.8);
+  close(await currentTotal(),1357.6);close(await currentGain(),57.6);
+  await p.selectOption('#simCostView','period');
+  await rate.fill('2');
+  close(await money(energyRow),85.2);close(await money('#simFenieEnergyCost'),85.2);
+  assert.match(await p.textContent('#simFenieCostCadence'),/30 días/);
+  close(await currentTotal(),1314.4);close(await currentGain(),14.4);
+  assert.equal(await p.inputValue('#simDays'),'30');
+  assert.equal(await p.evaluate(()=>qa.saves.length),2);
   assert.deepEqual(errors,[]);
   console.log('PASS single Feníe commission: mobile, live regular and two-band costs, unchanged power, estimate vs explicit zero and protected save');
  }finally{await browser.close();}
