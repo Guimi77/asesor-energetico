@@ -533,7 +533,7 @@
                 ? ['Máx. contratable', Number(supply.maxContractablePower).toLocaleString('es-ES') + ' kW'] : null,
               supply.supplyEmailOverride ? ['Correo suministro', supply.supplyEmailOverride] : null,
               supply.supplyPhoneOverride ? ['Tel. suministro', supply.supplyPhoneOverride] : null,
-              supply.supplyBankAccountOverride ? ['IBAN suministro', supply.supplyBankAccountOverride] : null,
+              canManageBanking() && supply.supplyBankAccountOverride ? ['IBAN suministro', supply.supplyBankAccountOverride] : null,
             ].filter(Boolean) : [];
             const supplyDetailHtml = supplyDetails.map(([label,value]) =>
               `<span class="client-data-detail"><span class="client-data-label">${esc(label)}</span><span class="client-data-value">${esc(value)}</span></span>`
@@ -546,7 +546,7 @@
             (holder.holderTaxId || holder.clientTaxId) ? `<span class="holder-contact-item"><span class="holder-contact-label">NIF/CIF</span><span class="holder-contact-value">${esc(holder.holderTaxId || holder.clientTaxId)}</span></span>` : '',
             holder.email ? `<span class="holder-contact-item"><span class="holder-contact-label">Correo</span><span class="holder-contact-value">${esc(holder.email)}</span></span>` : '',
             holder.phone ? `<span class="holder-contact-item"><span class="holder-contact-label">Tel.</span><span class="holder-contact-value">${esc(holder.phone)}</span></span>` : '',
-            holder.bankAccount ? `<span class="holder-contact-item"><span class="holder-contact-label">Cuenta</span><span class="holder-contact-value">${esc(holder.bankAccount)}</span></span>` : '',
+            canManageBanking() && holder.bankAccount ? `<span class="holder-contact-item"><span class="holder-contact-label">Cuenta</span><span class="holder-contact-value">${esc(holder.bankAccount)}</span></span>` : '',
           ].filter(Boolean) : [];
           const holderContactLine = holderContactBits.length
             ? `<span class="holder-contact-line">${holderContactBits.join('')}</span>`
@@ -1188,6 +1188,18 @@
     }
   }
 
+  const canManageBanking = () => window.ibtCurrentProfile?.role === 'admin' && window.ibtCurrentProfile?.active !== false;
+
+  function syncBankInput(){
+    const bank = $('#clientBankAccount');
+    if (!bank) return;
+    bank.closest('label').hidden = !canManageBanking();
+    bank.disabled = !canManageBanking();
+    if (!canManageBanking()) bank.value = '';
+  }
+  window.addEventListener('ibt-role-changed',syncBankInput);
+  syncBankInput();
+
   function fillForm(supply) {
     setupGroupLinkControls(supply);
     configureClientGroupField(supply);
@@ -1199,7 +1211,9 @@
     const holderDefaults = holderDefaultsFor(supply);
     $('#clientEmail').value = supply.supplyEmailOverride || holderDefaults.email || '';
     $('#clientPhone').value = supply.supplyPhoneOverride || holderDefaults.phone || '';
-    $('#clientBankAccount').value = supply.supplyBankAccountOverride || holderDefaults.bankAccount || '';
+    const bankInput = $('#clientBankAccount');
+    syncBankInput();
+    bankInput.value = canManageBanking() ? (supply.supplyBankAccountOverride || holderDefaults.bankAccount || '') : '';
     $('#holderName').value = supply.holder || supply.company || '';
     $('#clientCups').value = supply.cups || '';
     if ($('#supplyAlias')) $('#supplyAlias').value = editableSupplyName(supply);
@@ -1243,7 +1257,7 @@
       const holderDefaults = holderDefaultsFor(holderSupply);
       $('#clientEmail').value = holderDefaults.email;
       $('#clientPhone').value = holderDefaults.phone;
-      $('#clientBankAccount').value = holderDefaults.bankAccount;
+      $('#clientBankAccount').value = canManageBanking() ? holderDefaults.bankAccount : '';
       $('#holderName').value = targetHolder;
     } else {
       $('#clientName').value = client;
@@ -1334,7 +1348,7 @@
         p_supply_id: supplyId,
         p_email: norm(supply.supplyEmailOverride) || null,
         p_phone: norm(supply.supplyPhoneOverride) || null,
-        p_bank_account: norm(supply.supplyBankAccountOverride) || null,
+        p_bank_account: canManageBanking() ? norm(supply.supplyBankAccountOverride) || null : null,
       });
       if (error) throw error;
       if (!data?.ok) return { ok: false, reason: data?.reason || 'supply_contact_write_rejected' };
@@ -1472,7 +1486,7 @@
       const holderDefaults = holderDefaultsFor(current || {});
       $('#clientEmail').value = holderDefaults.email;
       $('#clientPhone').value = holderDefaults.phone;
-      $('#clientBankAccount').value = holderDefaults.bankAccount;
+      $('#clientBankAccount').value = canManageBanking() ? holderDefaults.bankAccount : '';
       $('#clientFormMsg').textContent = 'Se usarán los datos actuales del titular.';
     };
 
@@ -1523,7 +1537,7 @@
       const holderDefaults = holderDefaultsFor(inheritedSupply);
       const emailValue = norm($('#clientEmail').value);
       const phoneValue = norm($('#clientPhone').value);
-      const bankValue = norm($('#clientBankAccount').value);
+      const bankValue = canManageBanking() ? norm($('#clientBankAccount').value) : '';
       const visiblePowerPeriods = powerPeriodCount($('#supplyTariff').value);
       const data = {
         client,
