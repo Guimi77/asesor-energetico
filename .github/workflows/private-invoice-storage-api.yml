@@ -3,6 +3,9 @@ on:
   pull_request:
     paths:
       - 'invoice-documents.js'
+      - 'invoice-safe-copy.js'
+      - 'supabase/migrations/*invoice_bank_safe_copies.sql'
+      - 'tests/fixtures/invoice-safe-copies-e2e.sql'
       - 'supabase/migrations/20261202141814_separate_invoice_pdf_history_removal_backup_guard.sql'
       - 'supabase/migrations/20261202130920_invoice_period_document_access.sql'
       - 'supabase/migrations/20261202124029_private_invoice_documents_secure_archive.sql'

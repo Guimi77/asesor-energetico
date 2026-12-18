@@ -389,6 +389,69 @@
     host.append(pane);
   }
 
+  async function showCopiesForPeriod(invoiceId, host) {
+    if (!host) return;
+    const token = ++periodRequest;
+    const profile = window.ibtCurrentProfile;
+    const db = window.ibtSupabase;
+    const session = () => token === periodRequest && host.isConnected !== false &&
+      profile === window.ibtCurrentProfile && db === window.ibtSupabase && active() && profile?.active !== false;
+    host.replaceChildren();
+    host.textContent = 'Comprobando copia sin datos bancarios…';
+    try {
+      if (!session() || !UUID.test(String(invoiceId || ''))) throw Error('Factura no autorizada');
+      const {data,error} = await db.rpc('list_invoice_period_safe_copies',{p_invoice_id:invoiceId});
+      if (!session()) return;
+      if (error || !Array.isArray(data)) throw Error('Copia no disponible');
+      host.replaceChildren();
+      if (!data.length) {
+        host.textContent = 'No hay una copia informativa disponible para este periodo.';
+        return;
+      }
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'secondary history-pdf-download';
+      button.textContent = data.length === 1 ? 'Descargar copia sin datos bancarios' : 'Descargar copias sin datos bancarios ('+data.length+' PDF · ZIP)';
+      const feedback = document.createElement('small');
+      feedback.className = 'history-pdf-note';
+      feedback.setAttribute('role','status');
+      button.addEventListener('click',async()=>{
+        if (button.disabled || !session()) return;
+        button.disabled = true;
+        feedback.textContent = 'Preparando copia informativa…';
+        try{
+          if (!window.IBTInvoiceSafeCopy?.build) throw Error('Generador de copias no disponible');
+          const files = data.map((record,i)=>({
+            name:'Copia_informativa_'+String(i+1).padStart(3,'0')+'.pdf',
+            blob:window.IBTInvoiceSafeCopy.build(record)
+          }));
+          if (files.length === 1) {
+            if (!session()) return;
+            saveBlob(files[0].blob,files[0].name);
+          } else {
+            if (typeof window.JSZip !== 'function') throw Error('Generador ZIP no disponible');
+            const zip = new window.JSZip();
+            files.forEach(file=>zip.file(file.name,file.blob));
+            const archive = await zip.generateAsync({type:'blob',compression:'STORE'});
+            if (!session()) return;
+            saveBlob(archive,'Copias_informativas_del_periodo.zip');
+          }
+          if (session()) feedback.textContent = 'Copia informativa descargada. No sustituye a la factura original.';
+        }catch{
+          if (session()) feedback.textContent = 'No se pudo generar la copia sin datos bancarios.';
+        }finally{
+          button.disabled = false;
+        }
+      });
+      const note = document.createElement('small');
+      note.className = 'history-pdf-note';
+      note.textContent = 'PDF informativo del histórico; el original está reservado a administración.';
+      host.append(button,note,feedback);
+    }catch{
+      if (session()) host.textContent = 'No se pudo consultar la copia sin datos bancarios.';
+    }
+  }
+
   async function showForPeriod(invoiceId, host) {
     if (!host) return;
     const token = ++periodRequest;
@@ -483,7 +546,7 @@
     mountAdminCleanup();
   }
   window.IBTInvoiceDocuments = {
-    archive, listForPeriod, showForPeriod, downloadPeriod, cleanupPending, adminRemovePdfOnly, adminRemoveHistoryOnly, activate, bucket:BUCKET
+    archive, listForPeriod, showForPeriod, showCopiesForPeriod, downloadPeriod, cleanupPending, adminRemovePdfOnly, adminRemoveHistoryOnly, activate, bucket:BUCKET
   };
   window.addEventListener('ibt-role-changed', activate);
   if (document.readyState === 'loading') {
