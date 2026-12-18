@@ -71,6 +71,12 @@ const annual=[1200,2400,3600];
   await p.waitForFunction(()=>document.getElementById('simFenieEnergyCost').textContent!=='—');
   const panel=p.locator('#simFenieCommission');
   assert.equal(await panel.locator('input').count(),1);
+  await p.setViewportSize({width:1280,height:900});
+  const compact=await panel.evaluate(e=>({height:e.getBoundingClientRect().height,
+    field:e.querySelector('input').getBoundingClientRect().width,content:e.scrollWidth,visible:e.clientWidth}));
+  assert.ok(compact.height<=160,'desktop panel must be compact: '+compact.height);
+  assert.ok(compact.field<=140&&compact.content<=compact.visible);
+
   assert.match(await p.textContent('#simFenieFeeTrialAmount'),/7,20.*28,80/);
   const energy=await money('#simFenieEnergyCost'),power=await money('#simFeniePowerCost'),total=await money('#simFenieTotalCost');
   await rate.fill('0');
@@ -102,6 +108,9 @@ const annual=[1200,2400,3600];
   const width=await panel.evaluate(e=>({content:e.scrollWidth,visible:e.clientWidth}));
   assert.ok(width.content<=width.visible,width.content+' > '+width.visible);
   if(process.env.FENIE_SCREENSHOT)await panel.screenshot({path:process.env.FENIE_SCREENSHOT});
+  await p.setViewportSize({width:320,height:860});
+  const narrow=await panel.evaluate(e=>({content:e.scrollWidth,visible:e.clientWidth,height:e.getBoundingClientRect().height}));
+  assert.ok(narrow.content<=narrow.visible&&narrow.height<=250,JSON.stringify(narrow));
   await p.setViewportSize({width:1280,height:900});
   await p.evaluate(()=>qa.offerExtra=[{offer:'3.0TD:Energético Comercial',until:'2027-01-31',power:Array(6).fill(.1),energy:[.12,.14]}]);
   await p.selectOption('#simAccess','3.0TD');await p.selectOption('#simOffer','3.0TD:Energético Comercial');

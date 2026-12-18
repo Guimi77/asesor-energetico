@@ -1473,19 +1473,23 @@
    <section id="simFenieEvidence" hidden><label id="simFeniePublicLabel" hidden><input type="checkbox" id="simFeniePublicCharge"> Recarga de acceso público acreditada</label>
    <div id="simFenieSpecial" hidden><p>Este producto usa dos franjas propias de Feníe. Introduce sus consumos sin convertirlos desde P1–P6.</p><button id="simFenieOpenSpecial" type="button" class="secondary">Introducir franjas Feníe</button></div></section>
    <section id="simFenieCommission" class="sim-client-tools sim-fenie-commission" hidden aria-labelledby="simFenieFeeHeading">
-     <h3 id="simFenieFeeHeading">Coste y ganancia Feníe</h3>
-     <label class="sim-fenie-rate">Comisión variable Feníe (€/MWh)
-       <input id="simFenieFeeTrialRate" type="text" inputmode="decimal" autocomplete="off" aria-label="Comisión variable Feníe (€/MWh)" placeholder="Sin indicar"/>
-     </label>
-     <p class="sim-note">Se suma solo a la energía. La potencia no cambia.</p>
+     <div class="sim-fenie-commission-head">
+       <h3 id="simFenieFeeHeading">Coste y ganancia Feníe</h3>
+       <label class="sim-fenie-rate"><span>Comisión variable Feníe (€/MWh)</span>
+         <input id="simFenieFeeTrialRate" type="text" inputmode="decimal" autocomplete="off" aria-label="Comisión variable Feníe (€/MWh)" placeholder="Sin indicar"/>
+       </label>
+     </div>
      <dl class="sim-fenie-totals" aria-live="polite">
        <div><dt>Potencia</dt><dd id="simFeniePowerCost">—</dd></div>
        <div><dt>Energía</dt><dd id="simFenieEnergyCost">—</dd></div>
        <div><dt>Coste total del cliente</dt><dd id="simFenieTotalCost">—</dd></div>
        <div><dt>Ganancia bruta anual (interna)</dt><dd id="simFenieFeeTrialAmount">—</dd></div>
      </dl>
-     <p class="sim-note"><span id="simFenieCostCadence"></span> · Antes de impuestos.</p>
-     <p class="sim-note" id="simFenieFeeTrialDetail"></p><p id="simFenieFeeSource" class="sim-note"></p>
+     <div class="sim-fenie-commission-notes">
+       <p class="sim-note">Se suma solo a la energía. La potencia no cambia.</p>
+       <p class="sim-note"><span id="simFenieCostCadence"></span> · Antes de impuestos.</p>
+       <p class="sim-note" id="simFenieFeeTrialDetail"></p><p id="simFenieFeeSource" class="sim-note"></p>
+     </div>
    </section>
    <p id="simValidationStatus" class="sim-validation" role="status" aria-live="polite"></p>
    <p id="simWarning" hidden class="sim-warning"></p>
@@ -1589,7 +1593,9 @@
       invalidate();
    });
    window.IBTSimulatorDocuments?.mount();
-   $('simSipsSection')?.parentElement.after($('simBestSection'));
+   const bestSection=$('simBestSection');
+   $('simSipsSection')?.parentElement.after(bestSection);
+   bestSection.after($('simFenieCommission'));
    $('simScreenshot').addEventListener('change',e=>attachImage(e.target.files?.[0]));
    $('simulatorMount').onpaste=e=>{
       if(e.defaultPrevented||!$('simulatorMount').getClientRects().length||e.target?.isContentEditable||
