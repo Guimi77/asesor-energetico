@@ -677,6 +677,9 @@
   });
 
   const rankingPhrases=[
+    ["Precios de energía de facturas anteriores: ", "Preus d’energia de factures anteriors: ", "Energy prices from earlier bills: "],
+    [". Estimación anual con las facturas indicadas, no un precio garantizado.", ". Estimació anual amb les factures indicades, no un preu garantit.", ". Annual estimate using the listed bills, not a guaranteed price."],
+    ["No se pudieron consultar los precios de facturas anteriores. Vuelve a intentar la búsqueda.", "No s’han pogut consultar els preus de factures anteriors. Torna a provar la cerca.", "Prices from earlier bills could not be loaded. Try the search again."],
     [
       "Comparativa incompleta: no se pudo consultar ",
       "Comparativa incompleta: no s’ha pogut consultar ",
@@ -761,7 +764,7 @@
   const rankText=(s,lang)=>rankingPhrases.reduce((result,[es,ca,en])=>result.replaceAll(es,lang==='ca'?ca:en),s);
 
   const PATTERNS=[
-    {re:/^(?:Comparativa incompleta:|Menor coste entre las ofertas comparadas:|Mismos kW y kWh|(?:SEA|Feníe) · .+ seleccionada\. Total anual estimado:).+$/,ca:m=>rankText(m[0],'ca'),en:m=>rankText(m[0],'en')},
+    {re:/^(?:Comparativa incompleta:|Menor coste entre las ofertas comparadas:|Mismos kW y kWh|Precios de energía de facturas anteriores:|No se pudieron consultar los precios de facturas anteriores\.|(?:SEA|Feníe) · .+ seleccionada\. Total anual estimado:).+$/,ca:m=>rankText(m[0],'ca'),en:m=>rankText(m[0],'en')},
     {re:/^Ofertas no comparadas \((\d+)\)$/,ca:m=>'Ofertes no comparades ('+m[1]+')',en:m=>'Offers not compared ('+m[1]+')'},
     {re:/^((?:SEA|Feníe) · .+?): (.+)$/,ca:m=>m[1]+': '+translateString(m[2],'ca'),en:m=>m[1]+': '+translateString(m[2],'en')},
     {re:/^Más de (.+) kWh\/año: consultar autorización a SEA para el consumo o agrupación\.$/,ca:m=>'Més de '+m[1]+' kWh/any: consulta l’autorització de SEA per al consum o l’agrupació.',en:m=>'Above '+m[1]+' kWh/year: confirm SEA authorisation for the consumption or group.'},
