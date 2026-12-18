@@ -7,6 +7,10 @@ on:
       - 'index.html'
       - 'styles.css'
       - 'auth.css'
+      - 'energy-review.css'
+      - 'analysis-ui.js'
+      - 'alerts-ui.js'
+      - 'tests/energy-review-layout-browser.cjs'
       - 'auth-startup.js'
       - 'auth.js'
       - 'maintenance.js'
@@ -34,6 +38,10 @@ on:
       - 'index.html'
       - 'styles.css'
       - 'auth.css'
+      - 'energy-review.css'
+      - 'analysis-ui.js'
+      - 'alerts-ui.js'
+      - 'tests/energy-review-layout-browser.cjs'
       - 'auth-startup.js'
       - 'auth.js'
       - 'maintenance.js'
@@ -90,4 +98,5 @@ jobs:
           node-version: '22'
       - run: npm install --no-save --package-lock=false playwright@1.51.1
       - run: node tests/mobile-language-nav-browser.cjs
+      - run: node tests/energy-review-layout-browser.cjs
       - run: node tests/auth-startup-browser.cjs

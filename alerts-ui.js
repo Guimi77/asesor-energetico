@@ -30,16 +30,6 @@
   function role() { return window.ibtCurrentProfile?.role || ''; }
   function isInternal() { return INTERNAL_ROLES.has(role()); }
 
-  function injectStyles() {
-    if ($('#alertsUiStyles')) return;
-    const style = document.createElement('style');
-    style.id = 'alertsUiStyles';
-    style.textContent = `
-      .alerts-app{display:grid;gap:16px}.alerts-head{display:flex;justify-content:space-between;gap:20px;align-items:flex-start}.alerts-head h2{margin:0 0 6px}.alerts-head p{margin:0;color:#65758a;max-width:760px;line-height:1.45}.alerts-toolbar{display:flex;gap:12px;align-items:end;flex-wrap:wrap}.alerts-toolbar label{display:grid;gap:6px;font-size:12px;font-weight:700;color:#65758a}.alerts-toolbar select{min-width:220px;padding:10px 12px;border:1px solid #dce4ed;border-radius:9px;background:#fff;color:#10233f}.alerts-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.alerts-kpi{padding:15px}.alerts-kpi small{display:block;color:#65758a}.alerts-kpi strong{display:block;font-size:24px;color:#061b38;margin:5px 0}.alerts-kpi span{font-size:12px;color:#65758a}.alerts-list{display:grid;gap:10px}.alert-card{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;padding:14px;border:1px solid #dce4ed;border-left:4px solid #8190a5;border-radius:10px;background:#fff}.alert-card[data-severity="4"],.alert-card[data-severity="5"]{border-left-color:#b58232}.alert-card h3{margin:0 0 4px;font-size:16px}.alert-identity{display:block;color:#65758a;font-size:12px;line-height:1.4}.alert-description{white-space:pre-line;margin:9px 0 0;color:#10233f;line-height:1.45}.alert-meta{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:9px;color:#65758a;font-size:12px}.alert-priority{display:inline-block;padding:3px 7px;border-radius:999px;background:#f3f5f8;color:#526176;font-weight:700}.alert-card[data-severity="4"] .alert-priority,.alert-card[data-severity="5"] .alert-priority{background:#fff4df;color:#83550b}.alert-status-box{min-width:160px}.alert-status-box label{display:grid;gap:5px;color:#65758a;font-size:11px;font-weight:700}.alert-status-box select{width:100%;padding:8px 9px;border:1px solid #dce4ed;border-radius:8px;background:#fff;color:#10233f;font-weight:700}.alerts-focused-supplies{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:8px 0 12px;padding:9px 12px;background:#e8faf7;border-radius:8px;color:#006b68;font-size:12px;font-weight:700}.alerts-focused-supplies button{font-size:12px}.alerts-empty,.alerts-loading,.alerts-error{padding:28px;text-align:center;color:#65758a}.alerts-error{border:1px solid #f1c6c1;background:#fff3f1;color:#8f1f17;border-radius:9px}.alerts-note{margin:0;color:#65758a;font-size:12px;line-height:1.45}.analysis-alert-actions{margin-top:10px;display:flex;gap:8px;flex-wrap:wrap}.analysis-add-alert,.analysis-dismiss,.analysis-history-link{font-size:12px;padding:7px 10px}.analysis-add-alert[disabled],.analysis-dismiss[disabled],.analysis-history-link[disabled]{opacity:.72;cursor:default}.analysis-dismiss:not([disabled]){color:#6f3b1f;border-color:#d8c3b4;background:#fffaf6}.analysis-history-link{color:#1834b8;border-color:#cbd4ff;background:#f7f8ff}@media(max-width:900px){.alerts-head{display:grid}.alerts-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.alert-card{grid-template-columns:1fr}.alert-status-box{min-width:0}}@media(max-width:560px){.alerts-kpis{grid-template-columns:1fr}.alerts-toolbar{display:grid}.alerts-toolbar select{min-width:0;width:100%}}
-    `;
-    document.head.appendChild(style);
-  }
-
   function ensureView() {
     let view = $('#alertasView');
     if (!view) {
@@ -53,8 +43,8 @@
     if (!view.dataset.alertsShell) {
       view.dataset.alertsShell = '1';
       view.innerHTML = `
-        <div class="alerts-app">
-          <section class="card alerts-head">
+        <div class="alerts-app energy-review">
+          <section class="card alerts-head energy-review-banner">
             <div>
               <p class="eyebrow">Seguimiento interno</p>
               <h2>Alertas en seguimiento</h2>
@@ -69,7 +59,6 @@
           <div id="alertsContent"><div class="alerts-loading">Cargando alertas…</div></div>
         </div>`;
     }
-    injectStyles();
     const reportButton = $('#alertsPdfReport');
     if (reportButton) reportButton.onclick = printSelectedClientReport;
     return view;
@@ -169,7 +158,7 @@
     const {supply,holder} = incidentContext(incident);
     const name = supply?.supply_name || supply?.address || 'Suministro';
     const identity = [holder?.legal_name, supply?.cups].filter(Boolean).join(' · ');
-    return `<article class="alert-card" data-id="${esc(incident.id)}" data-severity="${Number(incident.severity)||1}"><div><h3>${esc(incident.title)}</h3><span class="alert-identity">${esc(name)}${identity?` · ${esc(identity)}`:''}</span><p class="alert-description">${esc(incident.description || 'Pendiente de revisar.')}</p><div class="alert-meta"><span class="alert-priority">${esc(priorityLabel(incident.severity))}</span><span>Detectada ${esc(dateES(incident.detected_at))}</span></div></div><div class="alert-status-box"><label>Seguimiento<select class="alert-status" data-id="${esc(incident.id)}"><option value="open" ${incident.status==='open'?'selected':''}>Pendiente</option><option value="reviewing" ${incident.status==='reviewing'?'selected':''}>En revisión</option><option value="resolved" ${incident.status==='resolved'?'selected':''}>Resuelta</option><option value="dismissed" ${incident.status==='dismissed'?'selected':''}>Descartada</option></select></label></div></article>`;
+    return `<article class="alert-card" data-state="${esc(incident.status)}" data-id="${esc(incident.id)}" data-severity="${Number(incident.severity)||1}"><div><h3>${esc(incident.title)}</h3><span class="alert-identity">${esc(name)}${identity?` · ${esc(identity)}`:''}</span><p class="alert-description">${esc(incident.description || 'Pendiente de revisar.')}</p><div class="alert-meta"><span class="alert-priority">${esc(priorityLabel(incident.severity))}</span><span>Detectada ${esc(dateES(incident.detected_at))}</span></div></div><div class="alert-status-box"><label>Seguimiento<select class="alert-status" data-id="${esc(incident.id)}"><option value="open" ${incident.status==='open'?'selected':''}>Pendiente</option><option value="reviewing" ${incident.status==='reviewing'?'selected':''}>En revisión</option><option value="resolved" ${incident.status==='resolved'?'selected':''}>Resuelta</option><option value="dismissed" ${incident.status==='dismissed'?'selected':''}>Descartada</option></select></label></div></article>`;
   }
 
   // Safe, client-scoped print report.
@@ -305,12 +294,12 @@
     const list = filteredIncidents();
     host.innerHTML = `
       <section class="alerts-kpis">
-        <article class="card alerts-kpi"><small>Pendientes</small><strong>${counts.open}</strong><span>todavía sin revisar</span></article>
-        <article class="card alerts-kpi"><small>En revisión</small><strong>${counts.reviewing}</strong><span>casos que ya estamos estudiando</span></article>
-        <article class="card alerts-kpi"><small>Cerradas</small><strong>${counts.closed}</strong><span>resueltas o descartadas</span></article>
-        <article class="card alerts-kpi"><small>Total</small><strong>${counts.total}</strong><span>alertas guardadas para este cliente</span></article>
+        <article class="card alerts-kpi" data-tone="pending"><small>Pendientes</small><strong>${counts.open}</strong><span>todavía sin revisar</span></article>
+        <article class="card alerts-kpi" data-tone="active"><small>En revisión</small><strong>${counts.reviewing}</strong><span>casos que ya estamos estudiando</span></article>
+        <article class="card alerts-kpi" data-tone="done"><small>Cerradas</small><strong>${counts.closed}</strong><span>resueltas o descartadas</span></article>
+        <article class="card alerts-kpi" data-tone="total"><small>Total</small><strong>${counts.total}</strong><span>alertas guardadas para este cliente</span></article>
       </section>
-      <section class="card" style="padding:18px"><div class="section-head"><div><p class="eyebrow">Bandeja interna</p><h2 style="margin:0">Qué tenemos pendiente</h2></div><span class="history-pill">${list.length} visible${list.length===1?'':'s'}</span></div>${state.focusedCups ? `<div class="alerts-focused-supplies"><span>Mostrando alertas de ${state.focusedCups.size} suministro${state.focusedCups.size===1?'':'s'} seleccionado${state.focusedCups.size===1?'':'s'} en Clientes.</span><button type="button" id="clearAlertsSupplyFocus" class="secondary">Ver todos los suministros</button></div>` : ''}<p class="alerts-note">Las alertas aparecen aquí solo cuando alguien de ELECTRICA BT decide seguirlas desde la pantalla de Análisis. No se crean presupuestos ni cifras de ahorro automáticamente.</p><div class="alerts-list" style="margin-top:12px">${list.length ? list.map(card).join('') : '<div class="alerts-empty">No hay alertas en este estado. Desde <strong>Análisis</strong> puedes añadir un punto que quieras seguir.</div>'}</div></section>`;
+      <section class="card alerts-inbox"><div class="section-head"><div><p class="eyebrow">Bandeja interna</p><h2>Qué tenemos pendiente</h2></div><span class="history-pill">${list.length} visible${list.length===1?'':'s'}</span></div>${state.focusedCups ? `<div class="alerts-focused-supplies"><span>Mostrando alertas de ${state.focusedCups.size} suministro${state.focusedCups.size===1?'':'s'} seleccionado${state.focusedCups.size===1?'':'s'} en Clientes.</span><button type="button" id="clearAlertsSupplyFocus" class="secondary">Ver todos los suministros</button></div>` : ''}<p class="alerts-note">Las alertas aparecen aquí solo cuando alguien de ELECTRICA BT decide seguirlas desde la pantalla de Análisis. No se crean presupuestos ni cifras de ahorro automáticamente.</p><div class="alerts-list">${list.length ? list.map(card).join('') : '<div class="alerts-empty">No hay alertas en este estado. Desde <strong>Análisis</strong> puedes añadir un punto que quieras seguir.</div>'}</div></section>`;
     const pdfButton = $('#alertsPdfReport');
     if (pdfButton) pdfButton.disabled = !isInternal() || !state.clientId || !list.length;
     $$('.alert-status', host).forEach(select => select.addEventListener('change', () => updateStatus(select.dataset.id, select.value)));
@@ -544,12 +533,12 @@
   });
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', () => {
-      bindNav(); ensureView(); injectStyles();
+      bindNav(); ensureView();
       const analysis = $('#analysisContent');
       if (analysis) observer.observe(analysis,{childList:true,subtree:true});
     });
   } else {
-    bindNav(); ensureView(); injectStyles();
+    bindNav(); ensureView();
     const analysis = $('#analysisContent');
     if (analysis) observer.observe(analysis,{childList:true,subtree:true});
   }

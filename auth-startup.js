@@ -14,6 +14,7 @@
   function render(){
     const t=Object.hasOwn(labels,language)?labels[language]:labels.es;
     status.textContent=t[failed?1:0];
+    status.hidden=false;
     retry.textContent=t[2];
     retry.classList.toggle('hidden',!failed);
   }

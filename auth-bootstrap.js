@@ -174,7 +174,7 @@ window.addEventListener('DOMContentLoaded',()=>{
   const loadAlertsUi=()=>{
     if(document.querySelector('script[data-alerts-ui]'))return;
     const script=document.createElement('script');
-    script.src='alerts-ui.js?v=3a855811bcbf';
+    script.src='alerts-ui.js?v=6c2eb4e47d94';
     script.dataset.alertsUi='1';
     script.onload=()=>{
       if(window.ibtCurrentProfile){
@@ -187,7 +187,7 @@ window.addEventListener('DOMContentLoaded',()=>{
   const loadAnalysisUi=()=>{
     if(document.querySelector('script[data-analysis-ui]')){loadAlertsUi();return;}
     const script=document.createElement('script');
-    script.src='analysis-ui.js?v=4ef96889c398';
+    script.src='analysis-ui.js?v=d15669940f10';
     script.dataset.analysisUi='1';
     script.onload=()=>{
       loadAlertsUi();
