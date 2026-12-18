@@ -22,8 +22,9 @@ async function loadMaintenanceSettings(){
   if(error){console.warn('No se pudo consultar el modo mantenimiento',error);return {maintenance_mode:false,maintenance_message:DEFAULT_MAINTENANCE_MESSAGE};}
   return data||{maintenance_mode:false,maintenance_message:DEFAULT_MAINTENANCE_MESSAGE};
 }
-async function applyMaintenanceGate(session,profile){
+async function applyMaintenanceGate(session,profile,stillCurrent=()=>true){
   const settings=await loadMaintenanceSettings();
+  if(!stillCurrent())return settings;
   const bypass=profile?.role==='admin'&&profile?.active!==false;
   document.body.classList.toggle('maintenance-active',!!settings.maintenance_mode&&!bypass);
   if(settings.maintenance_mode&&!bypass)showMaintenance(settings);

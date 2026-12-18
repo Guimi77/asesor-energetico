@@ -23,6 +23,7 @@ if(!document.querySelector('script[data-client-archive-integrated]')){
 const $=s=>document.querySelector(s);
 let currentProfile=null;
 let lastAccessKey='';
+let startupRefresh=null,recoveringPassword=false;
 const clientApproval = window.IBTClientAccessApproval?.create({
   invoke: body => supabase.functions.invoke('admin-data-lifecycle', {body}),
   profile: () => currentProfile,
@@ -94,10 +95,11 @@ function enforceRoleAccess(profile){
 }
 
 function applySession(session,profile){
-  const signed=!!session?.user;
+  const signed=!!session?.user&&profile?.active!==false;
   document.body.classList.toggle('auth-signed-in',signed);
   document.body.classList.toggle('auth-signed-out',!signed);
   document.body.classList.remove('auth-pending');
+  window.IBTAuthStartup?.finish();
   const chip=$('#sessionChip');
   const logout=$('#logoutBtn');
   if(chip)chip.textContent=signed?`${profile?.display_name||session.user.email||'Usuario'} · ${profile?.role||'sin perfil'}`:'Sin sesión';
@@ -113,14 +115,37 @@ function applySession(session,profile){
   }
 }
 
-async function refreshAuth(){
-  const {data:{session}}=await supabase.auth.getSession();
+function refreshAuth(){
+  if(recoveringPassword)return Promise.resolve();
+  if(!document.body.classList.contains('auth-pending'))return updateAuth();
+  // Supabase's initial event and the explicit startup request share one check.
+  if(!startupRefresh)startupRefresh=updateAuth(true).catch(error=>{
+    console.error('No se pudo comprobar la sesión',error);
+    if(document.body.classList.contains('auth-pending'))window.IBTAuthStartup?.fail();
+  }).finally(()=>{startupRefresh=null;});
+  return startupRefresh;
+}
+
+const endedSessionCodes=new Set(['refresh_token_not_found','refresh_token_already_used','session_expired','session_not_found']);
+async function updateAuth(starting=false){
+  const {data,error}=await supabase.auth.getSession();
+  const ended=error?.name==='AuthSessionMissingError'||endedSessionCodes.has(error?.code);
+  if(starting&&error&&!ended)throw error;
+  const session=ended?null:data?.session;
+  if(recoveringPassword)return;
   let profile=null;
   if(session?.user){
-    try{profile=await loadProfile(session.user);}catch(err){console.error(err);}
+    try{profile=await loadProfile(session.user);}catch(err){if(starting)throw err;console.error(err);}
   }
-  applySession(session,profile);
-  await applyMaintenanceGate(session,profile);
+  if(recoveringPassword)return;
+  if(starting){
+    await applyMaintenanceGate(session,profile,()=>!recoveringPassword);
+    if(recoveringPassword)return;
+    applySession(session,profile);
+  }else{
+    applySession(session,profile);
+    await applyMaintenanceGate(session,profile);
+  }
   if(profile?.role==='admin'){await renderUsers();await renderMaintenanceAdmin();}
 }
 
@@ -276,6 +301,7 @@ window.addEventListener('DOMContentLoaded',()=>{
     const {error}=await supabase.auth.updateUser({password});
     if(error){setAuthMessage(error.message,'error');return;}
     await supabase.auth.signOut({scope:'local'}).catch(()=>{});
+    recoveringPassword=false;
     showAuthPanel('loginPanel');
     setAuthMessage('Contraseña actualizada. Ya puedes iniciar sesión.','ok');
   });
@@ -290,6 +316,8 @@ window.addEventListener('DOMContentLoaded',()=>{
 
   supabase.auth.onAuthStateChange((event,session)=>{
     if(event==='PASSWORD_RECOVERY'){
+      recoveringPassword=true;
+      window.IBTAuthStartup?.finish();
       document.body.classList.add('auth-signed-out');
       document.body.classList.remove('auth-signed-in','auth-pending');
       showAuthPanel('recoveryPanel');
