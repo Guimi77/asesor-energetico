@@ -114,6 +114,16 @@
 .sim-sips-fields label{display:grid;gap:4px}.sim-sips-fields input,.sim-sips-fields select,.sim-client-tools textarea{min-width:0;width:100%;box-sizing:border-box}
 .sim-check{display:flex;align-items:flex-start;gap:8px;margin:12px 0}.sim-check input{width:auto;min-width:16px;margin-top:3px}
 .sim-client-tools textarea{max-width:100%;margin:8px 0}.sim-client-tools [role="status"]{overflow-wrap:anywhere}
+#simulatorMount #simClientDocuments{width:fit-content;max-width:100%;box-sizing:border-box;padding:10px 12px}
+#simulatorMount .sim-client-doc-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px 16px}
+#simulatorMount .sim-client-doc-head h3{margin:0}
+#simulatorMount .sim-client-doc-head label{display:grid;gap:3px;max-width:100%;margin:0}
+#simulatorMount .sim-client-doc-head input{width:auto;min-width:0;max-width:100%;box-sizing:border-box}
+#simulatorMount #simClientEvidence{margin:6px 0}
+#simulatorMount #simClientDocuments .sim-actions{margin:6px 0 0;padding:0;border:0}
+#simulatorMount #simClientDocStatus{margin:6px 0 0}
+#simulatorMount #simClientDocStatus:empty{display:none}
+
 
 /* Compact toolbar: keep long pricing status and controls inside the viewport. */
 #simulatorMount .sim-toolbar > * {min-width:0;max-width:100%;overflow-wrap:anywhere}

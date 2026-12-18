@@ -947,7 +947,7 @@
    if(!roleOK()||!id||!window.ibtSupabase){const message='Suministro sin identificador central, no se puede precargar histórico.';invoiceStatus('blocked',message);msg(message);return;}
    try{
      const {data,error}=await window.ibtSupabase.from('invoices')
-       .select('id,invoice_number,billing_start,billing_end,billing_days,tariff,validation_status,superseded_by,consumption_kwh,energy_cost_eur,power_cost_eur')
+       .select('id,invoice_number,billing_start,billing_end,billing_days,tariff,validation_status,superseded_by,consumption_kwh,energy_cost_eur,power_cost_eur,source_holder_name,source_supply_address')
        .eq('supply_id',id).eq('validation_status','valid').is('superseded_by',null)
        .order('billing_end',{ascending:false,nullsFirst:false})
        .order('billing_start',{ascending:false,nullsFirst:false}).order('id',{ascending:false}).limit(150);
@@ -1054,7 +1054,7 @@
        return {quantity:number(r?.[kind==='power'?'contracted_kw':'consumption_kwh']),currentCost:number(r?.[kind==='power'?'billed_power_eur':'energy_cost_eur'])};
      });
      reportInvoice={validationState:'reviewed',cups:supply.cups,access,number:last.invoice_number,
-       from:last.billing_start,to:last.billing_end,days:lastDays,power:detail('power',b.data,np),energy:detail('energy',a.data,ne)};
+       from:last.billing_start,to:last.billing_end,days:lastDays,identity:{name:last.source_holder_name,address:last.source_supply_address},power:detail('power',b.data,np),energy:detail('energy',a.data,ne)};
      window.dispatchEvent(new Event('ibt-simulator-evidence-changed'));
      preview();return true;
    }catch(error){if(current()){if(startRevision===calcRevision)return reject('Precarga rechazada: '+error.message);invoiceStatus('cancelled','Precarga descartada: los datos cambiaron durante la consulta.');}}
@@ -1195,6 +1195,18 @@
    window.IBTSimulatorDocuments?.attachImage(file);
    msg('Captura local. Transcribe únicamente periodos e importes legibles. No se reparte el consumo anual por estimación.');
  }
+ function reportIdentity(cups){
+   const key=window.EBTSimulatorInvoiceAdapter?.cupsKey;
+   const verified=key?.(cups);
+   const fromInvoice=verified&&verified===key(reportInvoice?.cups)?reportInvoice?.identity:null;
+   // Reuse only the loaded master entry for the same verified supply; a
+   // typed search or a different customer's local alias is not identity.
+   const candidate=supply?.supplyId&&verified?window.EnergyMaster?.find?.(cups):null;
+   const master=candidate?.supplyId===supply?.supplyId&&verified&&key(candidate?.cups)===verified?candidate:null;
+   const field=(...values)=>values.find(value=>typeof value==='string'&&value.trim()&&!/^(?:por identificar|sin datos?|[—-])$/iu.test(value.trim()))?.trim()||'';
+   return {cups,name:field(master?.holder,master?.company,supply?.holder,supply?.holderName,supply?.company,fromInvoice?.name,supply?.clientName),
+     address:field(master?.address,supply?.address,fromInvoice?.address)};
+ }
  function reportContext({forExport=false}={}){
    if(!roleOK()||!mounted)throw Error('Acceso interno requerido.');
    if(hasPdf)throw Error('Revisa o retira las facturas pendientes antes de generar documentos.');
@@ -1226,7 +1238,7 @@
        energy,total:direct.total,days:direct.days,period:null
      };
    }else if(data.consumptionBasis!=='annual'&&core().annualSupplementEvidence(data))annual=supplement;
-   return structuredClone({revision:calcRevision,quote:{input:data,tariff},identity:{cups,name:supply?.clientName||supply?.holderName||'',address:supply?.address||''},annual,lastInvoice:reportInvoice,invalid});
+   return structuredClone({revision:calcRevision,quote:{input:data,tariff},identity:reportIdentity(cups),annual,lastInvoice:reportInvoice,invalid});
  }
  function setManualAnnual({access,energy,total}){
    if(!roleOK()||!mounted)return;
