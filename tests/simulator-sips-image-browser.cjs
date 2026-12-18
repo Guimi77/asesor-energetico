@@ -9,11 +9,19 @@ const known=new Set(['tesseract.min.js','worker.min.js','tesseract-core-lstm.was
 const modules=['i18n.js','simulator-core.js','simulator-sips-parser.js','simulator-sips-image.js','simulator-documents-ui.js','simulator-ui.js'];
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.EBT_CHROMIUM_PATH||undefined,headless:true});
+ let simulateIncompleteReading=false;
  const server=http.createServer((request,response)=>{
   const asset=new URL(request.url,'http://127.0.0.1').pathname.slice(1);
   if(['simulator-sips-ocr-frame.html','simulator-sips-ocr-engine.js'].includes(asset)){
    response.setHeader('content-type',asset.endsWith('.js')?'application/javascript':'text/html');
-   return response.end(source(asset));
+   const script=source(asset);
+   // Simulate one browser producing incomplete OCR tokens, then exercise the
+   // real retry read of the same pixels through the isolated frame.
+   if(asset==='simulator-sips-ocr-engine.js'&&simulateIncompleteReading){
+    return response.end(script.replace('return {text:data.text,words:data.words};',
+      "if(!enhanced)return {text:'Consumo (kWh)\\nP1 10300',words:[]};return {text:data.text,words:data.words};"));
+   }
+   return response.end(script);
   }
   response.setHeader('content-type','text/html');
   response.end('<!doctype html><meta charset="utf-8"><style>'+source('simulator-comparison.css')+'</style><button id="simuladorNav">Simulador</button><div id="simuladorView"><div id="simulatorMount"></div></div>');
@@ -40,7 +48,7 @@ const modules=['i18n.js','simulator-core.js','simulator-sips-parser.js','simulat
   assert.ok(csp);
   await p.evaluate(policy=>{const meta=document.createElement('meta');meta.httpEquiv='Content-Security-Policy';meta.content=policy;document.head.append(meta);},csp);
   await p.click('#simuladorNav');
-  const make=values=>p.evaluate(values=>{
+  const make=(values,bold=false)=>p.evaluate(({values,bold})=>{
    const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
    canvas.width=225;canvas.height=45+values.length*35+36;
    const box=(y,h,color)=>{ctx.fillStyle=color;ctx.fillRect(4,y,205,h);};
@@ -49,12 +57,12 @@ const modules=['i18n.js','simulator-core.js','simulator-sips-parser.js','simulat
    values.concat(values.reduce((a,b)=>a+b,0)).forEach((value,i)=>{
     const y=37+i*35,total=i===values.length;box(y,35,total?'#e4e9ed':i%2===0?'#f4f4f4':'#fafafa');
     ctx.fillStyle='#d5d9db';ctx.fillRect(114,y,1,35);
-    ctx.font=(total?'bold ':'')+'16px Arial';ctx.fillStyle='#293d4d';
+    ctx.font=bold?'bold 18px Arial':(total?'bold ':'')+'16px Arial';ctx.fillStyle='#293d4d';
     ctx.fillText(total?'Total':'P'+(i+1),10,y+23);
     ctx.textAlign='right';ctx.fillText(String(value),198,y+23);ctx.textAlign='left';
    });
    return canvas.toDataURL('image/png').split(',')[1];
-  },values);
+  },{values,bold});
   const sum=async()=>p.inputValue('#simSipsTotal');
   const apply=p.locator('#simSipsApplyCapture');
   const upload=data=>p.locator('#simSipsCaptureFile').setInputFiles({name:'sips-synthetic.png',mimeType:'image/png',buffer:Buffer.from(data,'base64')});
@@ -82,6 +90,37 @@ const modules=['i18n.js','simulator-core.js','simulator-sips-parser.js','simulat
   },three);
   await apply.waitFor({state:'visible',timeout:12000}).catch(async e=>{console.error(await p.textContent('#simSipsStatus'),requests,unexpected,errors);throw e;});await apply.click();
   assert.equal(await sum(),'87600');assert.equal(await p.inputValue('#simSipsP6'),'35000');
+  simulateIncompleteReading=true;
+  const beforeRetry=requests.length;
+  await upload(await make([10300,11200,12000,14100,5000,35000],true));
+  await apply.waitFor({state:'visible',timeout:24000}).catch(async e=>{console.error(await p.textContent('#simSipsStatus'));throw e;});
+  assert.equal(await sum(),'87600','the preview must not modify annual consumption');
+  assert.equal(requests.length-beforeRetry,8,'initial OCR and retry use only the pinned public assets');
+  await apply.click();
+  for(const [i,n] of [10300,11200,12000,14100,5000,35000].entries())
+   assert.equal(await p.inputValue('#simSipsP'+(i+1)),String(n));
+  simulateIncompleteReading=false;
+  await p.selectOption('#simAccess','2.0TD');
+  const paste=(selector,payload)=>p.evaluate(({selector,payload})=>{
+   const transfer=new DataTransfer();
+   if(payload)transfer.items.add(new File([Uint8Array.from(atob(payload),c=>c.charCodeAt(0))],'clipboard.png',{type:'image/png'}));
+   else transfer.setData('text/plain','1234');
+   const target=selector?document.querySelector(selector):document.body;
+   return target.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:transfer}));
+  },{selector,payload});
+  const pasteRequests=requests.length;
+  assert.equal(await paste('#simSipsP1',two),true,'clipboard must not intercept editing a quantity');
+  assert.equal(await paste(null,null),true,'ordinary text paste must continue unhandled');
+  await p.locator('#simuladorView').evaluate(el=>el.style.display='none');
+  assert.equal(await paste(null,two),true,'clipboard must not intercept a hidden simulator');
+  await p.locator('#simuladorView').evaluate(el=>el.style.display='');
+  assert.equal(requests.length,pasteRequests,'no OCR when the paste is not handled');
+  assert.equal(await paste('#simCalculate',two),false,'the existing manual image preview still works outside annual consumption');
+  assert.equal(await p.locator('#simScreenshotPreview').isVisible(),true);
+  assert.equal(await paste('#simSipsCapture',two),false,'pasted image is handled by the SIPS reader');
+  await apply.waitFor({state:'visible',timeout:15000});
+  assert.equal(await sum(),'');
+  await apply.click();assert.equal(await sum(),'6912');
   for(const width of [1440,390,320]){
    await p.setViewportSize({width,height:900});
    assert.equal(await p.locator('#simSipsSection').evaluate(el=>el.scrollWidth<=el.clientWidth),true);

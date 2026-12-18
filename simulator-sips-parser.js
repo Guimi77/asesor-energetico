@@ -3,6 +3,7 @@
 'use strict';
 const shapes={'2.0TD':3,'3.0TD':6,'6.1TD':6};
 const normalize=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\u00a0/g,' ');
+const retryableCapture=message=>Object.assign(Error(message),{code:'SIPS_OCR_INCOMPLETE'});
 const cupsKey=s=>String(s||'').toUpperCase().replace(/\s/g,'').slice(0,20);
 const finite=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=1e9;
 const date=s=>/^\d{4}-\d{2}-\d{2}$/.test(s||'')&&!isNaN(Date.parse(s))&&new Date(s+'T00:00:00Z').toISOString().slice(0,10)===s;
@@ -16,7 +17,7 @@ function parse(text){
  const original=String(text||'');if(original.length>150000)throw Error('Texto SIPS demasiado largo.');
  const src=normalize(original),issues=[];
  const start=src.search(/Consumo\s*\(\s*kWh\s*\)/i);
- if(start<0)throw Error('No se reconoce el resumen Consumo (kWh) de WOLF. No se utilizan las lecturas parciales.');
+ if(start<0)throw retryableCapture('No se reconoce el resumen Consumo (kWh) de WOLF. No se utilizan las lecturas parciales.');
  const rest=src.slice(start),end=rest.search(/Lecturas?\s+de\s+activa/i);
  const block=end<0?rest:rest.slice(0,end);
  const rows=[...block.matchAll(/\b(P[1-6]|Total)\b\s*[:|\t ]*\s*([\d.,]+)(?=\s|$)/gi)];
@@ -101,8 +102,8 @@ function seaCapture({text,words},expected={}){
      if(read.cups&&(!expected.cups||cupsKey(expected.cups)!==cupsKey(read.cups)))throw Error('El CUPS de la captura no coincide con la simulación.');
      if(read.energy.slice(count).some(q=>q!==null&&q!==undefined&&q!==0))throw Error('La captura contiene consumos de seis periodos. Selecciona 3.0TD.');
      const energy=read.energy.slice(0,count);
-     if(!energy.every(finite)||!finite(read.total))throw Error('No se han leído todos los periodos y el total. Recorta el cuadro de consumo y vuelve a probar.');
-     if(Math.abs(energy.reduce((sum,q)=>sum+q,0)-read.total)>.01)throw Error('La suma de los periodos no coincide con el total de la captura.');
+     if(!energy.every(finite)||!finite(read.total))throw retryableCapture('No se han leído todos los periodos y el total. Recorta el cuadro de consumo y vuelve a probar.');
+     if(Math.abs(energy.reduce((sum,q)=>sum+q,0)-read.total)>.01)throw retryableCapture('La suma de los periodos no coincide con el total de la captura.');
      const next={access:expected.access,energy,total:read.total};
      if(candidate&&next.energy.some((q,i)=>q!==candidate.energy[i]))throw Error('La captura admite más de una lectura. Revisa los consumos manualmente.');
      candidate=next;

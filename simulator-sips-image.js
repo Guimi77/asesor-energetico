@@ -1,8 +1,8 @@
 /* Only this isolated frame handles screenshot bytes; the app CSP is unchanged. */
 (function(root){
 'use strict';
-const framePath='simulator-sips-ocr-frame.html?v=008b2663ce1e';
-function read(file,{signal}={}){
+const framePath='simulator-sips-ocr-frame.html?v=fa2e5e8d4018';
+function read(file,{signal,enhanced=false}={}){
  if(!file||!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>8*1024*1024)
    return Promise.reject(Error('Carga una captura PNG, JPG o WebP de hasta 8 MB.'));
  if(signal?.aborted)return Promise.reject(signal.reason);
@@ -25,7 +25,7 @@ function read(file,{signal}={}){
    }
    root.addEventListener('message',message);
    signal?.addEventListener('abort',abort,{once:true});
-   frame.onload=()=>frame.contentWindow?.postMessage({kind:'sips-ocr-read',id,file},'*');
+   frame.onload=()=>frame.contentWindow?.postMessage({kind:'sips-ocr-read',id,file,enhanced},'*');
    frame.onerror=()=>finish(null,Error('No se pudo iniciar el lector local de capturas.'));
    frame.src=framePath;document.body.append(frame);
  });

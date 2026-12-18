@@ -32,7 +32,7 @@ async function loadApi(signal){
    return api;
  }finally{tag.remove();URL.revokeObjectURL(url);}
 }
-async function decode(file,signal){
+async function decode(file,signal,enhanced){
  if(!file||!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>8*1024*1024)
    throw Error('Carga una captura PNG, JPG o WebP de hasta 8 MB.');
  const bitmap=await createImageBitmap(file);
@@ -40,7 +40,7 @@ async function decode(file,signal){
    signal.throwIfAborted();
    if(bitmap.width<90||bitmap.height<70||bitmap.width*bitmap.height>16000000)
      throw Error('Recorta la captura para que se vea el cuadro de consumos.');
-   const scale=Math.min(bitmap.width<300?3:bitmap.width<800?2:1,2400/Math.max(bitmap.width,bitmap.height));
+   const scale=Math.min(enhanced?Math.max(1,900/bitmap.width):bitmap.width<300?3:bitmap.width<800?2:1,2400/Math.max(bitmap.width,bitmap.height));
    const width=Math.round(bitmap.width*scale),height=Math.round(bitmap.height*scale),pad=16;
    const canvas=document.createElement('canvas');canvas.width=width+2*pad;canvas.height=height+2*pad;
    const ctx=canvas.getContext('2d',{alpha:false});
@@ -51,14 +51,14 @@ async function decode(file,signal){
    const p=pixels.data;
    for(let i=0;i<p.length;i+=4){
      const shade=.2126*p[i]+.7152*p[i+1]+.0722*p[i+2];
-     const ink=shade>164?255:shade;
+     const ink=enhanced?(shade<178?0:255):shade>164?255:shade;
      p[i]=p[i+1]=p[i+2]=ink;
    }
    ctx.putImageData(pixels,0,0);
    return canvas;
  }finally{bitmap.close();}
 }
-async function read(file,{signal:externalSignal}={}){
+async function read(file,{signal:externalSignal,enhanced=false}={}){
  const controller=new AbortController(),signal=controller.signal;
  const relay=()=>controller.abort(externalSignal.reason);
  if(externalSignal?.aborted)relay();
@@ -73,7 +73,7 @@ async function read(file,{signal:externalSignal}={}){
  let canvas;
  try{
    return await Promise.race([aborted,(async()=>{
-     canvas=await decode(file,signal);
+     canvas=await decode(file,signal,enhanced);
      // No File, image or extracted values are ever used in these requests.
      const [runtime,workerBytes,coreBytes,language]=await Promise.all([
        loadApi(signal),workerAsset('worker',signal),workerAsset('core',signal),workerAsset('eng',signal)
@@ -94,7 +94,7 @@ async function read(file,{signal:externalSignal}={}){
        errorHandler:()=>controller.abort(Error('El lector no pudo reconocer la captura.'))
      });
      if(signal.aborted){await worker.terminate();throw signal.reason;}
-     await worker.setParameters({tessedit_pageseg_mode:6,preserve_interword_spaces:'1'});
+     await worker.setParameters({tessedit_pageseg_mode:enhanced?11:6,preserve_interword_spaces:'1'});
      const {data}=await worker.recognize(canvas);
      return {text:data.text,words:data.words};
    })()]);
@@ -117,9 +117,9 @@ if(window.parent!==window){
    if(started||event.source!==window.parent||event.origin!==location.origin||event.data?.kind!=='sips-ocr-read'||
      typeof event.data?.id!=='string')return;
    started=true;
-   const {id,file}=event.data;
+   const {id,file,enhanced}=event.data;
    try{
-     const result=await EBTSipsImage.read(file);
+     const result=await EBTSipsImage.read(file,{enhanced:enhanced===true});
      window.parent.postMessage({kind:'sips-ocr-result',id,result},event.origin);
    }catch(error){
      window.parent.postMessage({kind:'sips-ocr-result',id,error:String(error.message||error)},event.origin);

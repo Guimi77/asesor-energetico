@@ -18,6 +18,23 @@ function clearCapture(){
  $('simSipsCapture')?.removeAttribute('aria-busy');
  status('');
 }
+function pasteCapture(event){
+ const zone=$('simSipsCapture'),target=event.target;
+ if(!allowed()||!zone||zone.hidden||!zone.getClientRects().length||
+   target?.isContentEditable||target?.closest?.('input,textarea,select,[role="textbox"]')||
+   event.defaultPrevented)return;
+ // Do not take pastes meant for the simulator's separate manual review.
+ if(target!==document.body&&target!==document.documentElement&&
+   !target?.closest?.('#simSipsSection'))return;
+ const clipboard=event.clipboardData;
+ const isImage=file=>['image/png','image/jpeg','image/webp'].includes(file?.type);
+ let files=[...(clipboard?.files??[])].filter(isImage);
+ if(!files.length)files=[...(clipboard?.items??[])].filter(item=>item.kind==='file'&&isImage(item))
+   .map(item=>item.getAsFile()).filter(Boolean);
+ if(!files.length)return;
+ event.preventDefault();event.stopPropagation();
+ void readCapture(files);
+}
 function captureScope(){
  const access=$('simAccess')?.value;
  return {stamp:scope()+'|'+$('simSipsAccess')?.value,access,cups:root.IBTSimulator.context().cups};
@@ -35,9 +52,18 @@ async function readCapture(files){
  $('simSipsCapture').setAttribute('aria-busy','true');
  status('Leyendo la captura en este navegador…');
  try{
+   const stillCurrent=()=>!controller.signal.aborted&&allowed()&&expected.stamp===captureScope().stamp;
    const result=await root.EBTSipsImage.read(files[0],{signal:controller.signal});
-   if(controller.signal.aborted||!allowed()||expected.stamp!==captureScope().stamp)return;
-   const data=parser().seaCapture(result,expected);
+   if(!stillCurrent())return;
+   let data;
+   try{data=parser().seaCapture(result,expected);}
+   catch(error){
+     if(error.code!=='SIPS_OCR_INCOMPLETE')throw error;
+     status('Revisando la captura con más contraste…');
+     const retry=await root.EBTSipsImage.read(files[0],{signal:controller.signal,enhanced:true});
+     if(!stillCurrent())return;
+     data=parser().seaCapture(retry,expected);
+   }
    pendingCapture={data,stamp:expected.stamp};
    const show=n=>n.toLocaleString('es-ES',{maximumFractionDigits:6});
    status(data.energy.map((q,i)=>'P'+(i+1)+': '+show(q)).join(' · ')+' · Total: '+show(data.total)+' kWh. Confirma que son consumos anuales de este suministro.');
@@ -114,10 +140,10 @@ async function exportPdf(kind){
 function mount(){
  if(!allowed()||!$('simRows')||$('simSipsSection'))return;
  const section=document.createElement('section');section.className='sim-client-tools';
- section.innerHTML='<div id="simSipsSection"><h3 class="sim-annual-heading">CONSUMOS ANUALES</h3><div id="simSipsFields" class="sim-sips-fields"><label>Tarifa<select id="simSipsAccess"><option>2.0TD</option><option>3.0TD</option><option>6.1TD</option><option>3.0TDVE</option></select></label>'
+ section.innerHTML='<div id="simSipsSection" tabindex="-1"><h3 class="sim-annual-heading">CONSUMOS ANUALES</h3><div id="simSipsFields" class="sim-sips-fields"><label>Tarifa<select id="simSipsAccess"><option>2.0TD</option><option>3.0TD</option><option>6.1TD</option><option>3.0TDVE</option></select></label>'
  +Array.from({length:6},(_,i)=>'<label>P'+(i+1)+' (kWh/año)<input id="simSipsP'+(i+1)+'" inputmode="decimal" placeholder="Sin dato"></label>').join('')
  +'<label>Total (kWh/año)<input id="simSipsTotal" inputmode="decimal" placeholder="Sin dato"></label>'
- +'<button id="simSipsCapture" type="button" class="secondary sim-sips-capture" aria-controls="simSipsCaptureFile" aria-describedby="simSipsStatus"><strong>Leer captura SIPS</strong><small>Arrastra o selecciona</small></button></div>'
+ +'<button id="simSipsCapture" type="button" class="secondary sim-sips-capture" aria-controls="simSipsCaptureFile" aria-describedby="simSipsStatus"><strong>Leer captura SIPS</strong><small>Arrastra, selecciona o pega (Ctrl+V)</small></button></div>'
  +'<input type="file" id="simSipsCaptureFile" accept="image/png,image/jpeg,image/webp" hidden>'
  +'<p id="simSipsStatus" class="sim-note" role="status" aria-live="polite"></p>'
  +'<button id="simSipsApplyCapture" type="button" class="primary" hidden>Aplicar consumos anuales</button></div>';
@@ -144,6 +170,7 @@ function mount(){
  $('simComparePdf').onclick=()=>void exportPdf('comparison');$('simPricesPdf').onclick=()=>void exportPdf('prices');
  refreshEvidence();
 }
+document.addEventListener('paste',pasteCapture,true);
 root.addEventListener('ibt-role-changed',()=>{clear();});
 root.addEventListener('ibt-simulator-context-changed',()=>{clear();if($('simSipsSection')){
  for(const el of $('simSipsSection').querySelectorAll('input')){if(el.type==='checkbox')el.checked=false;else el.value='';}

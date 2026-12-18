@@ -1592,6 +1592,8 @@
    $('simSipsSection')?.parentElement.after($('simBestSection'));
    $('simScreenshot').addEventListener('change',e=>attachImage(e.target.files?.[0]));
    $('simulatorMount').onpaste=e=>{
+      if(e.defaultPrevented||!$('simulatorMount').getClientRects().length||e.target?.isContentEditable||
+        e.target?.closest?.('input,textarea,select,[role="textbox"]'))return;
       const item=[...(e.clipboardData?.items||[])].find(x=>x.type.startsWith('image/'));
       if(item){attachImage(item.getAsFile());e.preventDefault();}
    };
