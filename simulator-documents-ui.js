@@ -125,7 +125,7 @@ function makeModel(kind){
 }
 async function exportPdf(kind){
  if(!allowed())return;
- const button=$(kind==='prices'?'simPricesPdf':'simComparePdf');let token;
+ const button=$(kind==='invoice_comparison'?'simInvoiceComparisonPdf':kind==='prices'?'simPricesPdf':'simComparePdf');let token;
  try{
    const {model,c}=makeModel(kind),revision=c.revision,tariff=JSON.stringify(c.quote.tariff),ui=uiRevision,stamp=scope();token=++epoch;
    button.disabled=true;$('simClientDocStatus').textContent='Preparando PDF del cliente...';
@@ -154,7 +154,7 @@ function mount(){
  const docs=document.createElement('section');docs.className='sim-client-tools';docs.id='simClientDocuments';
  docs.innerHTML='<div class="sim-client-doc-head"><h3>Documentos para el cliente</h3><label>Oferta v\u00e1lida hasta (opcional)<input id="simClientValidUntil" type="date"></label></div>'
  +'<p id="simClientEvidence" class="sim-note"></p>'
- +'<div class="sim-actions"><button class="primary" type="button" id="simComparePdf">COMPARATIVA CON AHORRO</button><button class="secondary" type="button" id="simPricesPdf">COMPARATIVA SIN AHORRO</button></div><p id="simClientDocStatus" role="status" aria-live="polite"></p>';
+ +'<div class="sim-actions"><button class="primary" type="button" id="simComparePdf">COMPARATIVA CON AHORRO</button><button class="secondary" type="button" id="simPricesPdf">COMPARATIVA SIN AHORRO</button><button class="secondary" type="button" id="simInvoiceComparisonPdf">FACTURA VS. OFERTA (SIN AHORRO)</button></div><p id="simClientDocStatus" role="status" aria-live="polite"></p>';
  $('simMessage').before(docs);
  $('simSipsAccess').value=$('simAccess').value;
  $('simSipsFields').addEventListener('input',applyManual);
@@ -171,6 +171,7 @@ function mount(){
  $('simAccess').addEventListener('change',()=>{for(const el of $('simSipsFields').querySelectorAll('input'))el.value='';$('simSipsAccess').value=$('simAccess').value;applyManual({target:$('simSipsAccess')});});
  $('simClientValidUntil').oninput=touch;
  $('simComparePdf').onclick=()=>void exportPdf('comparison');$('simPricesPdf').onclick=()=>void exportPdf('prices');
+ $('simInvoiceComparisonPdf').onclick=()=>void exportPdf('invoice_comparison');
  refreshEvidence();
 }
 document.addEventListener('paste',pasteCapture,true);

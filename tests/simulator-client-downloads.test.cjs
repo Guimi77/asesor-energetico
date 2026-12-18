@@ -103,3 +103,31 @@ test('customer documents are not issued using an unapproved above-limit annual c
  assert.throws(()=>reports.build(o),/autorización/);
  assert.throws(()=>reports.build({...o,kind:'prices'}),/autorización/);
 });
+
+test('neutral invoice comparison uses the reviewed invoice, not the annual grid, and exposes no difference',()=>{
+ const o={...opts(),kind:'invoice_comparison'};
+ o.quote.input.power.forEach(r=>{r.quantity=99;r.currentCost=1000;});
+ o.quote.input.energy.forEach(r=>{r.quantity=1000;r.currentCost=900;});
+ o.lastInvoice.number='PRIVATE-NUMBER';
+ o.lastInvoice.bankAccount='PRIVATE-BANK';
+ o.lastInvoice.energy[1]={quantity:0,currentCost:0};
+ o.lastInvoice.days=61;o.lastInvoice.to='2026-12-01';
+ const m=reports.build(o);
+ assert.deepEqual(Object.keys(m.invoice).sort(),['current','days','from','offered','to']);
+ assert.equal(m.invoice.from,'2026-10-01');assert.equal(m.invoice.to,'2026-12-01');
+ assert.equal(m.invoice.days,61);near(m.invoice.current,65);near(m.invoice.offered,44+191.2*61/365);
+ assert.deepEqual(m.detail.power.map(r=>r.quantity),[4,4]);
+ assert.deepEqual(m.detail.energy.map(r=>r.quantity),[100,0,300]);
+ assert.equal(m.detail.energy[1].currentPrice,null);
+ assert.doesNotMatch(JSON.stringify(m),/PRIVATE|ahorro|saving|difference|percent|annual|comisi[oó]n/i);
+ assert.deepEqual(m,reports.build({...o,annual:null}));
+});
+
+test('neutral invoice comparison rejects missing, mismatched and incomplete invoices without affecting price-only output',()=>{
+ const o={...opts(),kind:'invoice_comparison'};
+ assert.throws(()=>reports.build({...o,lastInvoice:null}),/factura individual/);
+ assert.throws(()=>reports.build({...o,lastInvoice:{...o.lastInvoice,cups:'ES0000000000000001AA'}}),/mismo CUPS y tarifa/);
+ assert.throws(()=>reports.build({...o,lastInvoice:{...o.lastInvoice,energy:[]}}),/cantidades e importes completos/);
+ assert.equal(reports.build({...o,kind:'prices',lastInvoice:null}).kind,'prices');
+ assert.throws(()=>reports.build({...o,annual:{...o.annual,total:30001}}),/autorización/);
+});
