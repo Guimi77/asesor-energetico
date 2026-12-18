@@ -10,6 +10,7 @@
     'La última simulación no tiene una base anual.': {ca:'La darrera simulació no té una base anual.',en:'The latest simulation has no annual basis.'},
     'No se ha podido consultar la ganancia simulada.': {ca:'No s’ha pogut consultar el guany simulat.',en:'Could not retrieve simulated earnings.'},
     'Estimación bruta · Última simulación guardada': {ca:'Estimació bruta · Darrera simulació desada',en:'Gross estimate · Latest saved simulation'},
+    'Feníe · Sin comisión': {ca:'Feníe · Sense comissió',en:'Feníe · No commission'},
     'Feníe · Comisión introducida': {ca:'Feníe · Comissió introduïda',en:'Feníe · Entered commission'},
     'Feníe · Estimación según su tarifario de comisiones': {ca:'Feníe · Estimació segons el seu tarifari de comissions',en:'Feníe · Estimate based on its commission guide'},
     'Feníe: sin comisión ni referencia vigente para estimarla.': {ca:'Feníe: sense comissió ni referència vigent per estimar-la.',en:'Feníe: no commission or valid estimate available.'}
@@ -68,7 +69,8 @@
         if (gain && Number.isFinite(annual) && Number.isFinite(gain.min) && Number.isFinite(gain.max)
             && gain.min >= 0 && gain.max >= gain.min && ['entered_rate','reference'].includes(gain.kind)) {
           state = {amount:gain.min,max:gain.max,saved:latest.created_at,
-            label:gain.kind === 'reference' ? 'Feníe · Estimación según su tarifario de comisiones' : 'Feníe · Comisión introducida'};
+            label:gain.kind === 'reference' ? 'Feníe · Estimación según su tarifario de comisiones' :
+              latest.input_snapshot?.commissionRate === 0 ? 'Feníe · Sin comisión' : 'Feníe · Comisión introducida'};
         }
       } else {
         const view = window.EBTSimulatorCore.comparisonView(latest.input_snapshot,latest.tariff_snapshot,latest.result_snapshot);
