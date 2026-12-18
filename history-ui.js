@@ -1092,7 +1092,13 @@
       const slot = detailHost.querySelector('[data-history-pdf-invoice]');
       const documents = window.IBTInvoiceDocuments;
       if (slot && documents?.showForPeriod) {
-        void documents.showForPeriod(r.id, slot);
+        if (window.ibtCurrentProfile?.role === 'admin' && window.ibtCurrentProfile?.active !== false) {
+          void documents.showForPeriod(r.id, slot);
+        } else if (documents.showCopiesForPeriod) {
+          void documents.showCopiesForPeriod(r.id, slot);
+        } else {
+          slot.textContent = 'Copia informativa no disponible. Recarga la aplicación.';
+        }
       } else if (slot) {
         slot.textContent = 'Archivo documental no disponible';
       }

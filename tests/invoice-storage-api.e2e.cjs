@@ -296,6 +296,62 @@ async function run(){
   check(unrelated.error,'Confirm other supply and period untouched');
   pass('Real API history-only removal deletes one isolated invoice and preserves others');
 
+  // Phase 2 checks the intentionally approved transition. Phase 1 above
+  // continues to assert every previously tested original/archive invariant.
+  const cliEnv={...process.env,PGPASSWORD:'postgres'};
+  const psql=['-h','127.0.0.1','-p','54322','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1'];
+  execFileSync('psql',[...psql,'-f','tests/fixtures/invoice-safe-copies-e2e.sql'],{env:cliEnv});
+  execFileSync('psql',[...psql,'-f','supabase/migrations/20261218143905_invoice_bank_safe_copies.sql'],{env:cliEnv});
+  const staff=await newUser('staff-copies','staff');
+  await add('profiles',[{id:staff.id,role:'staff',active:true}]);
+  const fresh='aaaaaaaa-0000-4000-8000-000000000005';
+  const revised='aaaaaaaa-0000-4000-8000-000000000006';
+  await add('invoices',[
+    {id:fresh,supply_id:supplyA,invoice_number:'SYN-COPY-1',billing_start:'2026-11-01',billing_end:'2026-11-30',
+      issue_date:'2026-12-01',source_holder_tax_id:'ESB12345678',total_eur:123.45,consumption_kwh:321,energy_cost_eur:55},
+    {id:revised,supply_id:supplyA,invoice_number:'SYN-COPY-2',billing_start:'2026-11-01',billing_end:'2026-11-30',
+      issue_date:'2026-12-01',source_holder_tax_id:'ESB12345678',total_eur:111,consumption_kwh:300}
+  ]);
+  await add('invoice_energy_periods',[{invoice_id:fresh,period:1,consumption_kwh:321,unit_price_eur_kwh:0.17,energy_cost_eur:55}]);
+  for(const [id,digest,bytes] of [[fresh,sha,pdf],[revised,sha2,pdf2]]){
+    const object=id+'/'+digest+'.pdf';
+    const upload=await staff.api.storage.from(BUCKET).upload(object,new Blob([bytes],{type:'application/pdf'}),{contentType:'application/pdf',upsert:false});
+    check(upload.error,'Staff can still upload an original without read permission');
+    const attach=await staff.api.from('invoice_documents').insert({
+      invoice_id:id,sha256:digest,object_path:object,original_filename:'SYNTHETIC-BANKING-SENTINEL.pdf',
+      size_bytes:bytes.byteLength,content_type:'application/pdf',uploaded_by:staff.id
+    }).select('id').single();
+    check(attach.error,'Staff can still attach the original and receive metadata ID');
+    const existing=await staff.api.from('invoice_documents').select('id').eq('invoice_id',id).eq('sha256',digest);
+    check(existing.error,'Staff can still locate duplicates without reading original bytes');
+    assert.equal(existing.data[0]?.id,attach.data.id);
+    const duplicate=await staff.api.storage.from(BUCKET).upload(object,new Blob([bytes],{type:'application/pdf'}),{contentType:'application/pdf',upsert:false});
+    assert.ok(duplicate.error,'Duplicate uploads remain rejected');
+    for(const user of [staff,a,b]) {
+      assert.ok((await user.api.storage.from(BUCKET).download(object)).error,'Original bytes should only be available to admin');
+      assert.ok((await user.api.storage.from(BUCKET).createSignedUrl(object,60)).error,'Non-admin cannot generate a signed original URL');
+    }
+    const original=await admin.api.storage.from(BUCKET).download(object);
+    check(original.error,'Admin download preserves the original bytes');
+    assert.deepEqual(Buffer.from(await original.data.arrayBuffer()),bytes);
+  }
+  check((await service.from('invoices').update({superseded_by:fresh}).eq('id',revised)).error,'Retain rectification history');
+  for(const user of [staff,a]){
+    assert.ok((await user.api.rpc('list_invoice_period_documents',{p_invoice_id:fresh})).error,'Original period listing must be admin-only');
+    const copies=await user.api.rpc('list_invoice_period_safe_copies',{p_invoice_id:fresh});
+    check(copies.error,'Authorized fetch of historical copies');
+    assert.deepEqual(copies.data.map(r=>r.total),[123.45,111]);
+    assert.deepEqual(copies.data[0].energyPeriods,[[1,321,0.17,55]]);
+    assert.equal(copies.data[1].rectified,true);
+    assert.doesNotMatch(JSON.stringify(copies.data),/BANKING|object_path|original_filename|source_holder|superseded_by|tax_id/);
+  }
+  const adminPeriod=await admin.api.rpc('list_invoice_period_documents',{p_invoice_id:fresh});
+  check(adminPeriod.error,'Admin can still get originals for the whole period');
+  assert.equal(adminPeriod.data.length,2);
+  assert.ok((await b.api.rpc('list_invoice_period_safe_copies',{p_invoice_id:fresh})).error);
+  assert.ok((await anonymous.rpc('list_invoice_period_safe_copies',{p_invoice_id:fresh})).error);
+  pass('Real Storage: admin gets exact originals; staff/client get scoped copies; upload and duplicate recovery preserved');
+
   process.stdout.write('PR179 REAL LOCAL STORAGE API: '+recorded.length+' scenarios passed\n');
 }
 run().catch(error=>{
