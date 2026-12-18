@@ -1193,7 +1193,8 @@
   function syncBankInput(){
     const bank = $('#clientBankAccount');
     if (!bank) return;
-    bank.closest('label').hidden = !canManageBanking();
+    const label = bank.closest?.('label');
+    if (label) label.hidden = !canManageBanking();
     bank.disabled = !canManageBanking();
     if (!canManageBanking()) bank.value = '';
   }
