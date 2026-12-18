@@ -14,11 +14,21 @@ const annual=[1200,2400,3600];
  try{
   const c=await browser.newContext();await c.route('**/*',r=>r.abort());
   const p=await c.newPage();p.setDefaultTimeout(5000);const errors=[];p.on('pageerror',e=>errors.push(e.message));
-  await p.setContent('<!doctype html><meta charset="utf-8"><style>'+source('simulator-comparison.css')+'</style><button id="simuladorNav">Simulador</button><button id="settingsNav">Ajustes</button><div id="simuladorView"><div id="simulatorMount"></div></div><div id="settingsView"></div>');
+  await p.setContent('<!doctype html><meta charset="utf-8"><style>'+source('simulator-comparison.css')+'</style><button id="simuladorNav">Simulador</button><button id="settingsNav">Ajustes</button><div id="simuladorView"><div id="simulatorMount"></div></div><div id="settingsView"></div><div id="simSupplyGain" hidden><span id="simSupplyGainValue"></span></div>');
   await p.evaluate(()=>{
-   window.ibtCurrentProfile={id:'synthetic-admin',role:'admin',active:true};window.qa={reads:[],defer:false,seaDown:false,fenieDown:false};
+   window.ibtCurrentProfile={id:'synthetic-admin',role:'admin',active:true};window.qa={reads:[],defer:false,seaDown:false,fenieDown:false,saves:[],saved:[],offerExtra:[]};
+   if(!crypto.randomUUID){let seq=0;crypto.randomUUID=()=>'90000000-0000-4000-8000-'+String(++seq).padStart(12,'0');}
    window.ibtSupabase={
-    rpc:async(name)=>{
+    rpc:async(name,args)=>{
+     if(name==='get_internal_supply_commercial_fee')return {data:{ok:true,energy:{},power:{}}};
+     if(name==='save_fenie_simulation'){
+       qa.saves.push(structuredClone(args));
+       const d=args.p_input,amount=d.commissionRate===null?null:d.annualKwh*d.commissionRate/1000;
+       qa.saved.unshift({supply_id:args.p_supply_id,provider:'FENIE',input_snapshot:d,created_at:'2027-01-03T08:00:00Z',
+         result_snapshot:{annualGain:amount===null?{kind:'reference',min:7.2,max:28.8}:{kind:'entered_rate',min:amount,max:amount}}});
+       return {data:{ok:true,id:'synthetic-saved',created:true}};
+     }
+     if(name==='get_ebt_simulations')return {data:qa.saved.filter(x=>x.supply_id===args.p_supply_id)};
      if(name!=='get_sea_tariff_catalog')throw Error('unexpected RPC '+name);
      qa.reads.push(name);
      if(qa.seaDown)return {error:{message:'Offline'}};
@@ -27,21 +37,27 @@ const annual=[1200,2400,3600];
      return {data};
     },
     from:table=>{
+     if(table==='invoices'){
+       const q={then:(resolve,reject)=>Promise.resolve({data:[]}).then(resolve,reject)};
+       for(const key of ['select','eq','is','order','limit'])q[key]=()=>q;
+       return q;
+     }
      if(table==='fenie_variable_commission_estimates')return {select:()=>({order:async()=>({data:[
        {product:'2.0TD:Fijo Energético 1P',valid_from:'2027-01-01',valid_until:'2027-01-31',rate_min:'1',rate_max:'4',evidence_kind:'product_range',source_label:'Guía sintética'},
        {product:'3.0TD:Megavatio',valid_from:'2027-01-01',valid_until:'2027-01-31',rate_min:1.75,rate_max:1.75,evidence_kind:'product',source_label:'Guía sintética'}
      ]})})};
      if(table!=='fenie_fixed_tariff_versions')throw Error('unexpected table');
      return {select:()=>({order:async()=>{qa.reads.push(table);if(qa.fenieDown)return {error:{message:'Offline'}};return {data:[{
-      state:'active',effective_from:'2027-01-01',offers:[
+      id:'synthetic-fenie-version',state:'active',effective_from:'2027-01-01',offers:[
        {offer:'2.0TD:Fijo Energético 1P',until:'2027-12-31',power:[.1,.1],energy:[.14,.14,.14]},
-       {offer:'2.0TD:Fijo 3P',until:'2026-12-31',power:[0,0],energy:[0,0,0]}
+       {offer:'2.0TD:Fijo 3P',until:'2026-12-31',power:[0,0],energy:[0,0,0]},
+       ...qa.offerExtra
       ]
      }]};}})};
     }
    };
   });
-  for(const name of ['i18n','simulator-core','simulator-invoice-adapter','simulator-tariff-ui','simulator-sips-parser','simulator-documents-ui','simulator-fenie-catalog','simulator-fenie-scenario','simulator-best-offer','simulator-ui','simulator-fenie-ui'])await p.addScriptTag({content:source(name+'.js')});
+  for(const name of ['i18n','simulator-core','simulator-invoice-adapter','simulator-tariff-ui','simulator-sips-parser','simulator-documents-ui','simulator-fenie-catalog','simulator-fenie-scenario','simulator-best-offer','simulator-supply-gain','simulator-ui','simulator-fenie-ui'])await p.addScriptTag({content:source(name+'.js')});
   await p.click('#simuladorNav');
   const applied=await p.evaluate(rows=>IBTSimulator.applyPdfDraft({access:'2.0TD',days:30,cups:'ES0000000000000001AA',power:rows.slice(0,2),energy:rows.slice(2),from:'2026-11-01',to:'2026-12-01',
    sourceInvoices:[{invoiceNumber:'synthetic-1'}],complete:true}),current);
@@ -216,6 +232,62 @@ const annual=[1200,2400,3600];
   await p.selectOption('#simAccess','6.1TD');
   await p.selectOption('#simOffer','ABF 6P P0');
   assert.equal(await p.locator('#simRows input[id^="sim-energy-"][id$="-quantity"]').count(),6);
+  // Save Feníe only after an explicit calculation, with a specific tariff and
+  // linked CUPS, then read the internal gain with the same supply-card module.
+  await p.evaluate(()=>IBTSimulator.openForSupply({cups:'ES0000000000000001AA0F',supplyId:'synthetic-linked',tariff:'2.0TD',p1:4,p2:4}));
+  await p.waitForFunction(()=>document.getElementById('simInvoiceStatus').dataset.state==='empty');
+  await p.selectOption('#simProvider','FENIE');
+  await p.selectOption('#simOffer','2.0TD:Fijo Energético 1P');
+  await p.fill('#simDate',caseDate);
+  await p.selectOption('#simBasis','annual');
+  for(let i=0;i<annual.length;i++)await p.fill('#sim-energy-'+i+'-quantity',String(annual[i]));
+  assert.equal(await p.isDisabled('#simSave'),true);
+  assert.equal(await p.evaluate(()=>qa.saves.length),0);
+  const recalculate=async()=>{await p.click('#simCalculate');await p.waitForFunction(()=>!document.getElementById('simSave').disabled);};
+  const saveResult=async()=>{await p.click('#simSave');await p.waitForFunction(()=>document.getElementById('simMessage').textContent.includes('Disponible en la ficha'));};
+  await recalculate();
+  await saveResult();
+  await p.evaluate(()=>IBTSimulatorSupplyGain.load('synthetic-linked'));
+  assert.match(await p.textContent('#simSupplyGainValue'),/7,20.*28,80.*Estimación/);
+  await p.fill('#simFenieFeeTrialRate','8');
+  assert.equal(await p.isDisabled('#simSave'),true,'editing invalidates the previously validated save');
+  await recalculate();
+  await saveResult();
+  const write=await p.evaluate(()=>qa.saves.at(-1));
+  assert.equal(write.p_tariff_id,'synthetic-fenie-version');
+  assert.equal(write.p_supply_id,'synthetic-linked');
+  assert.equal(write.p_input.annualKwh,7200);
+  assert.equal(write.p_input.commissionRate,8);
+  assert.equal('powerFee' in write.p_input,false);
+  await p.evaluate(()=>IBTSimulatorSupplyGain.load('synthetic-linked'));
+  assert.match(await p.textContent('#simSupplyGainValue'),/^57,60.*Comisión introducida/);
+  await p.evaluate(()=>IBTSimulatorSupplyGain.load('synthetic-other'));
+  assert.match(await p.textContent('#simSupplyGainValue'),/Sin simulaciones/);
+
+  await p.evaluate(()=>qa.offerExtra=[{offer:'3.0TD:Energético Comercial',until:'2027-01-31',power:Array(6).fill(.1),energy:[.12,.14]}]);
+  await p.selectOption('#simAccess','3.0TD');
+  await p.selectOption('#simOffer','3.0TD:Energético Comercial');
+  await p.fill('#simDate',caseDate);
+  await p.fill('#simFenieFeeTrialRate','2');
+  await p.click('#simCalculate');
+  await p.evaluate(()=>IBTFenieTariffs.refresh());
+  await p.fill('#fenieDate',caseDate);
+  await p.fill('#fenieDays','365');
+  await p.fill('#fenieAnnual','3600');
+  for(let i=0;i<6;i++)await p.fill('#feniePower'+i,'20');
+  await p.fill('#fenieEnergy0','1000');await p.fill('#fenieEnergy1','2600');
+  await p.check('#fenieBands');
+  await p.click('#fenieCalculate');
+  assert.equal(await p.isDisabled('#fenieSaveScenario'),false);
+  await p.click('#fenieSaveScenario');
+  await p.waitForFunction(()=>document.getElementById('fenieResult').textContent.includes('Simulación Feníe guardada'));
+  const twoBands=await p.evaluate(()=>qa.saves.at(-1).p_input);
+  assert.deepEqual(twoBands.energy,[1000,2600]);assert.equal(twoBands.annualBasis,'bands');
+  await p.fill('#fenieEnergy1','2800');
+  assert.equal(await p.isDisabled('#fenieSaveScenario'),true);
+  await p.click('#fenieCalculate');
+  assert.match(await p.textContent('#fenieResult'),/no coincide con el consumo anual/);
+  assert.equal(await p.evaluate(()=>qa.saves.length),3);
   assert.deepEqual(errors,[]);
   console.log('PASS Feníe selection, annual SEA/Feníe ranking, invoice unit prices, and stale-result isolation.');
  }finally{await browser.close();}

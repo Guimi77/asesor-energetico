@@ -38,7 +38,8 @@ const migrations = [
   'supabase/migrations/20261210153500_private_ebt_possible_clients.sql',
   'supabase/migrations/20261216135239_private_fenie_fixed_tariffs.sql',
   'supabase/migrations/20261216143125_extend_private_sea_p0_catalog.sql',
-  'supabase/migrations/20261217082118_private_fenie_variable_estimates.sql'
+  'supabase/migrations/20261217082118_private_fenie_variable_estimates.sql',
+  'supabase/migrations/20261218085421_private_fenie_simulations.sql'
 ];
 const db = new Client({ connectionString });
 let tariffId, savedId, failed = 0, passed = 0;
@@ -166,6 +167,66 @@ const register = (id = savedId, cups = '') => rpc('register_ebt_possible_client'
       assert.deepEqual((await read()).rows.map(v=>v.state),['active']);
       for(const role of ['client','inactive','missing']){await actor(role);assert.equal((await read()).rowCount,0);}
       await actor('anon');await denied(read);
+    });
+    await check('Feníe saves verified versions and commission separately, with linked internal history', async () => {
+      const offerList=fenieCatalog.products.map(product=>({...fenieScenario.stored(fenieParser.parsePage(fenieFixture({product}))),until:'2027-01-31'}));
+      const nextOffers=offerList.map(offer=>({...offer,until:'2027-02-28'}));
+      const supply='40000000-0000-4000-8000-000000000001',cups='ES0000000000000001AA0F';
+      const otherSupply='40000000-0000-4000-8000-000000000002';
+      const product='2.0TD:Fijo Energético 1P';
+      await actor('admin');
+      const insert = async (date,list) => (await db.query('insert into public.fenie_fixed_tariff_versions(effective_from,offers) values ($1,$2) returning id',[date,JSON.stringify(list)])).rows[0].id;
+      const version=await insert('2027-01-01',offerList),next=await insert('2027-02-01',nextOffers);
+      await db.query("update public.fenie_fixed_tariff_versions set state='active' where id=$1",[version]);
+      await db.query('reset role');
+      await db.query("insert into public.fenie_variable_commission_estimates values ($1,'2027-01-01','2027-01-31',2,5,'product_range','fixture')",[product]);
+      const input={product,date:'2027-01-02',days:30,power:[4,5],energy:[100,200,300],current:200,commissionRate:8,
+        annualKwh:4000,annualBasis:'supplement',eligibleAnnualKwh:4000,p3Share:.4,publicCharging:false,commercialBreakdownVerified:false};
+      const use=(change={},key=randomUUID(),id=supply,c=cups,v=version)=>rpc('save_fenie_simulation',[key,id,c,v,{...input,...change}]);
+      for(const role of ['anon','client','inactive','missing']){
+        await actor(role);await denied(use);await denied(()=>rpc('get_ebt_simulations',[supply]));
+      }
+      await actor('staff');
+      for(const role of ['staff','admin']){await actor(role);await denied(()=>db.query('select * from private.fenie_simulations'));}
+      await actor('staff');
+      assert.equal((await use({},randomUUID(),supply,'ES0000000000000002AA0F')).reason,'cups_supply_mismatch');
+      assert.equal((await use({},randomUUID(),null)).reason,'cups_already_exists_link_supply');
+      assert.equal((await use({commissionRate:'8'})).reason,'invalid_numeric_input');
+      assert.equal((await use({annualBasis:'accredited'})).reason,'invalid_annual_basis');
+      assert.equal((await use({date:'2027-02-01'})).reason,'tariff_not_in_force');
+      assert.equal((await use({eligibleAnnualKwh:10001})).reason,'offer_not_applicable');
+      assert.equal((await use({power:[4,16]})).reason,'offer_not_applicable');
+      assert.equal((await use({powerFee:123})).reason,'invalid_request');
+      assert.equal((await use({},randomUUID(),supply,cups,next)).reason,'tariff_changed');
+      const key=randomUUID();
+      const saved=await use({},key);assert.equal(saved.created,true);
+      assert.deepEqual(await use({},key),{ok:true,id:saved.id,created:false});
+      assert.equal((await use({commissionRate:9},key)).reason,'idempotency_conflict');
+      const estimate=await use({commissionRate:null});assert.equal(estimate.created,true);
+      const zero=await use({commissionRate:0});assert.equal(zero.created,true);
+      const noAnnual=await use({annualKwh:null,annualBasis:null});assert.equal(noAnnual.created,true);
+      const twoBands=await use({product:'3.0TD:Energético Comercial',power:Array(6).fill(20),
+        energy:[1000,3000],days:365,annualBasis:'bands',commercialBreakdownVerified:true});
+      assert.equal(twoBands.created,true);
+      assert.equal((await use({product:'3.0TD:Energético Descanso',power:Array(6).fill(20),energy:[1000,3000]})).reason,'offer_not_applicable');
+      const rows=await rpc('get_ebt_simulations',[supply]);
+      assert.equal(rows.length,5);assert.ok(rows.every(o=>o.provider==='FENIE'&&o.supply_id===supply));
+      const byId=id=>rows.find(o=>o.id===id);
+      assert.equal(byId(saved.id).tariff_snapshot.id,version);
+      assert.deepEqual(byId(saved.id).result_snapshot.annualGain,{kind:'entered_rate',min:32,max:32});
+      assert.deepEqual(byId(estimate.id).result_snapshot.annualGain,{kind:'reference',min:8,max:20,
+        referenceKind:'product_range',source:'fixture',validUntil:'2027-01-31'});
+      assert.equal(byId(saved.id).result_snapshot.powerCost,byId(estimate.id).result_snapshot.powerCost);
+      assert.ok(Math.abs(byId(saved.id).result_snapshot.energyCost-byId(estimate.id).result_snapshot.energyCost-4.8)<1e-10);
+      assert.equal(byId(zero.id).result_snapshot.annualGain.max,0);
+      assert.equal(byId(noAnnual.id).result_snapshot.annualGain,null);
+      assert.deepEqual(byId(twoBands.id).result_snapshot.annualGain,{kind:'entered_rate',min:32,max:32});
+      assert.deepEqual(await rpc('get_ebt_simulations',[otherSupply]),[]);
+      assert.ok((await rpc('get_ebt_simulations',[null])).some(o=>o.id===savedId&&o.provider===undefined));
+      await actor('admin');
+      await db.query("update public.fenie_fixed_tariff_versions set state='active' where id=$1",[next]);
+      assert.equal((await use({date:'2027-02-01'})).reason,'tariff_changed');
+      assert.equal((await use({date:'2027-02-01'},randomUUID(),supply,cups,next)).ok,true);
     });
     await check('admin and staff read catalog and save pending_review without direct private access', async () => {
       for (const name of ['admin','staff']) {
