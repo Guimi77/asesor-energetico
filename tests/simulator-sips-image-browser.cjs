@@ -121,12 +121,41 @@ const modules=['i18n.js','simulator-core.js','simulator-sips-parser.js','simulat
   await apply.waitFor({state:'visible',timeout:15000});
   assert.equal(await sum(),'');
   await apply.click();assert.equal(await sum(),'6912');
+  // A real Ctrl+V goes to whatever was last focused, not the hovered button.
+  await c.grantPermissions(['clipboard-write'],{origin});
+  const clipboardImage=()=>p.evaluate(async data=>{
+   const bytes=Uint8Array.from(atob(data),c=>c.charCodeAt(0));
+   await navigator.clipboard.write([new ClipboardItem({'image/png':new Blob([bytes],{type:'image/png'})})]);
+  },two);
+  const zone=p.locator('#simSipsCapture');
+  let pasteOpenedPicker=false;
+  p.on('filechooser',()=>{pasteOpenedPicker=true;});
+  await p.locator('#simuladorNav').focus();
+  await zone.hover();
+  await clipboardImage();
+  await p.keyboard.press('Control+v');
+  assert.notEqual(await p.textContent("#simSipsStatus"),"", "native paste must reach the hovered capture reader");
+  await apply.waitFor({state:'visible',timeout:15000});
+  assert.equal(await p.evaluate(()=>document.activeElement.id),'simuladorNav');
+  assert.equal(pasteOpenedPicker,false,'hover-only paste must not open the file chooser');
+  await apply.click();
+
+  await p.locator('#simSipsP1').focus();
+  await zone.hover();
+  assert.equal(await paste('#simSipsP1',null),true,'hover must not intercept ordinary text');
+  await clipboardImage();
+  await p.keyboard.press('Control+v');
+  assert.notEqual(await p.textContent("#simSipsStatus"),"", "native paste must reach the hovered capture reader");
+  await apply.waitFor({state:'visible',timeout:15000});
+  assert.equal(await p.evaluate(()=>document.activeElement.id),'simSipsP1');
+  assert.equal(await sum(),'6912');
+  assert.equal(pasteOpenedPicker,false);
   for(const width of [1440,390,320]){
    await p.setViewportSize({width,height:900});
    assert.equal(await p.locator('#simSipsSection').evaluate(el=>el.scrollWidth<=el.clientWidth),true);
   }
   assert.ok(requests.length>0&&requests.every(x=>known.has(x)));
   assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);
-  console.log('PASS local SEA OCR via file input and drag, cross-tariff rejection, no image network, responsive.');
+  console.log('PASS local SEA OCR via file input, drag and native hover paste; no file dialog, no image network, responsive.');
  }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
 })().catch(error=>{console.error(error);process.exitCode=1;});
