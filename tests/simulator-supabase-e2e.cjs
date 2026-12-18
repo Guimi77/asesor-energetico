@@ -363,6 +363,8 @@ async function snapshot() {
     await page.evaluate(id=>window.IBTSimulator.openForSupply({
       cups:'ES0000000000000001AA0F',supplyId:id,tariff:'2.0TD',p1:4,p2:4}),gainSupplyId);
     await page.waitForFunction(()=>document.getElementById('simDays').value==='30');
+    await page.selectOption('#simMode','compare');
+    await page.selectOption('#simPriceSource','catalog');
     await page.selectOption('#simBasis','annual');
     await page.selectOption('#simOffer','ABF 3P 15');
     await page.fill('#simDate','2026-12-10');
@@ -371,7 +373,9 @@ async function snapshot() {
         await page.fill('#sim-'+kind+'-'+i+'-'+key,String(rows[i][j]));
     }
     await page.click('#simCalculate');
-    await page.waitForFunction(()=>!document.getElementById('simSave').disabled);
+    await page.waitForFunction(()=>document.getElementById('simulatorMount').dataset.calculationState==='validated')
+      .catch(async error=>{throw Error('Linked annual setup did not validate: '+await page.textContent('#simMessage'),{cause:error});});
+    assert.equal(await page.isDisabled('#simSave'),false);
     await page.click('#simSave');
     await page.waitForFunction(()=>document.getElementById('simMessage').textContent.includes('independiente'));
     await page.evaluate(id=>window.IBTSimulatorSupplyGain.load(id),gainSupplyId);
