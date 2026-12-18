@@ -35,9 +35,18 @@ async function readCapture(files){
  $('simSipsCapture').setAttribute('aria-busy','true');
  status('Leyendo la captura en este navegador…');
  try{
+   const stillCurrent=()=>!controller.signal.aborted&&allowed()&&expected.stamp===captureScope().stamp;
    const result=await root.EBTSipsImage.read(files[0],{signal:controller.signal});
-   if(controller.signal.aborted||!allowed()||expected.stamp!==captureScope().stamp)return;
-   const data=parser().seaCapture(result,expected);
+   if(!stillCurrent())return;
+   let data;
+   try{data=parser().seaCapture(result,expected);}
+   catch(error){
+     if(error.code!=='SIPS_OCR_INCOMPLETE')throw error;
+     status('Revisando la captura con más contraste…');
+     const retry=await root.EBTSipsImage.read(files[0],{signal:controller.signal,enhanced:true});
+     if(!stillCurrent())return;
+     data=parser().seaCapture(retry,expected);
+   }
    pendingCapture={data,stamp:expected.stamp};
    const show=n=>n.toLocaleString('es-ES',{maximumFractionDigits:6});
    status(data.energy.map((q,i)=>'P'+(i+1)+': '+show(q)).join(' · ')+' · Total: '+show(data.total)+' kWh. Confirma que son consumos anuales de este suministro.');

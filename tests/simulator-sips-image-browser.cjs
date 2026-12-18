@@ -9,11 +9,19 @@ const known=new Set(['tesseract.min.js','worker.min.js','tesseract-core-lstm.was
 const modules=['i18n.js','simulator-core.js','simulator-sips-parser.js','simulator-sips-image.js','simulator-documents-ui.js','simulator-ui.js'];
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.EBT_CHROMIUM_PATH||undefined,headless:true});
+ let simulateIncompleteReading=false;
  const server=http.createServer((request,response)=>{
   const asset=new URL(request.url,'http://127.0.0.1').pathname.slice(1);
   if(['simulator-sips-ocr-frame.html','simulator-sips-ocr-engine.js'].includes(asset)){
    response.setHeader('content-type',asset.endsWith('.js')?'application/javascript':'text/html');
-   return response.end(source(asset));
+   const script=source(asset);
+   // Simulate one browser producing incomplete OCR tokens, then exercise the
+   // real retry read of the same pixels through the isolated frame.
+   if(asset==='simulator-sips-ocr-engine.js'&&simulateIncompleteReading){
+    return response.end(script.replace('return {text:data.text,words:data.words};',
+      "if(!enhanced)return {text:'Consumo (kWh)\\nP1 10300',words:[]};return {text:data.text,words:data.words};"));
+   }
+   return response.end(script);
   }
   response.setHeader('content-type','text/html');
   response.end('<!doctype html><meta charset="utf-8"><style>'+source('simulator-comparison.css')+'</style><button id="simuladorNav">Simulador</button><div id="simuladorView"><div id="simulatorMount"></div></div>');
@@ -82,6 +90,15 @@ const modules=['i18n.js','simulator-core.js','simulator-sips-parser.js','simulat
   },three);
   await apply.waitFor({state:'visible',timeout:12000}).catch(async e=>{console.error(await p.textContent('#simSipsStatus'),requests,unexpected,errors);throw e;});await apply.click();
   assert.equal(await sum(),'87600');assert.equal(await p.inputValue('#simSipsP6'),'35000');
+  simulateIncompleteReading=true;
+  const beforeRetry=requests.length;
+  await upload(three);
+  await apply.waitFor({state:'visible',timeout:24000});
+  assert.equal(await sum(),'87600','the preview must not modify annual consumption');
+  assert.equal(requests.length-beforeRetry,8,'initial OCR and retry use only the pinned public assets');
+  await apply.click();
+  for(const [i,n] of [10300,11200,12000,14100,5000,35000].entries())
+   assert.equal(await p.inputValue('#simSipsP'+(i+1)),String(n));
   for(const width of [1440,390,320]){
    await p.setViewportSize({width,height:900});
    assert.equal(await p.locator('#simSipsSection').evaluate(el=>el.scrollWidth<=el.clientWidth),true);
