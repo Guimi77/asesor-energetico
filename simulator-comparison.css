@@ -164,3 +164,17 @@
 #simulatorMount .sim-fenie-totals dd {font-weight:750;margin:4px 0 0}
 @media(max-width:700px){#simulatorMount .sim-fenie-totals{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
+
+
+#simulatorMount .sim-sips-capture{min-width:0;display:grid;align-content:center;justify-items:center;gap:3px;white-space:normal;border:1px dashed #539398;background:#f0f8f8;color:#164e53;padding:6px;min-height:44px;text-align:center}
+#simulatorMount .sim-sips-capture small{font-weight:400}
+#simulatorMount .sim-sips-capture:is(:hover,.is-dragover){background:#dceeee;border-color:#1b7279}
+#simSipsStatus:empty{display:none}
+@media(min-width:1000px){
+ #simulatorMount .sim-sips-fields[data-periods="3"]{grid-template-columns:repeat(5,minmax(75px,1fr)) minmax(132px,1.15fr)}
+ #simulatorMount .sim-sips-fields[data-periods="6"]{grid-template-columns:repeat(5,minmax(75px,1fr))}
+ #simulatorMount .sim-sips-fields[data-periods="6"] .sim-sips-capture{grid-column:span 2}
+}
+@media(max-width:999px){
+ #simulatorMount .sim-sips-fields .sim-sips-capture{grid-column:1/-1}
+}

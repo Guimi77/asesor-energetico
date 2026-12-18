@@ -83,6 +83,16 @@ jobs:
       - run: node tests/simulator-best-offer-browser.cjs
       - run: node tests/simulator-seasonal-reference-browser.cjs
       - run: node tests/simulator-fenie-single-fee-browser.cjs
+      - name: Read synthetic SEA screenshots with the pinned browser OCR engine
+        env:
+          EBT_SIPS_OCR_ASSETS: ${{ runner.temp }}/sips-ocr-vendor
+        run: |
+          mkdir -p "$EBT_SIPS_OCR_ASSETS"
+          curl -fsSL --retry 2 https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js -o "$EBT_SIPS_OCR_ASSETS/tesseract.min.js"
+          curl -fsSL --retry 2 https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js -o "$EBT_SIPS_OCR_ASSETS/worker.min.js"
+          curl -fsSL --retry 2 https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1/tesseract-core-lstm.wasm.js -o "$EBT_SIPS_OCR_ASSETS/tesseract-core-lstm.wasm.js"
+          curl -fsSL --retry 2 https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng@1.0.0/4.0.0_best_int/eng.traineddata.gz -o "$EBT_SIPS_OCR_ASSETS/eng.traineddata.gz"
+          node tests/simulator-sips-image-browser.cjs
   postgres-roles:
     runs-on: ubuntu-latest
     timeout-minutes: 10

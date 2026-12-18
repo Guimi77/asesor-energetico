@@ -6,12 +6,58 @@ const allowed=()=>['admin','staff'].includes(root.ibtCurrentProfile?.role)&&root
 const parser=()=>root.EBTSipsParser;
 const ctx=options=>root.IBTSimulator.reportContext(options);
 const session=()=>JSON.stringify([root.ibtCurrentProfile?.id,root.ibtCurrentProfile?.role,root.ibtCurrentProfile?.active]);
-let epoch=0,rawText='',uiRevision=0;
+let epoch=0,rawText='',uiRevision=0,captureController=null,pendingCapture=null;
 function status(s){if($('simSipsStatus'))$('simSipsStatus').textContent=s;}
 function cancel(){epoch++;}
-function clear(){cancel();rawText='';uiRevision++;if($('simSipsRaw'))$('simSipsRaw').value='';}
+function clear(){cancel();clearCapture();rawText='';uiRevision++;if($('simSipsRaw'))$('simSipsRaw').value='';}
 function scope(){let c;try{c=ctx();}catch{return session();}return session()+'|'+c.identity.cups+'|'+c.quote.input.access;}
 function touch(){uiRevision++;}
+function clearCapture(){
+ captureController?.abort();captureController=null;pendingCapture=null;
+ if($('simSipsApplyCapture'))$('simSipsApplyCapture').hidden=true;
+ $('simSipsCapture')?.removeAttribute('aria-busy');
+ status('');
+}
+function captureScope(){
+ const access=$('simAccess')?.value;
+ return {stamp:scope()+'|'+$('simSipsAccess')?.value,access,cups:root.IBTSimulator.context().cups};
+}
+async function readCapture(files){
+ if(!allowed())return;
+ clearCapture();
+ if(files.length!==1){status('Selecciona una sola captura PNG, JPG o WebP.');return;}
+ if(!root.EBTSipsImage?.read){status('Recarga la app para activar el lector de capturas.');return;}
+ const expected=captureScope();
+ if(!['2.0TD','3.0TD'].includes(expected.access)||$('simSipsAccess').value!==expected.access){
+   status('Selecciona la misma tarifa 2.0TD o 3.0TD en el simulador y en consumos anuales.');return;
+ }
+ const controller=new AbortController();captureController=controller;
+ $('simSipsCapture').setAttribute('aria-busy','true');
+ status('Leyendo la captura en este navegador…');
+ try{
+   const result=await root.EBTSipsImage.read(files[0],{signal:controller.signal});
+   if(controller.signal.aborted||!allowed()||expected.stamp!==captureScope().stamp)return;
+   const data=parser().seaCapture(result,expected);
+   pendingCapture={data,stamp:expected.stamp};
+   const show=n=>n.toLocaleString('es-ES',{maximumFractionDigits:6});
+   status(data.energy.map((q,i)=>'P'+(i+1)+': '+show(q)).join(' · ')+' · Total: '+show(data.total)+' kWh. Confirma que son consumos anuales de este suministro.');
+   $('simSipsApplyCapture').hidden=false;
+ }catch(error){if(!controller.signal.aborted&&allowed()&&expected.stamp===captureScope().stamp)status(error.message||'No se pudo leer la captura.');}
+ finally{
+   if(captureController===controller){captureController=null;$('simSipsCapture')?.removeAttribute('aria-busy');}
+ }
+}
+function applyCapture(){
+ const read=pendingCapture;
+ if(!allowed()||!read||read.stamp!==captureScope().stamp){clearCapture();return;}
+ clearCapture();cancel();touch();
+ const {data}=read;
+ for(let i=0;i<6;i++)$('simSipsP'+(i+1)).value=i<data.energy.length?String(data.energy[i]).replace('.',','):'';
+ $('simSipsTotal').value=String(data.total).replace('.',',');
+ updateSipsTotal();
+ root.IBTSimulator.setManualAnnual(data);
+ status('Consumos anuales aplicados a la simulación. No se ha modificado la factura.');
+}
 function attachImage(){if(allowed())mount();}
 function numeric(value){
  const s=String(value??'').trim();
@@ -22,13 +68,15 @@ function numeric(value){
 function updateSipsTotal(){
  const access=$('simSipsAccess').value||$('simAccess').value;
  const n=root.EBTSimulatorCore.periods[access]?.[1]||6;
+ $('simSipsFields').dataset.periods=String(n);
+ $('simSipsCapture').hidden=!['2.0TD','3.0TD'].includes(access);
  for(let i=0;i<6;i++)$('simSipsP'+(i+1)).closest('label').hidden=i>=n;
  const energy=Array.from({length:n},(_,i)=>numeric($('simSipsP'+(i+1)).value));
  return {access,energy,total:energy.every(v=>typeof v==='number'&&Number.isFinite(v)&&v>=0)?Math.round(energy.reduce((a,b)=>a+b,0)*1e6)/1e6:null};
 }
 function applyManual(event){
  if(!allowed())return;
- cancel();touch();
+ clearCapture();cancel();touch();
  const data=updateSipsTotal();
  if(/^simSipsP[1-6]$/.test(event.target.id))$('simSipsTotal').value=data.total===null?'':String(data.total).replace('.',',');
  const total=numeric($('simSipsTotal').value);
@@ -68,7 +116,11 @@ function mount(){
  const section=document.createElement('section');section.className='sim-client-tools';
  section.innerHTML='<div id="simSipsSection"><h3 class="sim-annual-heading">CONSUMOS ANUALES</h3><div id="simSipsFields" class="sim-sips-fields"><label>Tarifa<select id="simSipsAccess"><option>2.0TD</option><option>3.0TD</option><option>6.1TD</option><option>3.0TDVE</option></select></label>'
  +Array.from({length:6},(_,i)=>'<label>P'+(i+1)+' (kWh/año)<input id="simSipsP'+(i+1)+'" inputmode="decimal" placeholder="Sin dato"></label>').join('')
- +'<label>Total (kWh/año)<input id="simSipsTotal" inputmode="decimal" placeholder="Sin dato"></label></div></div>';
+ +'<label>Total (kWh/año)<input id="simSipsTotal" inputmode="decimal" placeholder="Sin dato"></label>'
+ +'<button id="simSipsCapture" type="button" class="secondary sim-sips-capture" aria-controls="simSipsCaptureFile" aria-describedby="simSipsStatus"><strong>Leer captura SIPS</strong><small>Arrastra o selecciona</small></button></div>'
+ +'<input type="file" id="simSipsCaptureFile" accept="image/png,image/jpeg,image/webp" hidden>'
+ +'<p id="simSipsStatus" class="sim-note" role="status" aria-live="polite"></p>'
+ +'<button id="simSipsApplyCapture" type="button" class="primary" hidden>Aplicar consumos anuales</button></div>';
  $('simRows').before(section);
  const docs=document.createElement('section');docs.className='sim-client-tools';docs.id='simClientDocuments';
  docs.innerHTML='<div class="sim-client-doc-head"><h3>Documentos para el cliente</h3><label>Oferta v\u00e1lida hasta (opcional)<input id="simClientValidUntil" type="date"></label></div>'
@@ -77,6 +129,16 @@ function mount(){
  $('simMessage').before(docs);
  $('simSipsAccess').value=$('simAccess').value;
  $('simSipsFields').addEventListener('input',applyManual);
+ const zone=$('simSipsCapture'),file=$('simSipsCaptureFile');
+ zone.addEventListener('click',()=>file.click());
+ file.addEventListener('change',()=>{const files=[...file.files];file.value='';if(files.length)void readCapture(files);});
+ for(const type of ['dragenter','dragover'])zone.addEventListener(type,event=>{event.preventDefault();event.stopPropagation();zone.classList.add('is-dragover');});
+ zone.addEventListener('dragleave',()=>zone.classList.remove('is-dragover'));
+ zone.addEventListener('drop',event=>{
+   event.preventDefault();event.stopPropagation();zone.classList.remove('is-dragover');
+   void readCapture([...(event.dataTransfer?.files??[])]);
+ });
+ $('simSipsApplyCapture').addEventListener('click',applyCapture);
  $('simAccess').addEventListener('change',()=>{for(const el of $('simSipsFields').querySelectorAll('input'))el.value='';$('simSipsAccess').value=$('simAccess').value;applyManual({target:$('simSipsAccess')});});
  $('simClientValidUntil').oninput=touch;
  $('simComparePdf').onclick=()=>void exportPdf('comparison');$('simPricesPdf').onclick=()=>void exportPdf('prices');
