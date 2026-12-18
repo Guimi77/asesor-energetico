@@ -30,9 +30,16 @@
   ['dragenter','dragover'].forEach(type=>zone.addEventListener(type,e=>{stop(e);zone.classList.add('drag')},true));
   zone.addEventListener('dragleave',e=>{stop(e);zone.classList.remove('drag')},true);
   zone.addEventListener('drop',e=>{
+    const transfer=e.dataTransfer;
+    if(!transfer)return;
+    // Leave directories (including mixed drops) to the recursive folder reader.
+    if([...(transfer.items||[])].some(item=>item.webkitGetAsEntry?.()?.isDirectory))return;
     stop(e);zone.classList.remove('drag');
-    const files=[...e.dataTransfer.files].filter(f=>f.name.toLowerCase().endsWith('.pdf'));
+    const files=[...transfer.files].filter(f=>f.name.toLowerCase().endsWith('.pdf'));
     if(!files.length)return;
+    // The synthetic change is the sole entry point. stopPropagation alone
+    // still lets the native drop listeners on this same element save again.
+    e.stopImmediatePropagation();
     const dt=new DataTransfer();files.forEach(f=>dt.items.add(f));input.files=dt.files;
     input.dispatchEvent(new Event('change',{bubbles:true}));
   },true);

@@ -124,12 +124,12 @@
    const period=inv=>inv?.validation_status==='valid'&&!inv.superseded_by&&inv.tariff==='3.0TD'&&
      sourcePeriod({billingStart:inv.billing_start,billingEnd:inv.billing_end,billingDays:inv.billing_days});
    const base=period(anchor);
-   if(!base||!anchor.retailer||!anchor.contract_type)return [];
+   if(!base||!anchor.retailer||!anchor.contract_type||!String(anchor.contract_number??'').trim())return [];
    return (invoices||[]).filter(inv=>{
      const span=period(inv);
      return inv.id&&inv.id!==anchor.id&&span&&span.endExclusiveMs<=base.startMs&&
        base.endExclusiveMs-span.endExclusiveMs<=366*MS&&inv.retailer===anchor.retailer&&
-       inv.contract_type===anchor.contract_type&&(inv.contract_number??null)===(anchor.contract_number??null);
+       inv.contract_type===anchor.contract_type&&inv.contract_number===anchor.contract_number;
    }).sort((a,b)=>b.billing_end.localeCompare(a.billing_end)||b.billing_start.localeCompare(a.billing_start));
  }
  function seasonalEnergyReferences(candidates,rows,periods){

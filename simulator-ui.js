@@ -572,7 +572,7 @@
    text('simBestStatus',(row.provider==='FENIE'?'Feníe':'SEA')+' · '+row.name+' seleccionada. Total anual estimado: '+eur(row.total)+'.'+
      (row.seaFeesDefaulted?' Los FEE que faltaban se han dejado a cero para esta simulación.':''));
  }
- async function seasonalRankingReferences(data){
+ async function seasonalRankingReferences(data,request){
    const anchor=invoices[0],adapter=window.EBTSimulatorInvoiceAdapter;
    if(data.newSupply||data.access!=='3.0TD'||!supply?.supplyId||!anchor||
      reportInvoice?.historyAnchorId!==anchor.id||selected.length!==1||selected[0]!==anchor.id)return [];
@@ -582,9 +582,23 @@
    const needed=data.energy.flatMap((row,i)=>annual[i]>0&&row.currentPrice===null&&
      reportInvoice.energy[i]?.quantity===0&&reportInvoice.energy[i]?.currentCost===0?[i+1]:[]);
    if(!needed.length)return [];
-   const candidates=adapter.seasonalReferenceCandidates(anchor,invoices);
+   const db=window.ibtSupabase;
+   const supplyId=supply.supplyId;
+   const earliest=new Date(Date.parse(anchor.billing_end+'T00:00:00Z')-366*86400000).toISOString().slice(0,10);
+   const scoped=invoices.filter(inv=>inv.id===anchor.id||inv.tariff==='3.0TD'&&
+     inv.billing_end>=earliest&&inv.billing_end<=anchor.billing_start);
+   if(scoped.length<2)return [];
+   const matches=await db.from('invoices')
+     .select('id,retailer,contract_type,contract_number').eq('supply_id',supplyId)
+     .eq('validation_status','valid').is('superseded_by',null).in('id',scoped.map(inv=>inv.id));
+   if(request!==rankingRequest||!roleOK()||supply?.supplyId!==supplyId)return [];
+   if(matches.error||!Array.isArray(matches.data))throw Error('Historical contract references unavailable');
+   const fields=new Map(matches.data.map(row=>[row.id,row]));
+   if(!fields.has(anchor.id))return [];
+   const compatible=inv=>({...inv,...fields.get(inv.id)});
+   const candidates=adapter.seasonalReferenceCandidates(compatible(anchor),scoped.filter(inv=>fields.has(inv.id)).map(compatible));
    if(!candidates.length)return [];
-   const {data:details,error}=await window.ibtSupabase.from('invoice_energy_periods')
+   const {data:details,error}=await db.from('invoice_energy_periods')
      .select('invoice_id,period,consumption_kwh,energy_cost_eur').in('invoice_id',candidates.map(inv=>inv.id));
    if(error||!Array.isArray(details))throw Error('Historical energy prices unavailable');
    return adapter.seasonalEnergyReferences(candidates,details,needed);
@@ -604,7 +618,7 @@
        return data;
      }));
      const [sea,fenie,history]=await Promise.allSettled([fetchCatalog(window.IBTSeaTariffs),fetchCatalog(window.IBTFenieTariffs),
-       withCatalogTimeout(seasonalRankingReferences(data))]);
+       withCatalogTimeout(seasonalRankingReferences(data,request))]);
      if(request!==rankingRequest||!roleOK()||!button.isConnected)return;
      const unavailable=[...(sea.status==='rejected'?['SEA']:[]),...(fenie.status==='rejected'?['Feníe']:[])];
      if(unavailable.length===2)throw Error('No se pudieron consultar los catálogos de SEA y Feníe. Vuelve a probar.');
@@ -1023,7 +1037,7 @@
    if(!roleOK()||!id||!window.ibtSupabase){const message='Suministro sin identificador central, no se puede precargar histórico.';invoiceStatus('blocked',message);msg(message);return;}
    try{
      const {data,error}=await window.ibtSupabase.from('invoices')
-       .select('id,invoice_number,billing_start,billing_end,billing_days,tariff,validation_status,superseded_by,retailer,contract_type,contract_number,consumption_kwh,energy_cost_eur,power_cost_eur,source_holder_name,source_supply_address')
+       .select('id,invoice_number,billing_start,billing_end,billing_days,tariff,validation_status,superseded_by,consumption_kwh,energy_cost_eur,power_cost_eur,source_holder_name,source_supply_address')
        .eq('supply_id',id).eq('validation_status','valid').is('superseded_by',null)
        .order('billing_end',{ascending:false,nullsFirst:false})
        .order('billing_start',{ascending:false,nullsFirst:false}).order('id',{ascending:false}).limit(150);

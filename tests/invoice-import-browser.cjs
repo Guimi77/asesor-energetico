@@ -8,6 +8,15 @@ vm.runInNewContext(fixtureSource.slice(fixtureSource.indexOf('const label='),fix
 const base=ctx.fixture.pages[0];
 const withId=(cups,invoice='SYNTH-GUARANTEE-001')=>[base.map(line=>line.replace(/ES0000000000000000AA/g,cups).replace(/SYNTH-GUARANTEE-001/g,invoice).replace('EMPRESA SINTETICA','EMPRESA <Molí> & TEST')),[],[],['ANEXO SINTÉTICO']];
 const pages=[withId('ES0000000000000000AA'),withId('ES0000000000000001AA'),[['FORMATO SINTÉTICO NO COMPATIBLE']]];
+const billingFixture=(id,month)=>[[...base.map(line=>
+  line.replace('Factura Nº: SYNTH-GUARANTEE-001','Factura Nº: '+id)
+    .replace('01/11/2026 - 10/11/2026','01/'+month+'/2026 - 10/'+month+'/2026')),
+  'ANEXO SINTÉTICO']];
+for(const [id,month] of [['SYNTH-FENIE-009','09'],['SYNTH-FENIE-008','08']]){
+  const pagesForBill=billingFixture(id,month);
+  pagesForBill[0].unshift('Datos Factura Nueva Empresa');
+  pages.push(pagesForBill);
+}
 function asTestScript(file){
  return '(function(){const pdfjsLib=window.testPdfJs;\n'+source(file).replace(/^import[^\n]*\n/gm,'').replace(/^pdfjsLib\.GlobalWorkerOptions[^\n]*\n/gm,'')+'\n})();';
 }
@@ -38,6 +47,7 @@ function asTestScript(file){
   },pages);
   for(const name of ['pdf-text-normalizer.js','invoice-supersession.js','reading-status.js','fenie-parser.js','i18n.js'])
     await p.addScriptTag({content:source(name)});
+  await p.addScriptTag({content:source('drop-fix.js')});
   await p.addScriptTag({content:asTestScript('app.js')});
   await p.addScriptTag({content:asTestScript('xtra-history.js')});
   await p.evaluate(()=>IBTI18n.setLanguage('en'));
@@ -55,6 +65,27 @@ function asTestScript(file){
   assert.equal(await p.locator('#resultsBody td').filter({hasText:'EMPRESA <Molí> & TEST'}).count(),2);
   assert.equal(await p.locator('#statKwh').textContent(),'200,00 kWh');
   assert.equal(await p.locator('#statTotal').textContent(),'59,02 €');
+  await upload([3,4]);
+  await p.waitForFunction(()=>window.testDone===2);
+  const added=await p.evaluate(()=>({history:testHistory,storage:testRpc.filter(x=>x.name==='upsert_xtra_energy_history_v3').slice(-2)}));
+  assert.equal(added.history.saved,2);
+  assert.deepEqual(added.storage.map(x=>x.invoice),['SYNTH-FENIE-009','SYNTH-FENIE-008']);
+  assert.equal(added.storage[0].cups,added.storage[1].cups);
+  // Production wires both drop-fix and native handlers on the same target.
+  // A converted drop must reach the history queue through change exactly once.
+  await p.evaluate(()=>{
+   const transfer=new DataTransfer();
+   transfer.items.add(new File(['%PDF-3'],'synthetic-drag.pdf',{type:'application/pdf'}));
+   document.querySelector('#dropZone').dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:transfer}));
+  });
+  await p.waitForFunction(()=>window.testDone>=3);
+  await p.waitForTimeout(300);
+  const dragged=await p.evaluate(()=>({batches:testDone,history:testHistory,
+   writes:testRpc.filter(x=>x.name==='upsert_xtra_energy_history_v3').length}));
+  assert.equal(dragged.batches,3);
+  assert.equal(dragged.writes,5);
+  assert.equal(dragged.history.saved,1);
+  assert.equal(await p.textContent('#historyUploadStatus'),'1 saved');
   assert.deepEqual(errors,[]);
   console.log('PASS invoice input in English: both same-number supplies stored, fourth-page read by both paths, unsupported ignored.');
  }finally{await browser.close();}

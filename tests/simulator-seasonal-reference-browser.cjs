@@ -20,10 +20,10 @@ const source=name=>fs.readFileSync(path.join(__dirname,'..',name+'.js'),'utf8');
    window.ibtSupabase={
     rpc:async name=>name==='get_internal_supply_commercial_fee'?{data:{ok:true,energy:{},power:{}}}:{data:[]},
     from(table){
-     let ids=[],supply='';
+     let ids=[],supply='',metadata=false;
      const q={
       then(resolve,reject){
-       const data=table==='invoices'?(supply==='fixture-supply'?[nov,oct,sep]:[]):
+       const data=table==='invoices'?(supply==='fixture-supply'?(metadata?[nov,oct,sep].filter(x=>ids.includes(x.id)).map(({id,retailer,contract_type,contract_number})=>({id,retailer,contract_type,contract_number})):[nov,oct,sep]):[]):
         table==='invoice_energy_periods'?energy.filter(x=>ids.includes(x.invoice_id)):
         table==='invoice_power_periods'?power.filter(x=>ids.includes(x.invoice_id)):[];
        if(table==='invoice_energy_periods'&&ids.includes('oct')){
@@ -36,7 +36,8 @@ const source=name=>fs.readFileSync(path.join(__dirname,'..',name+'.js'),'utf8');
       eq(key,val){if(key==='supply_id')supply=val;return q;},
       in(key,val){ids=val;return q;}
      };
-     for(const key of ['select','is','order','limit'])q[key]=()=>q;
+     q.select=columns=>{metadata=table==='invoices'&&columns==='id,retailer,contract_type,contract_number';return q;};
+     for(const key of ['is','order','limit'])q[key]=()=>q;
      return q;
     }
    };

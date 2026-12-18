@@ -15,6 +15,7 @@ test('seasonal references require earlier compatible non-replaced 3.0TD invoices
  ];
  assert.deepEqual(seasonalReferenceCandidates(nov,[sep,...wrong,nov,oct]).map(x=>x.id),['oct','sep']);
  assert.deepEqual(seasonalReferenceCandidates({...nov,contract_type:null},[oct,sep]),[]);
+ assert.deepEqual(seasonalReferenceCandidates({...nov,contract_number:null},[{...oct,contract_number:null}]),[]);
 });
 test('newest billed rate per requested period skips zero, duplicate and unbalanced detail',()=>{
  const bad=bill('bad','10',31,50,5);
