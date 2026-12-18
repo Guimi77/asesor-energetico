@@ -20,12 +20,15 @@ function clearCapture(){
 }
 function pasteCapture(event){
  const zone=$('simSipsCapture'),target=event.target;
- if(!allowed()||!zone||zone.hidden||!zone.getClientRects().length||
-   target?.isContentEditable||target?.closest?.('input,textarea,select,[role="textbox"]')||
-   event.defaultPrevented)return;
- // Do not take pastes meant for the simulator's separate manual review.
- if(target!==document.body&&target!==document.documentElement&&
-   !target?.closest?.('#simSipsSection'))return;
+ if(!allowed()||!zone||zone.hidden||!zone.getClientRects().length||event.defaultPrevented)return;
+ // A native paste targets the focused element, not the mouse pointer.
+ // Hover explicitly routes supported images here without moving focus.
+ if(!zone.matches(':hover')){
+   if(target?.isContentEditable||target?.closest?.('input,textarea,select,[role="textbox"]'))return;
+   // Otherwise keep the keyboard path and the separate manual review unchanged.
+   if(target!==document.body&&target!==document.documentElement&&
+     !target?.closest?.('#simSipsSection'))return;
+ }
  const clipboard=event.clipboardData;
  const isImage=file=>['image/png','image/jpeg','image/webp'].includes(file?.type);
  let files=[...(clipboard?.files??[])].filter(isImage);
@@ -143,7 +146,7 @@ function mount(){
  section.innerHTML='<div id="simSipsSection" tabindex="-1"><h3 class="sim-annual-heading">CONSUMOS ANUALES</h3><div id="simSipsFields" class="sim-sips-fields"><label>Tarifa<select id="simSipsAccess"><option>2.0TD</option><option>3.0TD</option><option>6.1TD</option><option>3.0TDVE</option></select></label>'
  +Array.from({length:6},(_,i)=>'<label>P'+(i+1)+' (kWh/año)<input id="simSipsP'+(i+1)+'" inputmode="decimal" placeholder="Sin dato"></label>').join('')
  +'<label>Total (kWh/año)<input id="simSipsTotal" inputmode="decimal" placeholder="Sin dato"></label>'
- +'<button id="simSipsCapture" type="button" class="secondary sim-sips-capture" aria-controls="simSipsCaptureFile" aria-describedby="simSipsStatus"><strong>Leer captura SIPS</strong><small>Arrastra, selecciona o pega (Ctrl+V)</small></button></div>'
+ +'<button id="simSipsCapture" type="button" class="secondary sim-sips-capture" aria-controls="simSipsCaptureFile" aria-describedby="simSipsStatus"><strong>Leer captura SIPS</strong><small>Arrastra, haz clic o pulsa Ctrl+V aquí</small></button></div>'
  +'<input type="file" id="simSipsCaptureFile" accept="image/png,image/jpeg,image/webp" hidden>'
  +'<p id="simSipsStatus" class="sim-note" role="status" aria-live="polite"></p>'
  +'<button id="simSipsApplyCapture" type="button" class="primary" hidden>Aplicar consumos anuales</button></div>';
