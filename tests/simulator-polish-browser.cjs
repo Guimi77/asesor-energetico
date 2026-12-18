@@ -165,6 +165,18 @@ check('partial CUPS does not query; missing CUPS stays manual with no invented z
   await page.waitForFunction(()=>document.getElementById('simLookupStatus').textContent.includes('No se ha encontrado'));
   assert.equal(await page.inputValue('#simDays'),'');assert.equal(await page.inputValue('#sim-energy-0-currentCost'),'');
 });
+check('client PDF identity stays bound to the exact invoice from historical search',async page=>{
+ await page.evaluate(()=>{const row=qa.tables.invoices.find(x=>x.id==='latest');row.source_holder_name='TITULAR HISTORICO FICTICIO';row.source_supply_address='DOMICILIO FICTICIO 7';});
+ await lookup(page);await ready(page);
+ let identity=await page.evaluate(()=>IBTSimulator.reportContext().identity);
+ assert.equal(identity.name,'TITULAR SINTETICO');
+ await page.evaluate(()=>{window.EnergyMaster={...window.EnergyMaster,find:()=>null};});
+ identity=await page.evaluate(()=>IBTSimulator.reportContext().identity);
+ assert.equal(identity.name,'TITULAR HISTORICO FICTICIO');assert.equal(identity.address,'DOMICILIO FICTICIO 7');
+ await page.fill('#simCups','ES000');
+ identity=await page.evaluate(()=>IBTSimulator.reportContext().identity);
+ assert.equal(identity.name,'');assert.equal(identity.address,'');
+});
 check('database errors are not reported as absence',async page=>{
   await page.evaluate(()=>{window.qa.queryError={message:'Synthetic connection error'};});await lookup(page);
   await page.waitForFunction(()=>document.getElementById('simLookupStatus').textContent.includes('No se pudo consultar'));
