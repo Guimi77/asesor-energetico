@@ -164,3 +164,14 @@ test('energy-only commission can safely change the cheapest offer',()=>{
  assert.equal(compare(8).best.provider,'SEA');
  eq(compare(8).offers[1].energyCost-compare(2).offers[0].energyCost,20.202);
 });
+
+test('SEA exposes the actual catalogue cap only for offers excluded by annual consumption',()=>{
+ const input=base3(), rates=Object.assign(active('3.0TD','ABF 6P P0',Array(6).fill(.1),Array(6).fill(.2)),{annualKwhMax:100000});
+ input.energy[0].quantity+=70000;input.annualConsumption=100000;
+ assert.equal(rank({input,seaCatalog:[rates]}).offers[0].offer,rates.offer);
+ input.energy[0].quantity+=1;input.annualConsumption++;
+ const above=rank({input,seaCatalog:[rates]});
+ assert.equal(above.offers.length,0);
+ assert.equal(above.excluded.find(x=>x.offer===rates.offer).annualKwhMax,100000);
+ assert.ok(rank({input,seaCatalog:[]}).excluded.every(x=>x.annualKwhMax===undefined));
+});

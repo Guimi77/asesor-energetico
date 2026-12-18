@@ -33,6 +33,7 @@ const annual=[1200,2400,3600];
      qa.reads.push(name);
      if(qa.seaDown)return {error:{message:'Offline'}};
      const data=[{id:'sea-test',access:'2.0TD',offer:'ABF 3P 10',version:'sea-test',active:true,verified:true,from:'2027-01-01',until:'2027-12-31',powerUnit:'EUR_KW_DAY',energyUnit:'EUR_KWH',power:[.06,.06],energy:[.28,.25,.24]}];
+     if(qa.seaExtra)data.push(...qa.seaExtra);
      if(qa.defer)return new Promise(resolve=>qa.release=()=>resolve({data}));
      return {data};
     },
@@ -57,7 +58,7 @@ const annual=[1200,2400,3600];
     }
    };
   });
-  for(const name of ['i18n','simulator-core','simulator-invoice-adapter','simulator-tariff-ui','simulator-sips-parser','simulator-documents-ui','simulator-fenie-catalog','simulator-fenie-scenario','simulator-best-offer','simulator-supply-gain','simulator-ui','simulator-fenie-ui'])await p.addScriptTag({content:source(name+'.js')});
+  for(const name of ['i18n','simulator-core','simulator-invoice-adapter','simulator-tariff-ui','simulator-offer-input','simulator-sips-parser','simulator-documents-ui','simulator-fenie-catalog','simulator-fenie-scenario','simulator-best-offer','simulator-supply-gain','simulator-ui','simulator-fenie-ui'])await p.addScriptTag({content:source(name+'.js')});
   await p.click('#simuladorNav');
   const applied=await p.evaluate(rows=>IBTSimulator.applyPdfDraft({access:'2.0TD',days:30,cups:'ES0000000000000001AA',power:rows.slice(0,2),energy:rows.slice(2),from:'2026-11-01',to:'2026-12-01',
    sourceInvoices:[{invoiceNumber:'synthetic-1'}],complete:true}),current);
@@ -292,6 +293,58 @@ const annual=[1200,2400,3600];
   await p.click('#fenieCalculate');
   assert.match(await p.textContent('#fenieResult'),/no coincide con el consumo anual/);
   assert.equal(await p.evaluate(()=>qa.saves.length),3);
+  // SEA is not ranked above its volume cap; the received quote is a
+  // separate internal scenario that reuses the already-entered quantities.
+  await p.evaluate(()=>{qa.seaExtra=[{id:'sea-private-cap',access:'3.0TD',offer:'ABF 6P P0',
+    version:'synthetic-high-load',active:true,verified:true,from:'2027-01-01',until:'2027-12-31',
+    annualKwhMax:100000,powerUnit:'EUR_KW_DAY',energyUnit:'EUR_KWH',power:Array(6).fill(.04),energy:Array(6).fill(.10)}];
+    qa.offerExtra=[{offer:'3.0TD:Premium',until:'2027-01-31',power:Array(6).fill(.1),energy:Array(6).fill(.15)}];
+  });
+  await p.click('#simuladorNav');
+  await p.selectOption('#simProvider','SEA');
+  await p.selectOption('#simAccess','3.0TD');
+  await p.fill('#simDate',caseDate);
+  await p.selectOption('#simBasis','annual');
+  const big=[20000,21000,22000,23000,24000,20000];
+  for(let i=0;i<6;i++){
+    await p.fill('#sim-energy-'+i+'-quantity',String(big[i]));
+    await p.fill('#sim-energy-'+i+'-currentPrice','.18');
+    await p.fill('#sim-power-'+i+'-quantity','25');
+    await p.fill('#sim-power-'+i+'-currentPrice','.09');
+  }
+  await p.click('#simBestOffer');await p.waitForSelector('#simBestSeaLimit');
+  assert.match(await p.textContent('#simBestSeaLimit'),/SEA: pedir oferta por consumo superior a 100[.\s]?000 kWh\/año.*130[.\s]?000/);
+  assert.doesNotMatch(await p.textContent('#simBestStatus'),/No hay ofertas comparables de la otra comercializadora/);
+  assert.equal(await p.locator('#simBestResults tbody tr').filter({hasText:'Feníe'}).count(),1);
+  await p.evaluate(()=>IBTI18n.setLanguage('en'));
+  assert.match(await p.textContent('#simBestSeaLimit'),/SEA: request a quote above 100[.\s]?000 kWh\/year/);
+  await p.evaluate(()=>IBTI18n.setLanguage('es'));
+  await p.getByRole('button',{name:'Introducir oferta recibida de SEA'}).click();
+  assert.equal(await p.inputValue('#simPriceSource'),'manual');
+  assert.equal(await p.inputValue('#simOffer'),'ABF 6P P0');
+  assert.equal(await p.inputValue('#simAnnual'),'130000');
+  assert.equal(await p.inputValue('#sim-energy-0-quantity'),'20000');
+  assert.equal(await p.inputValue('#sim-power-0-quantity'),'25');
+  assert.equal(await p.inputValue('#sim-energy-0-baseInput'),'');
+  assert.equal(await p.isVisible('#simSeaManualNote'),true);
+  assert.equal(await p.isVisible('#simWarning'),false);
+  for(let i=0;i<6;i++){
+    await p.fill('#sim-energy-'+i+'-baseInput','.12');
+    await p.fill('#sim-energy-'+i+'-fee','10');
+    await p.fill('#sim-power-'+i+'-baseInput','.04');
+    await p.fill('#sim-power-'+i+'-fee','0');
+  }
+  await p.click('#simCalculate');
+  await p.waitForFunction(()=>document.querySelector('#simValidationStatus').textContent.includes('precios declarados'));
+  assert.match(await p.textContent('#simCommissionAnnual'),/1[.\s]?300,00/);
+  assert.match(await p.textContent('#simProposedAnnual'),/19[.\s]?090,00/);
+  assert.equal(await p.isDisabled('#simSave'),true);
+  assert.equal(await p.evaluate(()=>qa.saves.length),3);
+  await p.evaluate(()=>IBTSimulator.openForSupply({cups:'ES0000000000000002AA0F',supplyId:'synthetic-next',tariff:'3.0TD'}));
+  await p.waitForFunction(()=>document.querySelector('#simInvoiceStatus').dataset.state==='empty');
+  await p.selectOption('#simOffer','ABF 6P P0');
+  await p.selectOption('#simPriceSource','manual');
+  assert.equal(await p.inputValue('#sim-energy-0-baseInput'),'');
   assert.deepEqual(errors,[]);
   console.log('PASS Feníe selection, annual SEA/Feníe ranking, invoice unit prices, and stale-result isolation.');
  }finally{await browser.close();}

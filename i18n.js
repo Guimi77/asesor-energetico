@@ -672,6 +672,9 @@
     "Esta tarifa de acceso no tiene ofertas fijas comparables.":{"ca": "Aquesta tarifa d’accés no té ofertes fixes comparables.", "en": "This access tariff has no comparable fixed-rate offers."},
     "Sin una versión fija activa y vigente.":{"ca": "Sense una versió fixa activa i vigent.", "en": "No active, applicable fixed-rate version."},
     "Falta el reparto anual acreditado en las dos franjas Feníe.":{"ca": "Falta el repartiment anual acreditat de les dues franges de Feníe.", "en": "A verified yearly breakdown for both Feníe time bands is missing."},
+    "Más de 30.000 kWh/año. Pedir oferta a SEA.":{"ca":"Més de 30.000 kWh/any. Demana oferta a SEA.","en":"Above 30,000 kWh/year. Request a quote from SEA."},
+    "Introducir oferta recibida de SEA":{"ca":"Introdueix l’oferta rebuda de SEA","en":"Enter the offer received from SEA"},
+    "Oferta manual de SEA: introduce el precio base recibido y tu FEE por separado. El cálculo es interno y no activa una tarifa de catálogo.":{"ca":"Oferta manual de SEA: introdueix el preu base rebut i el teu FEE per separat. El càlcul és intern i no activa una tarifa de catàleg.","en":"Manual SEA offer: enter the quoted base price and your fee separately. This calculation is internal and does not activate a catalogue rate."},
     "FEE indicado no válido.":{"ca": "El FEE indicat no és vàlid.", "en": "The entered fee is invalid."},
     "Resultado fuera de rango.":{"ca": "Resultat fora de rang.", "en": "Result out of range."}
   });
@@ -767,6 +770,8 @@
     {re:/^(?:Comparativa incompleta:|Menor coste entre las ofertas comparadas:|Mismos kW y kWh|Precios de energía de facturas anteriores:|No se pudieron consultar los precios de facturas anteriores\.|(?:SEA|Feníe) · .+ seleccionada\. Total anual estimado:).+$/,ca:m=>rankText(m[0],'ca'),en:m=>rankText(m[0],'en')},
     {re:/^Ofertas no comparadas \((\d+)\)$/,ca:m=>'Ofertes no comparades ('+m[1]+')',en:m=>'Offers not compared ('+m[1]+')'},
     {re:/^((?:SEA|Feníe) · .+?): (.+)$/,ca:m=>m[1]+': '+translateString(m[2],'ca'),en:m=>m[1]+': '+translateString(m[2],'en')},
+    {re:/^SEA: pedir oferta por consumo superior a ([0-9.,\s]+) kWh\/año\.$/,ca:m=>'SEA: demana oferta per consum superior a '+m[1]+' kWh/any.',en:m=>'SEA: request a quote above '+m[1]+' kWh/year.'},
+    {re:/^Consumo anual: ([0-9.,\s]+) kWh\.$/,ca:m=>'Consum anual: '+m[1]+' kWh.',en:m=>'Annual consumption: '+m[1]+' kWh.'},
     {re:/^Más de (.+) kWh\/año: consultar autorización a SEA para el consumo o agrupación\.$/,ca:m=>'Més de '+m[1]+' kWh/any: consulta l’autorització de SEA per al consum o l’agrupació.',en:m=>'Above '+m[1]+' kWh/year: confirm SEA authorisation for the consumption or group.'},
     {re:/^(\d+) cliente(?:s)? · (\d+) titular(?:es)? · (\d+) CUPS$/,ca:m=>m[1]+' '+(m[1]==='1'?'client':'clients')+' · '+m[2]+' '+(m[2]==='1'?'titular':'titulars')+' · '+m[3]+' CUPS',en:m=>m[1]+' '+(m[1]==='1'?'client':'clients')+' · '+m[2]+' '+(m[2]==='1'?'account holder':'account holders')+' · '+m[3]+' CUPS'},
     {re:/^(\d+) clientes legales · (\d+) titular(?:es)? · (\d+) suministro(?:s)?$/,ca:m=>m[1]+' clients legals · '+m[2]+' '+(m[2]==='1'?'titular':'titulars')+' · '+m[3]+' '+(m[3]==='1'?'subministrament':'subministraments'),en:m=>m[1]+' legal clients · '+m[2]+' '+(m[2]==='1'?'account holder':'account holders')+' · '+m[3]+' '+(m[3]==='1'?'supply point':'supply points')},

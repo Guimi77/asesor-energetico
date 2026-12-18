@@ -25,7 +25,7 @@
  const fenieProduct=()=>fenieProducts().find(p=>p.id===$('simOffer')?.value);
  const declaredPrices=()=>!fenieMode()&&['manual','reference'].includes($('simPriceSource')?.value);
  const providerName=()=>fenieMode()?'Feníe':'ENERGÍA BT';
- const offerKey=()=> $('simAccess').value+'|'+$('simOffer').value;
+ const offerKey=()=>JSON.stringify([supply?.supplyId||supply?.cups||enteredCups()||null,$('simAccess').value,$('simOffer').value]);
  const msg=t=>{if($('simMessage'))$('simMessage').textContent=t};
  const markEdited=()=>{if(dataOrigin)dataOrigin.userModified=true;};
  const set=(id,v)=>{if($(id)){$(id).value=v==null?'':String(v);if(id==='simRelationship')$(id).dataset.value=$(id).value;}};
@@ -94,6 +94,26 @@
    set('simDate',date);
    markEdited();invalidate();window.dispatchEvent(new Event('ibt-fenie-trial-changed'));
  }
+ const formatKwh=value=>value.toLocaleString('es-ES',{maximumFractionDigits:2});
+ const seaLimitText=limit=>'SEA: pedir oferta por consumo superior a '+formatKwh(limit)+' kWh/año.';
+ function updateSeaLimitWarning(t=selectedPrices()){
+   const el=$('simWarning'),manual=$('simSeaManualNote');
+   const consumption=number($('simAnnual')?.value);
+   const above=!fenieMode()&&!declaredPrices()&&t&&core().needsAuthorization($('simAccess').value,t,consumption);
+   el.hidden=!above;
+   if(above){
+     const limit=core().annualLimit($('simAccess').value,t);
+     text('simWarning',limit===30000?'Más de 30.000 kWh/año. Pedir oferta a SEA.':seaLimitText(limit));
+   }
+   manual.hidden=fenieMode()||!declaredPrices()||$('simPriceSource').value!=='manual';
+ }
+ function enterReceivedSeaOffer(offer){
+   if(!roleOK()||hasPdf||!offers[$('simAccess').value]?.includes(offer))return;
+   set('simProvider','SEA');
+   set('simPriceSource','manual');
+   offerChange({preserve:true,preferred:offer});
+   $('sim-power-0-baseInput')?.focus();
+ }
  function clearRanking(){
    rankingRequest++;
    if($('simBestOffer')){$('simBestOffer').disabled=false;$('simBestOffer').removeAttribute('aria-busy');}
@@ -119,13 +139,7 @@
    if($('simCopy'))$('simCopy').disabled=true;
    if($('simQuoteHighlights'))$('simQuoteHighlights').hidden=true;
    if(!fenieMode()||fenieProduct()?.mode!=='commercial')window.IBTFenieTariffs?.hideScenario();
-   const val=number($('simAnnual')?.value);
-   if($('simWarning')){
-     const access=$('simAccess')?.value;
-     const t=!fenieMode()&&mounted?selectedPrices():null,limit=core().annualLimit(access,t);
-     $('simWarning').hidden=fenieMode()||!core().needsAuthorization(access,t,val);
-     if(limit!==null)text('simWarning','Más de '+new Intl.NumberFormat('es-ES').format(limit)+' kWh/año. Solicitar autorización a SEA y revisar el consumo de la agrupación.');
-   }
+   if($('simWarning')&&mounted)updateSeaLimitWarning();
    if(render)preview();
  }
  function clearScreenshot(){
@@ -529,6 +543,20 @@
    target.replaceChildren();
    const label=row=>row.provider==='FENIE'?'Feníe':'SEA';
    const providers=new Set(results.offers.map(row=>row.provider));
+   const limits=results.excluded.filter(x=>x.provider==='SEA'&&Number.isFinite(x.annualKwhMax));
+   const seaLimit=!providers.has('SEA')&&!results.unavailable.includes('SEA')&&limits.length?
+     Math.max(...limits.map(x=>x.annualKwhMax)):null;
+   if(seaLimit!==null){
+     const box=make('div');box.id='simBestSeaLimit';box.className='sim-warning';
+     box.append(make('strong',seaLimitText(seaLimit)),
+       make('p','Consumo anual: '+formatKwh(results.total)+' kWh.'));
+     const received=limits.filter(x=>x.annualKwhMax===seaLimit);
+     const offer=(received.find(x=>!x.offer.startsWith('ABF 1P'))??received[0]).offer;
+     const button=make('button','Introducir oferta recibida de SEA');
+     button.type='button';button.className='secondary';
+     button.addEventListener('click',()=>enterReceivedSeaOffer(offer));
+     box.append(button);target.append(box);
+   }
    const best=results.best;
    const incomplete=results.unavailable.length>0;
    const warning=incomplete?'Comparativa incompleta: no se pudo consultar '+results.unavailable.join(' y ')+'. ':'';
@@ -537,7 +565,7 @@
      const delta=best.annualSavings;
      text('simBestStatus',warning+'Menor coste entre las ofertas comparadas: '+label(best)+' · '+best.name+' · '+eur(best.total)+'/año. '+
        (delta===null?'Ahorro no calculado: faltan precios actuales en algún periodo con consumo o potencia.':delta>=0?'Ahorro estimado: '+eur(delta)+'/año frente a '+eur(results.baseline)+'/año a los precios de referencia.':'Con los precios actuales proyectados sale '+eur(-delta)+'/año más cara.')+
-       (!incomplete&&providers.size<2?' No hay ofertas comparables de la otra comercializadora con estos datos.':''));
+       (!incomplete&&seaLimit===null&&providers.size<2?' No hay ofertas comparables de la otra comercializadora con estos datos.':''));
    }
    if(results.offers.length){
      const note=make('p','Mismos kW y kWh anuales. Solo energía y potencia, sin impuestos, alquiler ni servicios. '+
@@ -602,7 +630,8 @@
    if(results.excluded.length){
      const details=make('details'),items=make('ul');
      details.append(make('summary','Ofertas no comparadas ('+results.excluded.length+')'));
-     for(const row of results.excluded)items.append(make('li',label(row)+' · '+row.name+': '+row.reason));
+     for(const row of results.excluded)items.append(make('li',label(row)+' · '+row.name+': '+
+       (Number.isFinite(row.annualKwhMax)?seaLimitText(row.annualKwhMax):row.reason)));
      details.append(items);target.append(details);
    }
  }
@@ -1455,6 +1484,8 @@
      <p class="sim-note" id="simFenieFeeTrialDetail"></p><p id="simFenieFeeSource" class="sim-note"></p>
    </section>
    <p id="simValidationStatus" class="sim-validation" role="status" aria-live="polite"></p>
+   <p id="simWarning" hidden class="sim-warning"></p>
+   <p id="simSeaManualNote" hidden class="sim-note">Oferta manual de SEA: introduce el precio base recibido y tu FEE por separado. El cálculo es interno y no activa una tarifa de catálogo.</p>
    <section aria-label="Configuración de precios y FEE"><h3>Precios y FEE por periodo</h3><p class="sim-note">Ajusta el FEE para ver el precio final, el coste del cliente y el ingreso bruto EBT. Importes antes de impuestos.</p><div id="simRows"></div></section>
    <div id="simResultPlaceholder" aria-label="Resultados calculables"></div>
    <div id="simResults" hidden>
@@ -1474,7 +1505,6 @@
    <p class="sim-note">Compara los fijos vigentes de SEA y Feníe con los consumos anuales por periodo y los precios de referencia de la factura.</p>
    <p id="simBestStatus" role="status" aria-live="polite"></p><div id="simBestResults" class="table-wrap"></div></section>
    <div class="sim-actions"><button class="primary" id="simCalculate" type="button">Calcular</button><button class="secondary" id="simCopy" disabled type="button">Copiar para WOLF</button><button class="secondary" id="simSave" disabled type="button">Guardar simulación</button><button class="secondary" id="simDraftDownload" disabled type="button">Descargar borrador local</button><button class="secondary" id="simSaved" type="button">Consultar simulaciones guardadas</button></div><div id="simSavedList"></div>
-   <p id="simWarning" hidden class="sim-warning">Más de 30.000 kWh/año. Solicitar autorización a SEA.</p>
    <p id="simMessage" role="status" aria-live="polite">Revisa los datos antes de calcular.</p><p id="simFeeHint" class="sim-note"></p><p id="simTariffSource" class="sim-note"></p><p id="simModeHelp" class="sim-note"></p><p class="sim-note">Los originales y el histórico no se modifican. Relación laboral y FEE: información interna, no destinada a informes de cliente.</p>`;
    // Reuse the same result component for partial values without marking them validated.
    const partialPanel=$('simResults').cloneNode(true);
@@ -1637,11 +1667,7 @@
      set('simOffer','ABF 6P P0');periodRows({preserve:true});return;
    }
    paintRates();
-   if($('simWarning')){
-     const t=selectedPrices(),limit=core().annualLimit(access,t);
-     $('simWarning').hidden=fenieMode()||!core().needsAuthorization(access,t,number($('simAnnual')?.value));
-     if(limit!==null)text('simWarning','Más de '+limit.toLocaleString('es-ES')+' kWh/año. Solicitar autorización a SEA y revisar la agrupación.');
-   }
+   updateSeaLimitWarning();
    if(!calculationBusy){
      if(calculation&&!declaredPrices()&&!fenieMode())invalidate({keepRanking:true});
      else if(!calculation)preview();
