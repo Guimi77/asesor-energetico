@@ -35,7 +35,11 @@ const migrations = [
   'supabase/migrations/20261119114837_explicit_empty_supply_and_holder_fields.sql',
   'supabase/migrations/20261210144500_private_sea_tariff_catalog.sql',
   'supabase/migrations/20261210150500_private_ebt_simulations.sql',
-  'supabase/migrations/20261210153500_private_ebt_possible_clients.sql'
+  'supabase/migrations/20261210153500_private_ebt_possible_clients.sql',
+  'supabase/migrations/20261216135239_private_fenie_fixed_tariffs.sql',
+  'supabase/migrations/20261217082118_private_fenie_variable_estimates.sql',
+  'supabase/migrations/20261218085421_private_fenie_simulations.sql',
+  'supabase/migrations/20261218131558_private_ebt_simulation_archive.sql'
 ];
 const scripts = ['simulator-sips-parser.js','simulator-client-report.js','simulator-documents-ui.js','simulator-core.js','simulator-offer-input.js','simulator-invoice-adapter.js','simulator-tariff-ui.js',
   'simulator-ui.js','simulator-supply-gain.js','simulator-pdf-ui.js','simulator-candidate-ui.js'];
@@ -382,12 +386,31 @@ async function snapshot() {
     assert.match(await page.textContent('#simSupplyGainValue'),/^44,00\s*€/);
     assert.equal(await page.isVisible('#simSupplyGain'),true);
     console.log('PASS saved annual gain is read back through the protected supply RPC');scenarios++;
+    const latest=(await db.query('select id,result_snapshot from private.ebt_simulations where supply_id=$1 order by created_at desc limit 1',[gainSupplyId])).rows[0];
+    await page.click('#simSaved');
+    const savedRow=page.locator('#simSavedList .sim-saved-row').first();
+    await savedRow.locator('summary').click();
+    assert.match(await savedRow.textContent(),/Comisión interna del periodo/);
+    const remove=savedRow.getByRole('button',{name:/Quitar simulación/});
+    page.once('dialog',dialog=>dialog.dismiss());await remove.click();
+    assert.equal((await db.query('select archived_at from private.ebt_simulations where id=$1',[latest.id])).rows[0].archived_at,null);
+    page.once('dialog',dialog=>dialog.accept());await remove.click();
+    await page.getByText('Simulación quitada de la lista.',{exact:false}).waitFor();
+    const archived=(await db.query('select archived_at,archived_by,result_snapshot from private.ebt_simulations where id=$1',[latest.id])).rows[0];
+    assert.ok(archived.archived_at);assert.equal(archived.archived_by,actors.staff.id);
+    assert.deepEqual(archived.result_snapshot,latest.result_snapshot);
+    assert.equal(await page.evaluate(async ({supply,id})=>{
+      const {data,error}=await window.ibtSupabase.rpc('get_ebt_simulations',{p_supply_id:supply});
+      return !error&&Array.isArray(data)&&!data.some(row=>row.id===id);
+    },{supply:gainSupplyId,id:latest.id}),true);
+    console.log('PASS native staff archive confirms, preserves the snapshot and removes only that row from active history');scenarios++;
     for(const role of ['client','inactive']){
       await page.click('#qaLogout');await login(page,role);
       assert.equal(await page.textContent('#simulatorMount'),'');
       assert.equal(await page.textContent('#simSupplyGainValue'),'');
       assert.equal(await page.isVisible('#simSupplyGain'),false);
       for(const name of ['get_sea_tariff_catalog','get_ebt_simulations','list_ebt_possible_clients'])await rejectRpc(page,name);
+      await rejectRpc(page,'archive_ebt_simulation',{p_id:latest.id,p_provider:'SEA',p_supply_id:gainSupplyId});
       await rejectRpc(page,'register_ebt_possible_client',{p_simulation_id:randomUUID(),p_client_name:'TEST',p_client_tax_id:null,
         p_holder_name:'TEST',p_holder_tax_id:null,p_cups:null,p_supply_address:null,p_city:null});
       console.log('PASS real '+role+' session has neither commercial DOM nor RPC access');scenarios++;

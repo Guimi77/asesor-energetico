@@ -39,7 +39,8 @@ const migrations = [
   'supabase/migrations/20261216135239_private_fenie_fixed_tariffs.sql',
   'supabase/migrations/20261216143125_extend_private_sea_p0_catalog.sql',
   'supabase/migrations/20261217082118_private_fenie_variable_estimates.sql',
-  'supabase/migrations/20261218085421_private_fenie_simulations.sql'
+  'supabase/migrations/20261218085421_private_fenie_simulations.sql',
+  'supabase/migrations/20261218131558_private_ebt_simulation_archive.sql'
 ];
 const db = new Client({ connectionString });
 let tariffId, savedId, failed = 0, passed = 0;
@@ -223,10 +224,44 @@ const register = (id = savedId, cups = '') => rpc('register_ebt_possible_client'
       assert.deepEqual(byId(twoBands.id).result_snapshot.annualGain,{kind:'entered_rate',min:32,max:32});
       assert.deepEqual(await rpc('get_ebt_simulations',[otherSupply]),[]);
       assert.ok((await rpc('get_ebt_simulations',[null])).some(o=>o.id===savedId&&o.provider===undefined));
+      assert.ok(rows.every(o=>o.can_archive===true));
+      assert.equal((await rpc('archive_ebt_simulation',[saved.id,'FENIE',otherSupply])).ok,false);
+      assert.equal((await rpc('archive_ebt_simulation',[saved.id,'SEA',supply])).ok,false);
+      assert.deepEqual(await rpc('archive_ebt_simulation',[saved.id,'FENIE',supply]),{ok:true});
+      assert.equal((await rpc('archive_ebt_simulation',[saved.id,'FENIE',supply])).ok,false);
+      assert.ok(!(await rpc('get_ebt_simulations',[supply])).some(o=>o.id===saved.id));
+      assert.equal((await rpc('get_ebt_simulations',[supply])).length,4);
+      await db.query('reset role');
+      const archived=(await db.query('select archived_by,archived_at,result_snapshot from private.fenie_simulations where id=$1',[saved.id])).rows[0];
+      assert.equal(archived.archived_by,actors.staff);
+      assert.ok(archived.archived_at);
+      assert.deepEqual(archived.result_snapshot,byId(saved.id).result_snapshot);
       await actor('admin');
       await db.query("update public.fenie_fixed_tariff_versions set state='active' where id=$1",[next]);
       assert.equal((await use({date:'2027-02-01'})).reason,'tariff_changed');
       assert.equal((await use({date:'2027-02-01'},randomUUID(),supply,cups,next)).ok,true);
+    });
+    await check('SEA archive is admin-or-own and leaves supplies, invoices and other simulations untouched', async () => {
+      const archive=(id,provider='SEA',supply=null)=>rpc('archive_ebt_simulation',[id,provider,supply]);
+      for(const role of ['anon','client','inactive','missing']){
+        await actor(role);await denied(()=>archive(savedId));
+      }
+      await actor('staff');
+      const visible=(await rpc('get_ebt_simulations',[null])).find(record=>record.id===savedId);
+      assert.equal(visible.can_archive,false);
+      assert.deepEqual(await archive(savedId),{ok:false,reason:'not_available'});
+      const own=await save();
+      assert.equal((await rpc('get_ebt_simulations',[null])).find(record=>record.id===own.id).can_archive,true);
+      await actor('admin');
+      assert.deepEqual(await archive(own.id),{ok:true});
+      assert.ok(!(await rpc('get_ebt_simulations',[null])).some(record=>record.id===own.id));
+      assert.equal((await rpc('get_ebt_simulations',[null])).find(record=>record.id===savedId).can_archive,true);
+      await denied(()=>db.query('delete from private.ebt_simulations'));
+      await db.query('reset role');
+      const removed=(await db.query('select archived_by,archived_at,result_snapshot from private.ebt_simulations where id=$1',[own.id])).rows[0];
+      assert.equal(removed.archived_by,actors.admin);assert.ok(removed.archived_at);
+      assert.deepEqual(removed.result_snapshot,result);
+      assert.deepEqual((await db.query('select jsonb_agg(i order by id) as data from public.invoices i')).rows[0].data,historic);
     });
     await check('admin and staff read catalog and save pending_review without direct private access', async () => {
       for (const name of ['admin','staff']) {
