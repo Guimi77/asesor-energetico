@@ -33,12 +33,12 @@
  const set=(id,v)=>{if($(id)){$(id).value=v==null?'':String(v);if(id==='simRelationship')$(id).dataset.value=$(id).value;}};
  const text=(id,v)=>{if($(id))$(id).textContent=v};
  let fenieFeeScope='',fenieRequest=null,fenieCostPreference=null,costViewBeforeFenie=null;
- // Empty means base prices plus an optional internal reference; explicit 0 is an entered commission.
+ // Only a matching simulator selection gets the zero default; malformed rates remain invalid.
  function fenieTrialFor(offer,date){
    const field=$('simFenieFeeTrialRate');
    if(!roleOK()||!fenieMode()||!field||offer!==fenieProduct()?.id||date!==$('simDate').value||
       fenieFeeScope!==JSON.stringify([offer,$('simCups')?.value.trim().toUpperCase(),date]))return null;
-   try{const rate=parse(field);return rate!==null&&rate>10000?NaN:rate;}catch{return NaN;}
+   try{const rate=parse(field)??0;return rate>10000?NaN:rate;}catch{return NaN;}
  }
  const currentFenieTrial=()=>fenieTrialFor(fenieProduct()?.id,$('simDate')?.value);
  function updateFenieFee(){
@@ -52,7 +52,7 @@
    if(Number.isNaN(trial))field.setAttribute('aria-invalid','true');else field.removeAttribute('aria-invalid');
    if(!visible)return;
    for(const id of ['PowerCost','EnergyCost','TotalCost','FeeTrialAmount'])text('simFenie'+id,'—');
-   text('simFenieFeeTrialDetail','');text('simFenieFeeSource','');text('simFenieCostCadence','Costes de la simulación');
+   text('simFenieFeeTrialDetail','');text('simFenieCostCadence','Costes de la simulación');
    paintFenieComparison({});
  }
  function paintFenieComparison({annualKwh=null,annualCosts=false,monthlyCosts=false,power=null,energy=null,total=null,days=null}={}){
@@ -62,21 +62,15 @@
      text('simFenie'+id,valid(value)?eur(value):'—');
    const cadence=$('simFenieCostCadence');
    cadence.textContent=annualCosts?'Costes anuales':monthlyCosts?'Costes · media mensual':valid(days)?days+' días simulados':'Costes de la simulación';
-   const estimate=annual&&trial===null?window.IBTFenieTariffs?.variableEstimate?.(fenieProduct().id,$('simDate').value):null;
-   const lo=estimate?eur(annualKwh/1000*estimate.min):'';
-   const hi=estimate?eur(annualKwh/1000*estimate.max):'';
-   text('simFenieFeeTrialAmount',Number.isNaN(trial)||!annual?'—':trial===null?
-     (estimate?(lo===hi?lo:lo+' – '+hi):'—'):eur(annualKwh/1000*trial));
+   text('simFenieFeeTrialAmount',valid(trial)&&annual?eur(annualKwh/1000*trial):'—');
    text('simFenieFeeTrialDetail',Number.isNaN(trial)?'Introduce una comisión válida en €/MWh.':
      !annual?'Sin consumo anual: no se extrapola una factura.':
-     trial!==null?'Con la comisión indicada.':estimate?'Estimación de Feníe. El coste mostrado usa el precio base.':'Sin comisión ni referencia vigente.');
-   text('simFenieFeeSource',estimate?estimate.source+' · '+estimate.until.split('-').reverse().join('/'):'');
+     trial===0?'Sin comisión: se aplica el precio base.':trial!==null?'Con la comisión indicada.':'');
    if(fenieProduct().mode!=='commercial'){
      const gain=$('simFenieFeeTrialAmount').textContent;
      for(const prefix of ['sim','simLive']){
        $(prefix+'FenieGainRow').hidden=gain==='—';
        text(prefix+'FenieGainAnnual',gain);
-       $(prefix+'FenieGainAnnual').title=estimate?$('simFenieFeeTrialDetail').textContent:'';
      }
    }
  }
@@ -501,7 +495,7 @@
    const complete=!badValues.length&&tariff&&draft.result.proposed!==null;
    renderComparison(data,draft.tariff,draft.result,{provisional:!validate,partial:!complete});
    text('simVersionUsed',complete?'Feníe · vigencia comercial hasta '+tariff.until:'');
-   const message=badValues[0]||warning||(complete?'Comparación Feníe calculada. '+(trial===null?'Precios base: comisión no introducida.':'Comisión incluida solo en energía.'):'Completa los consumos por periodo y los días.');
+   const message=badValues[0]||warning||(complete?'Comparación Feníe calculada. '+(trial===0?'Precios base: sin comisión.':'Comisión incluida solo en energía.'):'Completa los consumos por periodo y los días.');
    text('simValidationStatus',message);
    $('simValidationStatus').dataset.state=complete?'ready':'pending';
    $('simulatorMount').dataset.calculationState=complete?(validate?'validated':'preview'):'partial';
@@ -581,7 +575,7 @@
      const rows=results.offers.map((row,index)=>{
        const tr=make('tr');
        tr.classList.toggle('sim-best-lowest',row===best);
-       const name=row.provider==='FENIE'?row.name+(row.commissionRate===null?' · Precio base':' · Con comisión'):row.name;
+       const name=row.provider==='FENIE'?row.name+(row.commissionRate?' · Con comisión':' · Precio base'):row.name;
        for(const value of [label(row),name,eur(row.powerCost),eur(row.energyCost),eur(row.total),row.annualSavings===null?'—':eur(row.annualSavings)])tr.append(make('td',value));
        const cell=make('td'),button=make('button','Usar oferta');button.className='secondary';button.type='button';
        button.addEventListener('click',()=>applyBestOffer(row));cell.append(button);tr.append(cell);
@@ -1479,7 +1473,7 @@
      <div class="sim-fenie-commission-head">
        <h3 id="simFenieFeeHeading" tabindex="-1">Coste y ganancia Feníe</h3>
        <label class="sim-fenie-rate"><span>Comisión variable Feníe (€/MWh)</span>
-         <input id="simFenieFeeTrialRate" type="text" inputmode="decimal" autocomplete="off" aria-label="Comisión variable Feníe (€/MWh)" placeholder="Sin indicar"/>
+         <input id="simFenieFeeTrialRate" type="text" inputmode="decimal" autocomplete="off" aria-label="Comisión variable Feníe (€/MWh)" placeholder="0"/>
        </label>
      </div>
      <dl class="sim-fenie-totals" aria-live="polite">
@@ -1491,7 +1485,7 @@
      <div class="sim-fenie-commission-notes">
        <p class="sim-note">Se suma solo a la energía. La potencia no cambia.</p>
        <p class="sim-note"><span id="simFenieCostCadence"></span> · Antes de impuestos.</p>
-       <p class="sim-note" id="simFenieFeeTrialDetail"></p><p id="simFenieFeeSource" class="sim-note"></p>
+       <p class="sim-note" id="simFenieFeeTrialDetail"></p>
      </div>
    </section>
    <p id="simValidationStatus" class="sim-validation" role="status" aria-live="polite"></p>
