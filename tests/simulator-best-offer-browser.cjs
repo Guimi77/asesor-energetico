@@ -125,20 +125,16 @@ const annual=[1200,2400,3600];
   const proposalCost=await p.textContent('#sim-row-energy-0 [data-amount="proposed"]');
   const powerCost=await p.textContent('#sim-row-power-0 [data-amount="proposed"]');
   assert.equal(await p.isVisible('#simFenieCommission'),true);
-  assert.match(await p.getAttribute('#simFenieFeeKwh','placeholder'),/7[.\s]?200/);
-  await p.fill('#simFenieFeeReferenceRate','1,25');
+  assert.equal(await p.locator('#simFenieCommission input').count(),1);
   assert.match(await p.textContent('#simFenieFeeTrialAmount'),/7,20.*28,80/);
-  assert.match(await p.textContent('#simFenieFeeTrialDetail'),/Estimación.*horquilla/);
-  assert.equal(await p.textContent('#simFenieFeeDelta'),'—');
+  assert.match(await p.textContent('#simFenieFeeTrialDetail'),/Estimación.*precio base/);
   assert.equal(await p.textContent('#sim-row-energy-0 [data-amount="proposed"]'),proposalCost);
   await p.fill('#simFenieFeeTrialRate','2,5');
   await p.locator('#simFenieFeeTrialRate').blur();
   assert.match(await p.textContent('#simFenieFeeTrialAmount'),/18,00/);
-  assert.match(await p.textContent('#simFenieFeeDelta'),/\+9,00/);
   assert.match(await p.textContent('#sim-row-energy-0 [data-amount="proposed"]'),/171,00/);
   assert.equal(await p.textContent('#sim-row-power-0 [data-amount="proposed"]'),powerCost);
   assert.match(await p.textContent('#sim-energy-0-proposedPrice'),/0,142500/);
-  assert.match(await p.textContent('#simFenieFeeTrialCustomerImpact'),/18,00/);
   await p.click('#simBestOffer');
   await p.waitForFunction(()=>document.querySelector('#simBestResults tbody tr'));
   const paidRow=p.locator('#simBestResults tbody tr').filter({hasText:'Feníe'});
@@ -163,13 +159,17 @@ const annual=[1200,2400,3600];
   assert.match(await p.textContent('#simFenieFeeTrialAmount'),/7,20.*28,80/);
   assert.match(await p.textContent('#simFenieFeeTrialDetail'),/Estimación/);
   assert.equal(await p.inputValue('#simFenieFeeTrialRate'),'');
+  const setAnnualKwh=async total=>{
+    await p.selectOption('#simBasis','annual');
+    const quantities=p.locator('input[id^="sim-energy-"][id$="-quantity"]');
+    for(let i=0;i<await quantities.count();i++)await quantities.nth(i).fill(String(i===0?total:0));
+  };
   await p.fill('#simFenieFeeTrialRate','2.5');
-  await p.fill('#simFenieFeeKwh','12000');
+  await setAnnualKwh(12000);
   assert.match(await p.textContent('#simFenieFeeTrialAmount'),/30,00/);
-  await p.fill('#simFenieFeeKwh','3367');
+  await setAnnualKwh(3367);
   await p.fill('#simFenieFeeTrialRate','2');
   assert.match(await p.textContent('#simFenieFeeTrialAmount'),/6,73/);
-  assert.equal(await p.locator('#simFenieFeeTrialSetting').count(),0);
   for(const access of ['3.0TD','3.0TDVE','2.0TD']){
     await p.selectOption('#simAccess',access);
     const products=await p.locator('#simOffer option').evaluateAll(o=>o.map(x=>x.value));
@@ -178,18 +178,22 @@ const annual=[1200,2400,3600];
       await p.selectOption('#simOffer',id);
       assert.equal(await p.isVisible('#simFenieCommission'),true);
       assert.equal(await p.inputValue('#simFenieFeeTrialRate'),'');
-      await p.fill('#simFenieFeeKwh','21000');
+      // Commercial products get annual consumption from the two-band scenario instead.
+      if(require('../simulator-fenie-catalog.js').products.find(product=>product.id===id).mode==='commercial'){
+        assert.equal(await p.textContent('#simFenieFeeTrialAmount'),'—');
+        continue;
+      }
+      await setAnnualKwh(21000);
       if(id==='3.0TD:Megavatio'){
         assert.match(await p.textContent('#simFenieFeeTrialAmount'),/36,75/);
-        assert.match(await p.textContent('#simFenieFeeTrialDetail'),/no sustituye la comisión/);
+        assert.match(await p.textContent('#simFenieFeeTrialDetail'),/Estimación.*precio base/);
         await p.fill('#simDate','2027-02-01');
-        await p.fill('#simFenieFeeKwh','21000');
         assert.equal(await p.textContent('#simFenieFeeTrialAmount'),'—');
         await p.fill('#simDate',caseDate);
-        await p.fill('#simFenieFeeKwh','21000');
+        assert.match(await p.textContent('#simFenieFeeTrialAmount'),/36,75/);
       }
       await p.fill('#simFenieFeeTrialRate','0,75');
-      assert.match(await p.textContent('#simFenieFeeTrialAmount'),/15,75/);
+      assert.match(await p.textContent('#simFenieFeeTrialAmount'),/15,75/,id);
     }
   }
   await p.selectOption('#simProvider','SEA');
