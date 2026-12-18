@@ -275,7 +275,7 @@ function calculate(force){
     })??null;
     $('fenieSaveScenario').disabled=!scenarioSave;
   }
-  status('fenieResult','Feníe: '+money.format(r.total)+' (potencia '+money.format(r.powerCost)+' · energía '+money.format(r.energyCost)+'). '+(commissionRate===null?'Precio base: comisión no introducida.':'Comisión incluida solo en energía.')+
+  status('fenieResult','Feníe: '+money.format(r.total)+' (potencia '+money.format(r.powerCost)+' · energía '+money.format(r.energyCost)+'). '+(commissionRate===null||commissionRate===0?'Precio base: sin comisión.':'Comisión incluida solo en energía.')+
    (r.difference===null?'':' Diferencia actual menos Feníe: '+money.format(r.difference)+'.'));
  }catch(e){scenarioDisplay=null;window.IBTSimulator?.paintFenieComparison?.({});status('fenieResult',e.message);}
 }
