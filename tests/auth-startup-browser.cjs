@@ -49,7 +49,7 @@ async function pending(p,expected){
  assert.equal(await p.locator('.app-shell').isVisible(),false);
 }
 const settle=(p,key,result)=>p.evaluate(({key,result})=>authFixture[key].resolve(result),{key,result});
-const session={user:{id:'synthetic',email:'synthetic@example.test'}};
+const session={user:{id:'synthetic',email:'synthetic@example.com'}};
 const profile={id:'synthetic',role:'client',active:true,display_name:'Test client'};
 (async()=>{
  const browser=await chromium.launch();
@@ -83,7 +83,7 @@ const profile={id:'synthetic',role:'client',active:true,display_name:'Test clien
      await p.locator('#showSignup').click();
      await p.locator('#signupForm').waitFor();
      await p.locator('#showLogin').click();
-     await p.locator('#loginEmail').fill('reader@example.test');
+     await p.locator('#loginEmail').fill('reader@example.com');
      await p.locator('#loginPassword').fill('test-only');
      await settle(p,'profile',{data:{...profile,id:'manual'},error:null});
      await p.locator('#loginForm button[type=submit]').click();
