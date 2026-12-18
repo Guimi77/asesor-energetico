@@ -29,7 +29,7 @@ function invoiceEvidence(inv,expected){
  return inv;
 }
 function build({quote,identity={},annual,lastInvoice,kind='prices',validUntil=''}={}){
- if(!['prices','comparison'].includes(kind))throw Error('Documento no soportado.');
+ if(!['prices','comparison','invoice_comparison'].includes(kind))throw Error('Documento no soportado.');
  const core=engine(),input=structuredClone(quote?.input),tariff=structuredClone(quote?.tariff);
  if(!input||!tariff)throw Error('Selecciona o introduce los precios de la oferta.');
  if(validUntil&&(!date(validUntil)||validUntil<input.date))throw Error('Revisa la fecha de validez de la oferta.');
@@ -50,14 +50,20 @@ function build({quote,identity={},annual,lastInvoice,kind='prices',validUntil=''
    scope:'Potencia y energ\u00eda. No incluye impuestos, alquiler, servicios, excesos ni energ\u00eda reactiva.',
    notes:['Precios finales ofertados. La contrataci\u00f3n requiere confirmaci\u00f3n comercial.']};
  if(kind==='prices')return model; // Do not even include previous costs or consumption in a price-only report.
- const expected={cups,access:input.access},a=annual?annualEvidence(annual,expected):null,inv=invoiceEvidence(lastInvoice,expected);
+ const expected={cups,access:input.access},a=kind==='comparison'&&annual?annualEvidence(annual,expected):null,inv=invoiceEvidence(lastInvoice,expected);
  const rate=(kind,r)=>valid(r.currentPrice)?r.currentPrice:core.priceFromCost(kind,r.quantity,r.currentCost,inv.days);
  const monthlyInput={...input,days:inv.days,consumptionBasis:'period',newSupply:false,
    power:inv.power.map((r,i)=>({...r,fee:input.power[i].fee})),
    energy:inv.energy.map((r,i)=>({...r,fee:input.energy[i].fee}))};
  const periodResult=core.calculate(monthlyInput,tariff);
- const detail=(data,result)=>Object.fromEntries(['power','energy'].map(k=>[k,result[k].map((r,i)=>({period:r.period,quantity:r.quantity,currentPrice:rate(k,inv[k][i]),offeredPrice:rates[k][i].price,current:r.currentCost,offered:r.proposed}))]));
- model.detail=detail(monthlyInput,periodResult);
+ const detail=(result)=>Object.fromEntries(['power','energy'].map(k=>[k,result[k].map((r,i)=>({period:r.period,quantity:r.quantity,currentPrice:rate(k,inv[k][i]),offeredPrice:rates[k][i].price,current:r.currentCost,offered:r.proposed}))]));
+ model.detail=detail(periodResult);
+ if(kind==='invoice_comparison'){
+   // Only the two subtotals and the verified period cross the public boundary.
+   // Do not include an annual projection, invoice metadata or a saving/difference.
+   model.invoice={from:inv.from,to:inv.to,days:inv.days,current:periodResult.current,offered:periodResult.proposed};
+   return model;
+ }
  const amounts=r=>({current:r.current,offered:r.proposed,saving:r.difference,percent:r.current>0?r.difference/r.current*100:null});
  let annualResult=null;
  if(a){
@@ -67,7 +73,7 @@ function build({quote,identity={},annual,lastInvoice,kind='prices',validUntil=''
    energy:input.energy.map((r,i)=>({...r,quantity:a.energy[i],currentCost:a.energy[i]===0?0:core.costFromPrice('energy',a.energy[i],rate('energy',inv.energy[i]),annualDays)}))};
  if([...annualInput.power,...annualInput.energy].some(r=>r.currentCost===null)){model.notes.push('Sin precios actuales suficientes para estimar ahorro anual.');}else{
  annualResult=core.calculate(annualInput,tariff);
- model.detail=detail(annualInput,annualResult);
+ model.detail=detail(annualResult);
  model.annual={...amounts(annualResult),consumption:a,days:annualDays,
    method:'Proyecci\u00f3n del consumo anual con los precios efectivos de la factura de referencia y los precios ofertados. No es el gasto anual hist\u00f3rico ni un ahorro garantizado.'};
  }}else model.notes.push('Sin reparto anual revisado: no se calcula ahorro anual.');
