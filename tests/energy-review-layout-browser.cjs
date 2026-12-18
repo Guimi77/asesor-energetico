@@ -33,13 +33,18 @@ async function setup(browser,role){
      return Object.assign(promise,{
       order:()=>rows(list,scope),
       eq:(key,v)=>rows(list.filter(r=>r[key]===v)),
-      in:(key,v)=>rows(list.filter(r=>v.includes(r[key])))
+      in:(key,v)=>rows(list.filter(r=>v.includes(r[key]))),
+      range:(start,end)=>rows(list.slice(start,end+1))
      });
    };
    window.reviewWrites=[];
    window.ibtSupabase={from(table){
     return {
-     select:()=>rows(data[table]),
+     select:()=>{
+      if(table!=='invoices'||!window.reviewInvoiceFault)return rows(data[table]);
+      const failed={order:()=>failed,in:()=>failed,range:async()=>({data:null,error:{code:'57014',message:'statement timeout'}})};
+      return failed;
+     },
      update:patch=>({eq:async(key,id)=>{Object.assign(data[table].find(row=>row[key]===id),patch);reviewWrites.push({id,patch});return {error:null};}}),
      insert:payload=>({select:()=>({single:async()=>{
       const record={...payload, id:'created-alert',detected_at:'2026-10-12'};
@@ -121,6 +126,23 @@ async function vis(p,section){
    assert.equal(await p.locator('.analysis-alert-actions').count(),0);
    assert.equal(await p.locator('.analysis-contact-chat').getAttribute('href'),'https://wa.me/34636078960');
    assert.match(await p.locator('.analysis-contact-actions [href^=mailto]').getAttribute('href'),/^mailto:energia@electricabt\.com$/);
+   await ctx.close();
+  }
+  {
+   const {ctx,p}=await setup(browser,'admin');
+   await p.evaluate(()=>{window.reviewInvoiceFault=true;});
+   await p.locator('[data-view=analisis]').click();
+   await p.locator('#analysisRetry').waitFor();
+   assert.match(await p.locator('.analysis-error').innerText(),/ha tardado demasiado/);
+   assert.equal(await p.locator('.analysis-kpis').count(),0);
+   assert.equal(await p.locator('#analysisClient').isVisible(),true);
+   await p.evaluate(()=>{window.reviewInvoiceFault=false;});
+   await p.locator('#analysisRetry').click();
+   await p.locator('.analysis-client-group').waitFor();
+   assert.equal(await p.locator('.analysis-item').count(),2);
+   await p.locator('#analysisClient').selectOption('client-b');
+   await p.locator('.analysis-empty').waitFor();
+   assert.equal(await p.locator('.analysis-item').count(),0);
    await ctx.close();
   }
   console.log('Alertas y Análisis: mobile and desktop layout, filters, state changes, keep/discard, History and client permissions.');
