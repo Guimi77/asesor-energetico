@@ -48,7 +48,7 @@ const modules=['i18n.js','simulator-core.js','simulator-sips-parser.js','simulat
   assert.ok(csp);
   await p.evaluate(policy=>{const meta=document.createElement('meta');meta.httpEquiv='Content-Security-Policy';meta.content=policy;document.head.append(meta);},csp);
   await p.click('#simuladorNav');
-  const make=values=>p.evaluate(values=>{
+  const make=(values,bold=false)=>p.evaluate(({values,bold})=>{
    const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
    canvas.width=225;canvas.height=45+values.length*35+36;
    const box=(y,h,color)=>{ctx.fillStyle=color;ctx.fillRect(4,y,205,h);};
@@ -57,12 +57,12 @@ const modules=['i18n.js','simulator-core.js','simulator-sips-parser.js','simulat
    values.concat(values.reduce((a,b)=>a+b,0)).forEach((value,i)=>{
     const y=37+i*35,total=i===values.length;box(y,35,total?'#e4e9ed':i%2===0?'#f4f4f4':'#fafafa');
     ctx.fillStyle='#d5d9db';ctx.fillRect(114,y,1,35);
-    ctx.font=(total?'bold ':'')+'16px Arial';ctx.fillStyle='#293d4d';
+    ctx.font=bold?'bold 18px Arial':(total?'bold ':'')+'16px Arial';ctx.fillStyle='#293d4d';
     ctx.fillText(total?'Total':'P'+(i+1),10,y+23);
     ctx.textAlign='right';ctx.fillText(String(value),198,y+23);ctx.textAlign='left';
    });
    return canvas.toDataURL('image/png').split(',')[1];
-  },values);
+  },{values,bold});
   const sum=async()=>p.inputValue('#simSipsTotal');
   const apply=p.locator('#simSipsApplyCapture');
   const upload=data=>p.locator('#simSipsCaptureFile').setInputFiles({name:'sips-synthetic.png',mimeType:'image/png',buffer:Buffer.from(data,'base64')});
@@ -92,8 +92,8 @@ const modules=['i18n.js','simulator-core.js','simulator-sips-parser.js','simulat
   assert.equal(await sum(),'87600');assert.equal(await p.inputValue('#simSipsP6'),'35000');
   simulateIncompleteReading=true;
   const beforeRetry=requests.length;
-  await upload(three);
-  await apply.waitFor({state:'visible',timeout:24000});
+  await upload(await make([10300,11200,12000,14100,5000,35000],true));
+  await apply.waitFor({state:'visible',timeout:24000}).catch(async e=>{console.error(await p.textContent('#simSipsStatus'));throw e;});
   assert.equal(await sum(),'87600','the preview must not modify annual consumption');
   assert.equal(requests.length-beforeRetry,8,'initial OCR and retry use only the pinned public assets');
   await apply.click();
@@ -115,7 +115,9 @@ const modules=['i18n.js','simulator-core.js','simulator-sips-parser.js','simulat
   assert.equal(await paste(null,two),true,'clipboard must not intercept a hidden simulator');
   await p.locator('#simuladorView').evaluate(el=>el.style.display='');
   assert.equal(requests.length,pasteRequests,'no OCR when the paste is not handled');
-  assert.equal(await paste(null,two),false,'pasted image is handled in the visible simulator');
+  assert.equal(await paste('#simCalculate',two),false,'the existing manual image preview still works outside annual consumption');
+  assert.equal(await p.locator('#simScreenshotPreview').isVisible(),true);
+  assert.equal(await paste('#simSipsCapture',two),false,'pasted image is handled by the SIPS reader');
   await apply.waitFor({state:'visible',timeout:15000});
   assert.equal(await sum(),'');
   await apply.click();assert.equal(await sum(),'6912');
