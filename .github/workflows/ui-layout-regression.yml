@@ -7,6 +7,10 @@ on:
       - 'index.html'
       - 'styles.css'
       - 'auth.css'
+      - 'auth-startup.js'
+      - 'auth.js'
+      - 'maintenance.js'
+      - 'tests/auth-startup-browser.cjs'
       - 'history-recommendations.css'
       - 'ui-compact.css'
       - 'ui-compact.js'
@@ -30,6 +34,10 @@ on:
       - 'index.html'
       - 'styles.css'
       - 'auth.css'
+      - 'auth-startup.js'
+      - 'auth.js'
+      - 'maintenance.js'
+      - 'tests/auth-startup-browser.cjs'
       - 'history-recommendations.css'
       - 'ui-compact.css'
       - 'ui-compact.js'
@@ -82,3 +90,4 @@ jobs:
           node-version: '22'
       - run: npm install --no-save --package-lock=false playwright@1.51.1
       - run: node tests/mobile-language-nav-browser.cjs
+      - run: node tests/auth-startup-browser.cjs
