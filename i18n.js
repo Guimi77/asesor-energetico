@@ -699,11 +699,20 @@
     "La suma de los periodos no coincide con el total de la captura.":{ca:"La suma dels períodes no coincideix amb el total de la captura.",en:"The periods do not add up to the total on the screenshot."},
     "Introducir oferta recibida de SEA":{"ca":"Introdueix l’oferta rebuda de SEA","en":"Enter the offer received from SEA"},
     "Oferta manual de SEA: introduce el precio base recibido y tu FEE por separado. El cálculo es interno y no activa una tarifa de catálogo.":{"ca":"Oferta manual de SEA: introdueix el preu base rebut i el teu FEE per separat. El càlcul és intern i no activa una tarifa de catàleg.","en":"Manual SEA offer: enter the quoted base price and your fee separately. This calculation is internal and does not activate a catalogue rate."},
+    "Comparación con el año facturado":{ca:"Comparació amb l’any facturat",en:"Comparison with the billed year"},
     "FEE indicado no válido.":{"ca": "El FEE indicat no és vàlid.", "en": "The entered fee is invalid."},
     "Resultado fuera de rango.":{"ca": "Resultat fora de rang.", "en": "Result out of range."}
   });
 
   const rankingPhrases=[
+    ["Para el ahorro, consulta la comparación con el histórico.", "Per veure l’estalvi, consulta la comparació amb l’històric.", "For savings, see the historical comparison."],
+    ["Ahorro estimado frente a lo facturado:", "Estalvi estimat respecte del que es va facturar:", "Estimated savings vs billed costs:"],
+    ["Sobrecoste estimado frente a lo facturado:", "Sobrecost estimat respecte del que es va facturar:", "Estimated extra cost vs billed costs:"],
+    [" Histórico: ", " Històric: ", " Historical bills: "],
+    [" facturas, ", " factures, ", " bills, "],
+    [" kWh facturados, no consumo SIPS", " kWh facturats, no consum SIPS", " billed kWh, not SIPS consumption"],
+    ["Se aplican los precios de cada oferta al mismo consumo por periodo, potencia y días de las facturas. No es un ahorro futuro garantizado; el histórico puede incluir contratos anteriores.", "S’apliquen els preus de cada oferta al mateix consum per període, potència i dies de les factures. No és un estalvi futur garantit; l’històric pot incloure contractes anteriors.", "Offer rates are applied to the same billed period consumption, contracted power and days. Future savings are not guaranteed; historical bills may include previous contracts."],
+    [" seleccionada. En el histórico: ", " seleccionada. A l’històric: ", " selected. Using historical bills: "],
     ["Precios de energía de facturas anteriores: ", "Preus d’energia de factures anteriors: ", "Energy prices from earlier bills: "],
     [". Estimación anual con las facturas indicadas, no un precio garantizado.", ". Estimació anual amb les factures indicades, no un preu garantit.", ". Annual estimate using the listed bills, not a guaranteed price."],
     ["No se pudieron consultar los precios de facturas anteriores. Vuelve a intentar la búsqueda.", "No s’han pogut consultar els preus de factures anteriors. Torna a provar la cerca.", "Prices from earlier bills could not be loaded. Try the search again."],
@@ -791,7 +800,7 @@
   const rankText=(s,lang)=>rankingPhrases.reduce((result,[es,ca,en])=>result.replaceAll(es,lang==='ca'?ca:en),s);
 
   const PATTERNS=[
-    {re:/^(?:Comparativa incompleta:|Menor coste entre las ofertas comparadas:|Mismos kW y kWh|Precios de energía de facturas anteriores:|No se pudieron consultar los precios de facturas anteriores\.|(?:SEA|Feníe) · .+ seleccionada\. Total anual estimado:).+$/,ca:m=>rankText(m[0],'ca'),en:m=>rankText(m[0],'en')},
+    {re:/^(?:Comparativa incompleta:|Menor coste entre las ofertas comparadas:|Mismos kW y kWh|Precios de energía de facturas anteriores:|No se pudieron consultar los precios de facturas anteriores\.|(?:SEA|Feníe) · .+ seleccionada\. (?:Total anual estimado:|En el histórico:)).+$/,ca:m=>rankText(m[0],'ca'),en:m=>rankText(m[0],'en')},
     {re:/^Ofertas no comparadas \((\d+)\)$/,ca:m=>'Ofertes no comparades ('+m[1]+')',en:m=>'Offers not compared ('+m[1]+')'},
     {re:/^((?:SEA|Feníe) · .+?): (.+)$/,ca:m=>m[1]+': '+translateString(m[2],'ca'),en:m=>m[1]+': '+translateString(m[2],'en')},
     {re:/^(P1: .+ kWh\.) Confirma que son consumos anuales de este suministro\.$/,ca:m=>m[1]+' Confirma que són consums anuals d’aquest subministrament.',en:m=>m[1]+' Confirm these are annual figures for this supply.'},

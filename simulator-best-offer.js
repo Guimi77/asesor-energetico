@@ -43,7 +43,7 @@ function compareCurrent(input,power,energy,days){
  return Number.isFinite(total)?total:null;
 }
 
-function rank({input,seaCatalog=[],fenieVersions=[],fenieEvidence={}}={}){
+function rank({input,seaCatalog=[],fenieVersions=[],fenieEvidence={},historicalCurrent=null}={}){
  const access=input?.access;
  const [np,ne]=({ '2.0TD':[2,3], '3.0TD':[6,6], '3.0TDVE':[6,6], '6.1TD':[6,6] })[access]||[];
  if(!np)throw Error('Esta tarifa de acceso no tiene ofertas fijas comparables.');
@@ -53,7 +53,9 @@ function rank({input,seaCatalog=[],fenieVersions=[],fenieEvidence={}}={}){
  if((access==='2.0TD'&&maxPower>15)||(access!=='2.0TD'&&maxPower<=15&&!(access==='6.1TD'&&input.newSupply&&input.sourceProvenance?.type==='new_supply_estimate')))
   throw Error('Las potencias contratadas no son compatibles con la tarifa de acceso indicada.');
  const {energy,days,total,kind:basis}=annualBasis(input,ne);
- const baseline=compareCurrent(input,power,energy,days);
+ const baseline=historicalCurrent===null?compareCurrent(input,power,energy,days):historicalCurrent;
+ if(historicalCurrent!==null&&(input.newSupply||access!=='3.0TD'||input.consumptionBasis!=='annual'||!valid(historicalCurrent)))
+  throw Error('Coste anual histórico no válido.');
  const offers=[],excluded=[];
  function skip(provider,offer,name,reason,extras={}){excluded.push({provider,offer,name,reason,...extras});}
  function add(provider,offer,name,entry,powerCost,energyCost,extras={}){
@@ -102,7 +104,7 @@ function rank({input,seaCatalog=[],fenieVersions=[],fenieEvidence={}}={}){
   }catch(error){skip('FENIE',p.id,p.name,error.message);}
  }
  offers.sort((a,b)=>a.total-b.total||a.provider.localeCompare(b.provider)||a.offer.localeCompare(b.offer,'es'));
- return {offers,best:offers[0]??null,excluded,baseline,baselineKind:baseline===null?null:'projection',days,total,basis,seaFeesDefaulted,seaFeeMode};
+ return {offers,best:offers[0]??null,excluded,baseline,baselineKind:baseline===null?null:historicalCurrent===null?'projection':'historical',days,total,basis,seaFeesDefaulted,seaFeeMode};
 }
 const api=Object.freeze({rank});
 if(common)module.exports=api;else root.EBTBestOffer=api;
