@@ -1,5 +1,6 @@
 (function(root){
 'use strict';
+const maxEngine=root.IBTHistoryMaximeterEstimates||(typeof module!=='undefined'&&module.exports?require('./history-maximeter-estimates.js'):null);
 const numeric=v=>v===null||v===undefined||v===''||typeof v==='boolean'||!Number.isFinite(Number(v))?null:Number(v);
 const text=v=>String(v??'').trim();
 const eur=v=>numeric(v)===null?'No disponible':numeric(v).toLocaleString('es-ES',{minimumFractionDigits:2,maximumFractionDigits:2})+' €';
@@ -26,7 +27,7 @@ function reportData(input){
     const reactive=charge('reactive_cost_eur'),excess=charge('excess_cost_eur');
     const data={client:scope.client,holder:g.holder,supply,cups:supply.cups,rows,from,to,requestedFrom,requestedTo,monthsCovered:monthsCovered.size,
       kwh:nsum('consumption_kwh'),total:nsum('total_eur'),reactive,excess,
-      alerts:[]};
+      alerts:[],maximeterEstimates:maxEngine?.estimate(rows,g.maximeterEvidence)};
     if(excess!==null&&excess>0)data.alerts.push({kind:'excess',title:'Excesos de potencia',amount:excess,
       why:'La factura incluye recargos por momentos en los que se usa mucha electricidad a la vez.',
       action:'Revisaremos a qué horas se producen los recargos y calcularemos si conviene ajustar la potencia contratada o repartir mejor el uso de los equipos.'});
@@ -36,7 +37,7 @@ function reportData(input){
     const engine=root.IBTHistoryRecommendations ||
       (typeof require==='function'?require('./history-recommendations.js'):null);
     if(!engine?.build)throw Error('Falta el núcleo común de recomendaciones; no se puede evaluar la potencia.');
-    const signal=engine.build({records:rows,supplies:[supply]}).items
+    const signal=engine.build({records:maxEngine?.withoutSuspect(rows)??rows,supplies:[supply]}).items
       .find(item=>item.type==='power' && item.supplyId===supply.id);
     if(signal)data.alerts.push({kind:'oversized-power',title:'Posible potencia sobredimensionada',
       amount:null,signal,why:signal.evidence,action:signal.action});
@@ -59,7 +60,7 @@ function chartRows(rows,kind){
     if(kind==='excess')value=n('excess_cost_eur');
     if(kind==='reactive')value=n('reactive_cost_eur');
     if(kind==='power'){
-      const reliable=(r.invoice_maximeters||[]).filter(x=>x.reliable===true).map(x=>numeric(x.maximeter_kw)).filter(x=>x!==null);
+      const reliable=(maxEngine?.suspect(r)?[]:r.invoice_maximeters||[]).filter(x=>x.reliable===true).map(x=>numeric(x.maximeter_kw)).filter(x=>x!==null);
       value=reliable.length?Math.max(...reliable):null;
     }
     if(kind==='contract'){
@@ -332,7 +333,7 @@ function renderReactive(doc,data,logo){
 function renderTechnicalRequirements(doc,data,logo,kind){
   const rules=root.IBTTechnicalFieldActions || (typeof require==='function'?require('./technical-field-actions.js'):null);
   if(!rules)throw Error('Falta el núcleo de actuaciones técnicas; no se puede generar un informe incompleto.');
-  const guidance=kind==='excess'?rules.supplyExcessGuidance(data):rules.supplyReactiveGuidance(data);
+  const guidance=kind==='excess'?rules.supplyExcessGuidance({...data,rows:maxEngine?.withoutSuspect(data.rows)??data.rows}):rules.supplyReactiveGuidance(data);
   const section=kind==='excess'?'Requisitos potencia':'Requisitos reactiva';
   const textHeight=(value,width,size,leading=1.28)=>{
     doc.setFont('helvetica','normal');
@@ -413,6 +414,29 @@ function renderPowerOversizing(doc,data,logo){
   if(caveatY<257)wrapped(doc,'Criterio interno, no umbral legal. Sin propuesta de kW ni ahorro calculado. Revisar estacionalidad, curva de carga y coste contractual antes de decidir.',14,caveatY,181,7.4,BRAND.muted);
   footer(doc,data,'Revisión potencia');
 }
+function renderMaximeterEstimates(doc,data,logo){
+  const affected=data.rows.filter(r=>data.maximeterEstimates?.has(r.id));
+  for(let offset=0;offset<affected.length;offset+=12){
+    pageShell(doc,data,logo,'Histórico · Maxímetros');
+    heading(doc,'Maxímetros no confirmados','Estimaciones orientativas, no picos reales ni base para cambiar la potencia.');
+    wrapped(doc,'En estas facturas, los máximos coinciden con la potencia contratada en todos los periodos. No se muestran como medidas. Se usa la media de máximos válidos de al menos tres meses anteriores comparables del mismo suministro y periodo.',14,65,181,8.5,BRAND.dark);
+    const x=p=>50+24*p;
+    rect(doc,13,91,184,9,BRAND.dark,BRAND.dark,1);
+    txt(doc,'FIN DE FACTURA',16,97,7.2,[255,255,255],true);
+    for(let p=1;p<=6;p++)txt(doc,'P'+p+' · kW',x(p-1),97,7,[255,255,255],true);
+    affected.slice(offset,offset+12).forEach((row,i)=>{
+      const y=108+i*12, estimate=data.maximeterEstimates.get(row.id);
+      if(i%2===0)rect(doc,13,y-5,184,11,BRAND.light,BRAND.line,1);
+      txt(doc,dateLabel(row.billing_end),16,y,7.3,BRAND.dark);
+      for(let p=1;p<=6;p++){
+        const e=estimate[p];
+        txt(doc,e?fmtShort(e.kw,3):'Sin dato',x(p-1),y,7.5,BRAND.dark);
+        if(e)txt(doc,e.months+' meses',x(p-1),y+3.4,6.6,BRAND.muted);
+      }
+    });
+    footer(doc,data,'Maxímetros no confirmados');
+  }
+}
 function renderSupply(jsPDF,data,logo){
   const doc=new jsPDF({orientation:'portrait',unit:'mm',format:'a4'});
   renderSummary(doc,data,logo);
@@ -422,6 +446,7 @@ function renderSupply(jsPDF,data,logo){
   if(data.alerts.some(a=>a.kind==='oversized-power'))renderPowerOversizing(doc,data,logo);
   if(data.alerts.some(a=>a.kind==='excess'))renderTechnicalRequirements(doc,data,logo,'excess');
   if(data.alerts.some(a=>a.kind==='reactive'))renderTechnicalRequirements(doc,data,logo,'reactive');
+  if(data.maximeterEstimates?.size)renderMaximeterEstimates(doc,data,logo);
   doc.setProperties({title:'Informe energético · '+data.cups,subject:'Informe de facturación por suministro',author:'ELECTRICA BT MALLORCA S.L.'});
   return doc;
 }

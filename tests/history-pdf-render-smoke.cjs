@@ -64,3 +64,20 @@ assert.ok(longDoc.internal.getNumberOfPages()>=doc.internal.getNumberOfPages(),
 const longOut='/tmp/ibt-pdf-report-overflow.pdf';
 fs.writeFileSync(longOut,Buffer.from(longDoc.output('arraybuffer')));
 console.log('Rendered long synthetic PDF:',longOut);
+
+const max=require('../history-maximeter-estimates');
+const evidence=rows.slice(0,4).map((r,i)=>({...r,
+  invoice_power_periods:Array.from({length:6},(_,j)=>({period:j+1,contracted_kw:42})),
+  invoice_maximeters:Array.from({length:6},(_,j)=>({period:j+1,reliable:true,source:'FENIE · tabla maxímetro',
+    maximeter_kw:i===3?42:j===1?0:10*(i+1)}))
+}));
+const affected=evidence.at(-1), maxDoc=engine.renderSupply(jsPDF,{
+  ...data, rows:[affected], maximeterEstimates:max.estimate([affected],evidence.slice(0,3))
+},logo);
+const {spawnSync}=require('node:child_process');
+const pdfText=spawnSync('pdftotext',['-layout','-','-'],{input:Buffer.from(maxDoc.output('arraybuffer')),encoding:'utf8'});
+assert.equal(pdfText.status,0,pdfText.stderr);
+assert.match(pdfText.stdout,/Maxímetros no confirmados/);
+assert.match(pdfText.stdout,/no picos reales/);
+assert.match(pdfText.stdout,/20,000 +Sin dato +20,000/);
+assert.match(pdfText.stdout,/3 meses/);
