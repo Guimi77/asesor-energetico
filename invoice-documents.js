@@ -7,7 +7,7 @@
   const esc = value => String(value ?? '').replace(/[&<>"']/g, x => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
   const active = () => window.ibtSupabase && ['admin','staff','client'].includes(window.ibtCurrentProfile?.role);
   const archiveError = (reason) => ({ status:'error', reason });
-  async function findInvoice(parsed, savedResult) {
+  async function findInvoice(parsed, savedResult, supplyId=null) {
     // The backend has already identified and persisted the invoice.
     // CUPS suffixes (e.g. 0F) are NOT evidence of validity and must
     // never drive document ownership or server authorization.
@@ -16,14 +16,14 @@
       throw Error('El histórico no ha confirmado la identidad de la factura; PDF pendiente');
     }
     const { data: invoices, error } = await window.ibtSupabase.from('invoices')
-      .select('id,invoice_number,billing_start,billing_end,superseded_by')
+      .select('id,supply_id,invoice_number,billing_start,billing_end,superseded_by')
       .eq('id', invoiceId).limit(2);
     if (error) throw error;
     if (invoices?.length !== 1 || invoices[0].superseded_by) {
       throw Error('Factura histórica no accesible o sustituida; PDF pendiente');
     }
     const row = invoices[0];
-    if (row.invoice_number !== parsed?.invoiceNumber ||
+    if ((supplyId && row.supply_id !== supplyId) || row.invoice_number !== parsed?.invoiceNumber ||
         row.billing_start !== parsed?.period?.start ||
         row.billing_end !== parsed?.period?.end) {
       throw Error('Los datos de la factura no coinciden con el histórico validado');
@@ -37,25 +37,38 @@
     const hash = await crypto.subtle.digest('SHA-256', bytes);
     return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
   }
-  async function archive(file, parsed, savedResult) {
+  async function archive(file, parsed, savedResult, guard=null) {
+    const current=()=>!guard||guard.stillAuthorized();
+    const pending=()=>({status:'pending'});
+    if (!current()) return pending();
     if (!active()) return archiveError('Sesión no autorizada');
+    if (guard&&(!guard.actor||!guard.supplyId)) return archiveError('Identidad de archivo no confirmada');
     if (!file || file.size < 5 || file.size > MAX_SIZE) return archiveError('Tamaño PDF no permitido (máximo 20 MB)');
     try {
       const db = window.ibtSupabase;
-      const invoiceId = await findInvoice(parsed, savedResult);
+      const invoiceId = await findInvoice(parsed, savedResult, guard?.supplyId);
+      if (!current()) return pending();
       const sha256 = await fingerprint(file);
+      if (!current()) return pending();
       const path = invoiceId + '/' + sha256 + '.pdf';
       const { data: already, error: readError } = await db.from('invoice_documents')
         .select('id').eq('invoice_id', invoiceId).eq('sha256', sha256).limit(1);
+      if (!current()) return pending();
       if (readError) throw readError;
       if (already?.length) return { status:'existing', invoiceId, id:already[0].id };
+      if (guard) {
+        const {data,error} = await db.auth.getUser();
+        if (!current() || error || data?.user?.id !== guard.actor) return pending();
+      }
       const { error: uploadError } = await db.storage.from(BUCKET).upload(
         path, file, { contentType:'application/pdf', upsert:false, cacheControl:'0' }
       );
+      if (!current()) return pending();
       if (uploadError) {
         // A concurrent operation may have finished the link in the meantime.
         const { data: concurrent, error: checkError } = await db.from('invoice_documents')
           .select('id').eq('invoice_id', invoiceId).eq('sha256', sha256).limit(1);
+        if (!current()) return pending();
         if (!checkError && concurrent?.length) return { status:'existing', invoiceId, id:concurrent[0].id };
         // A prior upload whose metadata write failed leaves the immutable object in Storage.
         // Recover ONLY from an already-existing-object error. The database trigger verifies
@@ -65,23 +78,27 @@
         if (code !== '409' && !/resource already exists|object already exists|duplicate/i.test(message)) throw uploadError;
       }
       const { data: userData, error: userError } = await db.auth.getUser();
+      if (!current() || (guard && userData?.user?.id !== guard.actor)) return pending();
       if (userError || !userData?.user?.id) throw (userError || Error('Sesión caducada'));
       const { data: saved, error: metadataError } = await db.from('invoice_documents')
         .insert({ invoice_id:invoiceId, sha256, object_path:path,
           original_filename:String(file.name || 'factura.pdf').slice(0,255),
           size_bytes:file.size, content_type:'application/pdf', uploaded_by:userData.user.id })
         .select('id').single();
+      if (!current()) return pending();
       if (metadataError) {
         // Two concurrent uploads may legitimately race to insert the same metadata row.
         if (String(metadataError.code || '') === '23505') {
           const { data: duplicate, error: duplicateError } = await db.from('invoice_documents')
             .select('id').eq('invoice_id', invoiceId).eq('sha256', sha256).limit(1);
+          if (!current()) return pending();
           if (!duplicateError && duplicate?.length) return { status:'existing', invoiceId, id:duplicate[0].id };
         }
         throw metadataError;
       }
       return { status:'stored', invoiceId, id:saved.id };
     } catch (error) {
+      if (!current()) return pending();
       console.warn('Archivo privado de factura: no guardado', error);
       return archiveError(String(error?.message || 'Error al guardar el PDF'));
     }

@@ -50,7 +50,7 @@ function setup({role='client',invoiceRows=[invoice],supplyRows=[{id:SUPPLY_ID,cu
   const source=fs.readFileSync(path.join(__dirname,'..','invoice-documents.js'),'utf8');
   vm.runInNewContext(source,{window,document,console,crypto:webcrypto,TextDecoder,Blob,
     setTimeout,URL,alert(){throw Error('Unexpected alert')}}, {filename:'invoice-documents.js'});
-  return {api:window.IBTInvoiceDocuments, saved,uploads};
+  return {api:window.IBTInvoiceDocuments, saved,uploads,db};
 }
 
 test('document archive refuses users without an authenticated role',async()=>{
@@ -128,6 +128,56 @@ test('orphan owned by someone else is rejected by backend verification',async()=
   assert.equal(saved.length,0);
 });
 
+
+const STAFF_ID='cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+const simulatorGuard=(overrides={})=>({actor:STAFF_ID,supplyId:SUPPLY_ID,stillAuthorized:()=>true,...overrides});
+test('guarded simulator archive checks the confirmed supply and authenticated actor',async()=>{
+  for (const [guard,status] of [[simulatorGuard({supplyId:'wrong'}),'error'],
+    [simulatorGuard({actor:'different'}),'pending']]){
+    const {api,uploads,saved}=setup({role:'staff'});
+    assert.equal((await api.archive(pdf,parsed,{invoice_id:INVOICE_ID},guard)).status,status);
+    assert.equal(uploads.length,0);assert.equal(saved.length,0);
+  }
+  const {api,uploads,saved}=setup({role:'staff'});
+  assert.equal((await api.archive(pdf,parsed,{invoice_id:INVOICE_ID},simulatorGuard())).status,'stored');
+  assert.equal(uploads.length,1);assert.equal(saved[0].uploaded_by,STAFF_ID);
+});
+
+async function guardAcross(phase){
+  const h=setup({role:'staff'});let authorized=true,started,release;
+  const waiting=new Promise(resolve=>{started=resolve});
+  const pause=()=>new Promise(resolve=>{release=resolve;started();});
+  const wrapped={...pdf,arrayBuffer:async()=>{
+    if(phase==='fingerprint')await pause();
+    return pdf.arrayBuffer();
+  }};
+  let authReads=0;
+  const auth=h.db.auth.getUser;
+  h.db.auth.getUser=async()=>{
+    const seen=++authReads;
+    if((phase==='auth-before-upload'&&seen===1)||(phase==='auth-before-link'&&seen===2))await pause();
+    return auth();
+  };
+  if(phase==='upload'){
+    const from=h.db.storage.from;
+    h.db.storage.from=(bucket)=>{
+      const store=from(bucket),upload=store.upload;
+      store.upload=async(...args)=>{const result=await upload(...args);await pause();return result;};
+      return store;
+    };
+  }
+  const task=h.api.archive(wrapped,parsed,{invoice_id:INVOICE_ID},simulatorGuard({stillAuthorized:()=>authorized}));
+  await waiting;authorized=false;release();
+  return {result:await task,uploads:h.uploads,saved:h.saved};
+}
+test('revocation between async stages cannot upload or link using a different session',async()=>{
+  for(const phase of ['fingerprint','auth-before-upload','upload','auth-before-link']){
+    const {result,uploads,saved}=await guardAcross(phase);
+    assert.equal(result.status,'pending');
+    assert.equal(uploads.length,['upload','auth-before-link'].includes(phase)?1:0);
+    assert.equal(saved.length,0);
+  }
+});
 
 function periodHarness({documents=[], downloadError='', role='client', rpcError=null}={}) {
   const links=[], entries=[], downloaded=[], requests=[];

@@ -240,8 +240,44 @@ check('reset cannot interrupt a reviewed invoice while history is confirming',as
   await page.evaluate(()=>qa.confirmHistory([{kind:'inserted',archive:'stored'}]));
   await page.waitForFunction(()=>!document.getElementById('simReset').disabled);
   assert.match(await page.textContent('#simPdfHistoryResults'),/Guardada en Histórico/);
+  assert.match(await page.textContent('#simPdfHistoryResults'),/PDF original archivado/);
   page.once('dialog',d=>d.accept());await page.click('#simReset');
   assert.equal(await page.inputValue('#simCups'),'');
+  assert.equal(await page.textContent('#simPdfHistoryResults'),'');
+});
+check('switching supplies after the submitted import archives only its original and never shows an old tick',async page=>{
+  await page.evaluate(()=>{
+    const adapter=window.EBTSimulatorInvoiceAdapter;
+    const cups='ES0000000000000001AA0F';
+    const power=Array.from({length:2},()=>({quantity:4,currentCost:12}));
+    const energy=Array.from({length:3},()=>({quantity:100,currentCost:20}));
+    const proof={matched:true,readOk:true,balanced:true,kwh:300,energy:60,power:24,excess:0,reactive:0,total:84};
+    qa.archiveRow={cups,tariff:'2.0TD',retailer:'FENIE',invoiceNumber:'TEST-ARCHIVE',period:{start:'2026-11-01',end:'2026-11-30',days:30},
+      kwh:300,energy:60,power:24,excess:0,reactive:0,total:84,powerReliable:true,assessment:'complete'};
+    window.EBTSimulatorInvoiceAdapter={...adapter,fromParser:()=>({ok:false}),aggregate:()=>({ok:true,sources:[],issues:[],
+      draft:{cups,access:'2.0TD',days:30,from:'2026-11-01',to:'2026-11-30',power,energy,complete:true}})};
+    IBTInvoiceReader.readOnly=async()=>({});
+    IBTInvoiceReader.historyProof=()=>()=>proof;
+    const from=ibtSupabase.from;ibtSupabase.from=(table)=>table==='supplies'
+      ? {select:()=>({like:()=>({limit:async()=>({data:[{id:'synthetic-supply-a',cups_key:cups}],error:null})})})}
+      :from(table);
+    qa.deferred.upsert_xtra_energy_history_v3=true;
+    window.IBTInvoiceDocuments={archive:async(file,row,result,guard)=>{
+      qa.archiveResult={name:file.name,number:row.invoiceNumber,id:result.invoice_id,supply:guard.supplyId,authorized:guard.stillAuthorized()};
+      return {status:'stored'};
+    }};
+  });
+  const moduleSource=fs.readFileSync(path.join(root,'xtra-history.js'),'utf8');
+  const history='const pdfjsLib={GlobalWorkerOptions:{}};'+moduleSource.slice(moduleSource.indexOf(String.fromCharCode(10)));
+  await page.addScriptTag({content:history+';readPdf=async()=>({text:""});extractHistory=()=>qa.archiveRow;'});
+  await page.locator('#simPdf').setInputFiles({name:'synthetic-archive.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4')});
+  await page.waitForFunction(()=>typeof qa.waiting.upsert_xtra_energy_history_v3==='function');
+  await page.evaluate(()=>IBTSimulator.openForSupply({cups:'ES0000000000000002AA0F',supplyId:'synthetic-supply-b',tariff:'2.0TD'}));
+  const invoiceId='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  await resolveRpc(page,'upsert_xtra_energy_history_v3',{ok:true,mode:'inserted',invoice_id:invoiceId});
+  await page.waitForFunction(()=>qa.archiveResult&&!document.getElementById('simReset').disabled);
+  assert.deepEqual(await page.evaluate(()=>qa.archiveResult),{name:'synthetic-archive.pdf',number:'TEST-ARCHIVE',id:invoiceId,supply:'synthetic-supply-a',authorized:true});
+  assert.equal(await page.inputValue('#simCups'),'ES0000000000000002AA0F');
   assert.equal(await page.textContent('#simPdfHistoryResults'),'');
 });
 check('Alta nueva fills all three annual periods, keeps power and never saves an estimate',async page=>{
