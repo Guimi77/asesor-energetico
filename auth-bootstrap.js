@@ -126,7 +126,7 @@ window.addEventListener('DOMContentLoaded',()=>{
 
   if(!document.querySelector('script[data-historical-export-enrichment]')){
     const script=document.createElement('script');
-    script.src='historical-export-enrichment.js?v=903dbe24fe8d';
+    script.src='historical-export-enrichment.js?v=32a7ee9a65ca';
     script.dataset.historicalExportEnrichment='1';
     document.body.appendChild(script);
   }
@@ -187,7 +187,7 @@ window.addEventListener('DOMContentLoaded',()=>{
   const loadAnalysisUi=()=>{
     if(document.querySelector('script[data-analysis-ui]')){loadAlertsUi();return;}
     const script=document.createElement('script');
-    script.src='analysis-ui.js?v=463d52725129';
+    script.src='analysis-ui.js?v=e99e9572422e';
     script.dataset.analysisUi='1';
     script.onload=()=>{
       loadAlertsUi();
@@ -203,7 +203,7 @@ window.addEventListener('DOMContentLoaded',()=>{
     window.IBTRecommendationResolution?.installPresentation?.();
     if(document.querySelector('script[data-history-ui]')){loadAnalysisUi();return;}
     const script=document.createElement('script');
-    script.src='history-ui.js?v=e1576154a990';
+    script.src='history-ui.js?v=c9b4c1585599';
     script.dataset.historyUi='1';
     script.onload=()=>{
       loadAnalysisUi();

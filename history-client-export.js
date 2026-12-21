@@ -1,6 +1,7 @@
 /* Filtered, read-only client reports. Does not read PDFs or browser master data. */
 (function(root){
   'use strict';
+  const maxEngine=root.IBTHistoryMaximeterEstimates||(typeof module!=='undefined'&&module.exports?require('./history-maximeter-estimates.js'):null);
   const MONTHS=['ENERO','FEBRERO','MARZO','ABRIL','MAYO','JUNIO','JULIO','AGOSTO','SEPTIEMBRE','OCTUBRE','NOVIEMBRE','DICIEMBRE'];
   const text=v=>String(v??'').trim();
   const number=v=>v==null||v===''||typeof v==='boolean'||!Number.isFinite(Number(v))?null:Number(v);
@@ -48,6 +49,8 @@
       if(!groups.has(s.holder_id))groups.set(s.holder_id,{holder:holders.get(s.holder_id),supplies:new Map(),records:[]});
       const g=groups.get(s.holder_id);g.supplies.set(s.id,s);g.records.push(r);
     }
+    for(const g of groups.values())g.maximeterEvidence=(Array.isArray(input.maximeterEvidence)?input.maximeterEvidence:[])
+      .filter(row=>g.supplies.has(row?.supply_id));
     if(!seen.size)throw Error('No hay periodos para exportar con estos filtros.');
     return {client,from,to,holderIds:[...holderIds],supplyIds:[...supplyIds],holderId:input.holderId||'',supplyId:input.supplyId||'',groups:[...groups.values()].map(g=>({...g,records:g.records.sort((a,b)=>a.billing_start.localeCompare(b.billing_start)||String(a.id).localeCompare(String(b.id)))}))};
   }
@@ -204,9 +207,11 @@
     }
     ws.getColumn(32).width=30;ws.autoFilter={from:'A4',to:'AF'+ws.rowCount};
     const pws=sheet(wb,'DETALLE P1-P6','DETALLE POR PERIODOS',subtitle,['Referencia','CUPS','Desde','Hasta','Tarifa','Periodo','Consumo kWh','Energ\u00eda \u20ac','Precio \u20ac/kWh','Contratada kW','Potencia \u20ac','Precio \u20ac/kW/d\u00eda','Max\u00edmetro kW','Max\u00edmetro fiable','Exceso kW','Excesos potencia \u20ac','Reactiva kvarh','Reactiva \u20ac','Excedente compensado kWh','Precio compensaci\u00f3n \u20ac/kWh','Compensaci\u00f3n \u20ac','IVA compensaci\u00f3n %'],[22,28,14,14,12,12,...Array(16).fill(19)]);
+    const estimates=maxEngine?.estimate(g.records,g.maximeterEvidence);
     for(const r of g.records)for(let p=1;p<=6;p++){
+      const suspect=estimates?.get(r.id),e=suspect?.[p];
       const en=(r.invoice_energy_periods||[]).filter(v=>Number(v.period)===p),pw=(r.invoice_power_periods||[]).filter(v=>Number(v.period)===p),mx=(r.invoice_maximeters||[]).filter(v=>Number(v.period)===p),ex=(r.invoice_excesses||[]).filter(v=>Number(v.period)===p),re=(r.invoice_reactive||[]).filter(v=>Number(v.period)===p),cp=(r.invoice_compensation_periods||[]).filter(v=>Number(v.period)===p),na=excessNotApplicable(r.tariff);
-      const count=Math.max(en.length,pw.length,mx.length,ex.length,re.length,cp.length);for(let i=0;i<count;i++){const val=(a,k)=>number(a[i]?.[k]);const row=dataRow(pws,[text(r.invoice_number),text(g.supplies.get(r.supply_id).cups),dateES(r.billing_start),dateES(r.billing_end),text(r.tariff),'P'+p,val(en,'consumption_kwh'),val(en,'energy_cost_eur'),val(en,'unit_price_eur_kwh'),val(pw,'contracted_kw'),val(pw,'billed_power_eur'),val(pw,'unit_price_eur_kw_day'),na?excessLabel:val(mx,'maximeter_kw'),na?'No aplica':mx[i]?mx[i].reliable===true?'S\u00ed':'No / sin verificar':'',na?excessLabel:val(ex,'excess_kw'),na?excessLabel:val(ex,'amount_eur'),val(re,'reactive_kvarh'),val(re,'amount_eur'),val(cp,'exported_kwh'),val(cp,'unit_price_eur_kwh'),val(cp,'amount_eur'),val(cp,'vat_rate_pct')]);row.getCell(1).note=sourceNote(r);for(let c=7;c<=22;c++)if(c!==14&&typeof row.getCell(c).value!=='string')row.getCell(c).numFmt=[9,12,20].includes(c)?'0.000000':'#,##0.000';}
+      const count=Math.max(en.length,pw.length,mx.length,ex.length,re.length,cp.length);for(let i=0;i<count;i++){const val=(a,k)=>number(a[i]?.[k]);const row=dataRow(pws,[text(r.invoice_number),text(g.supplies.get(r.supply_id).cups),dateES(r.billing_start),dateES(r.billing_end),text(r.tariff),'P'+p,val(en,'consumption_kwh'),val(en,'energy_cost_eur'),val(en,'unit_price_eur_kwh'),val(pw,'contracted_kw'),val(pw,'billed_power_eur'),val(pw,'unit_price_eur_kw_day'),na?excessLabel:suspect?(e?.kw??null):val(mx,'maximeter_kw'),na?'No aplica':suspect?(e?'Estimada ('+e.months+' meses)':'Sin dato · lectura sospechosa'):mx[i]?mx[i].reliable===true?'S\u00ed':'No / sin verificar':'',na?excessLabel:val(ex,'excess_kw'),na?excessLabel:val(ex,'amount_eur'),val(re,'reactive_kvarh'),val(re,'amount_eur'),val(cp,'exported_kwh'),val(cp,'unit_price_eur_kwh'),val(cp,'amount_eur'),val(cp,'vat_rate_pct')]);row.getCell(1).note=sourceNote(r);if(suspect)row.getCell(13).note='La lectura de factura coincide con la potencia contratada en todos los periodos. '+(e?'Media de máximos válidos de meses anteriores. No es un pico medido.':'Sin suficientes meses fiables para estimar.');for(let c=7;c<=22;c++)if(c!==14&&typeof row.getCell(c).value!=='string')row.getCell(c).numFmt=[9,12,20].includes(c)?'0.000000':'#,##0.000';}
     }
     if(pws.rowCount>4)pws.autoFilter={from:'A4',to:'V'+pws.rowCount};
     const adjustments=g.records.flatMap(r=>(r.invoice_adjustments||[]).map(a=>({r,a})));

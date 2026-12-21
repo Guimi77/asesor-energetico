@@ -266,7 +266,7 @@
     const validRecords = state.records.filter(r => r.validation_status === 'valid');
     let result;
     try {
-      result = window.IBTHistoryRecommendations?.build({records:state.records, supplies:activeSupplies, holders:state.holders}) || {items:[]};
+      result = window.IBTHistoryRecommendations?.build({records:window.IBTHistoryMaximeterEstimates?.withoutSuspect(state.records)??state.records, supplies:activeSupplies, holders:state.holders}) || {items:[]};
     } catch (error) {
       console.error('No se pudo preparar el análisis', error);
       host.innerHTML = '<div class="analysis-error">No se ha podido preparar el análisis. El histórico sigue disponible.</div>';

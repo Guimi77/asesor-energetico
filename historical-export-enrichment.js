@@ -121,7 +121,8 @@
       const holderById = new Map(holders.map(h => [h.id, h]));
       const supplyById = new Map(supplies.map(s => [s.id, s]));
       const records = await fetchAllInvoices(supabase, supplies.map(s => s.id));
-      const result = recommendations.build({records, supplies});
+      const measured=rows=>root.IBTHistoryMaximeterEstimates?.withoutSuspect(rows)??rows;
+      const result = recommendations.build({records:measured(records), supplies});
       const recordsBySupply = new Map();
       for (const record of records) {
         if (!recordsBySupply.has(record.supply_id)) recordsBySupply.set(record.supply_id, []);
@@ -129,7 +130,7 @@
       }
       const usedByCups = {};
       for (const supply of supplies) {
-        const one = recommendations.build({records:recordsBySupply.get(supply.id) || [], supplies:[supply]});
+        const one = recommendations.build({records:measured(recordsBySupply.get(supply.id) || []), supplies:[supply]});
         usedByCups[cupsKey(supply.cups)] = one.used;
       }
       const items = result.items.map(item => {

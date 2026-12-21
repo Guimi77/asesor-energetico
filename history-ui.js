@@ -121,7 +121,7 @@
 
   function clearClientScope() {
     state.currentClient='';
-    state.holders=[];state.supplies=[];state.records=[];
+    state.holders=[];state.supplies=[];state.records=[];state.maximeterEvidence=[];state.maximeterEstimates=null;
     state.selectedHolders=[];state.selectedSupplies=[];
     state.loadedScope=null;
     renderHolderOptions();renderSupplyOptions();
@@ -150,6 +150,38 @@
     const btn = $('#historyExportClient');
     if (btn) btn.disabled = state.exporting || state.loading || state.scopeLoading || state.loadedScope !== exportScopeKey() || !state.records.length;
   }
+  // Lightweight evidence outside the selected dates, only for affected supplies.
+  async function maximeterEvidence(records, from, current) {
+    const engine=window.IBTHistoryMaximeterEstimates;
+    if(!from||!engine)return [];
+    const need=new Map(), out=[];
+    for(const r of records){
+      const start=engine.yearBefore(r.billing_start);
+      if(!engine.suspect(r)||!start||start>=from)continue;
+      if(!need.has(r.supply_id)||start<need.get(r.supply_id))need.set(r.supply_id,start);
+    }
+    for(const [id,start] of need){
+      try{
+        const supplied=[], seen=new Set(), pageSize=100;
+        for(let offset=0;current();offset+=pageSize){
+          const {data,error}=await window.ibtSupabase.from('invoices')
+            .select('id,supply_id,tariff,billing_start,billing_end,validation_status,reading_status,superseded_by,invoice_power_periods(period,contracted_kw),invoice_maximeters(period,maximeter_kw,reliable,source)')
+            .eq('supply_id',id).eq('tariff','3.0TD').eq('validation_status','valid').is('superseded_by',null)
+            .gte('billing_end',start).lt('billing_end',from).order('billing_end').order('id').range(offset,offset+pageSize-1);
+          if(!current())return [];
+          if(error||!Array.isArray(data))throw Error('Referencias de maxímetro no disponibles.');
+          for(const row of data){
+            if(!row?.id||row.supply_id!==id||seen.has(row.id)||row.billing_end<start||row.billing_end>=from)
+              throw Error('Referencias de maxímetro fuera de alcance.');
+            seen.add(row.id);supplied.push(row);
+          }
+          if(data.length<pageSize){out.push(...supplied);break;}
+        }
+      }catch{ /* No partial supplemental evidence; the selected records remain usable. */ }
+    }
+    return out;
+  }
+
   async function exportCurrentHistory() {
     const key = exportScopeKey();
     if (state.exporting || state.loading || state.scopeLoading || state.loadedScope !== key || !state.records.length) return;
@@ -159,7 +191,7 @@
     if (status) status.textContent = 'Generando Excel de la selección...';
     try {
       if (!window.IBTHistoryClientExport) throw new Error('No se ha cargado el exportador. Recarga la página.');
-      const input = structuredClone({client:state.clients.find(c=>c.id===state.currentClient), holders:state.holders, supplies:state.supplies, records:state.records, holderIds:[...state.selectedHolders], supplyIds:[...state.selectedSupplies], holderId:'', supplyId:'', from:$('#historyFrom')?.value || '', to:$('#historyTo')?.value || ''});
+      const input = structuredClone({client:state.clients.find(c=>c.id===state.currentClient), holders:state.holders, supplies:state.supplies, records:state.records, maximeterEvidence:state.maximeterEvidence, holderIds:[...state.selectedHolders], supplyIds:[...state.selectedSupplies], holderId:'', supplyId:'', from:$('#historyFrom')?.value || '', to:$('#historyTo')?.value || ''});
       const result = await window.IBTHistoryClientExport.exportSelection(input, {stillCurrent:()=>state.loadedScope===key && exportScopeKey()===key && !state.loading && !state.scopeLoading});
       if (status) status.textContent = result.records + ' periodos exportados en ' + result.files + ' libro(s).';
     } catch (error) {
@@ -176,7 +208,7 @@
     if (status) status.textContent = 'Generando informes PDF por CUPS...';
     try {
       if (!window.IBTHistoryPdfReport) throw Error('No se ha cargado el generador de PDF.');
-      const input = structuredClone({client:state.clients.find(c=>c.id===state.currentClient),holders:state.holders,supplies:state.supplies,records:state.records,holderIds:[...state.selectedHolders],supplyIds:[...state.selectedSupplies],from:$('#historyFrom')?.value || '',to:$('#historyTo')?.value || ''});
+      const input = structuredClone({client:state.clients.find(c=>c.id===state.currentClient),holders:state.holders,supplies:state.supplies,records:state.records,maximeterEvidence:state.maximeterEvidence,holderIds:[...state.selectedHolders],supplyIds:[...state.selectedSupplies],from:$('#historyFrom')?.value || '',to:$('#historyTo')?.value || ''});
       const result = await window.IBTHistoryPdfReport.exportSelection(input,{stillCurrent:()=>state.loadedScope===key&&exportScopeKey()===key&&!state.loading&&!state.scopeLoading});
       if(status) status.textContent = result.files+' informes PDF preparados; '+result.records+' facturas incluidas.';
     } catch (error) {
@@ -1008,18 +1040,25 @@
     const adjustments = r.invoice_adjustments || [];
     const energyTable = energy.length ? `<table class="history-mini-table"><thead><tr><th>Periodo</th><th>kWh</th><th>€/kWh</th><th>Coste €</th></tr></thead><tbody>${energy.map(x=>`<tr><td>P${x.period}</td><td>${qty(x.consumption_kwh)}</td><td>${qty(x.unit_price_eur_kwh,6)}</td><td>${money(x.energy_cost_eur)}</td></tr>`).join('')}</tbody></table>` : '<div class="history-empty">Sin detalle P1-P6 de energía.</div>';
     const maxMap = new Map(max.map(x=>[x.period,x]));
-    const powerTable = power.length ? `<table class="history-mini-table"><thead><tr><th>Periodo</th><th>Contratada kW</th><th>Maxímetro kW</th><th>Coste €</th></tr></thead><tbody>${power.map(x=>`<tr><td>P${x.period}</td><td>${qty(x.contracted_kw,3)}</td><td>${maxMap.has(x.period)?qty(maxMap.get(x.period).maximeter_kw,3):'—'}</td><td>${money(x.billed_power_eur)}</td></tr>`).join('')}</tbody></table>` : '<div class="history-empty">Sin detalle de potencia.</div>';
+    const derived=state.maximeterEstimates?.get(r.id);
+    const maxCell=x=>{
+      if(!derived)return maxMap.has(x.period)?qty(maxMap.get(x.period).maximeter_kw,3):'—';
+      const e=derived[x.period];
+      return e?qty(e.kw,3)+' <small>Estimada ('+e.months+' meses)</small>':'Sin dato';
+    };
+    const maxNote=derived?'<p class="history-scope">El maxímetro de factura coincide con la potencia contratada en P1–P6. La media usa meses anteriores con lecturas válidas. No es un pico medido.</p>':'';
+    const powerTable = power.length ? `<table class="history-mini-table"><thead><tr><th>Periodo</th><th>Contratada kW</th><th>Maxímetro kW</th><th>Coste €</th></tr></thead><tbody>${power.map(x=>`<tr><td>P${x.period}</td><td>${qty(x.contracted_kw,3)}</td><td>${maxCell(x)}</td><td>${money(x.billed_power_eur)}</td></tr>`).join('')}</tbody></table>` : '<div class="history-empty">Sin detalle de potencia.</div>';
     const compensationTable = compensation.length ? `<table class="history-mini-table"><thead><tr><th>Periodo</th><th>Excedentes kWh</th><th>€/kWh</th><th>Compensación €</th><th>IVA %</th></tr></thead><tbody>${compensation.map(x=>`<tr><td>P${x.period}</td><td>${qty(x.exported_kwh)}</td><td>${qty(x.unit_price_eur_kwh,6)}</td><td>${money(x.amount_eur)}</td><td>${x.vat_rate_pct==null?'—':qty(x.vat_rate_pct,2)}</td></tr>`).join('')}</tbody></table>` : '<div class="history-empty">Sin detalle de compensación por excedentes.</div>';
     const extras = [
       ['Excesos', r.excess_cost_eur], ['Reactiva', r.reactive_cost_eur], ['Compensación', r.compensation_eur], ['Bono social', r.social_bonus_eur], ['Alquiler contador', r.meter_rental_eur], ['Derechos distribuidora', r.distributor_charges_eur], ['Impuesto electricidad', r.electricity_tax_eur], ['IVA', r.vat_eur], ['IGIC', r.igic_eur], ['Otros', r.other_cost_eur]
     ].filter(([,v])=>Math.abs(n(v))>0.0001);
     const extraHtml = `<div>${extras.map(([k,v])=>`<div style="display:flex;justify-content:space-between;gap:12px;padding:5px 0;border-bottom:1px solid #e3e9f0"><span>${esc(k)}</span><strong>${money(v)} €</strong></div>`).join('') || '<div class="history-empty">Sin conceptos adicionales.</div>'}${adjustments.map(a=>`<div style="display:flex;justify-content:space-between;gap:12px;padding:5px 0;border-bottom:1px solid #e3e9f0"><span>${esc(a.concept)}</span><strong>${money(a.amount_eur)} €</strong></div>`).join('')}</div>`;
-    return `<div class="history-detail"><div class="history-section-head"><div><strong>${esc(r.invoice_number)}</strong> · ${dateES(r.billing_start)} – ${dateES(r.billing_end)}<div class="history-scope">Lectura: ${esc(readingLabel(r))}</div></div><div class="history-detail-actions"><span class="history-pill">${esc(r.tariff||'—')}</span><span class="history-pdf-tools" data-history-pdf-invoice="${esc(r.id)}" aria-live="polite"></span></div></div><div class="history-detail-grid"><div><h4>Energía por periodos</h4>${energyTable}</div><div><h4>Potencia y maxímetros</h4>${powerTable}</div><div><h4>Compensación de excedentes</h4>${compensationTable}</div><div><h4>Otros conceptos</h4>${extraHtml}</div></div></div>`;
+    return `<div class="history-detail"><div class="history-section-head"><div><strong>${esc(r.invoice_number)}</strong> · ${dateES(r.billing_start)} – ${dateES(r.billing_end)}<div class="history-scope">Lectura: ${esc(readingLabel(r))}</div></div><div class="history-detail-actions"><span class="history-pill">${esc(r.tariff||'—')}</span><span class="history-pdf-tools" data-history-pdf-invoice="${esc(r.id)}" aria-live="polite"></span></div></div><div class="history-detail-grid"><div><h4>Energía por periodos</h4>${energyTable}</div><div><h4>Potencia y maxímetros</h4>${powerTable}${maxNote}</div><div><h4>Compensación de excedentes</h4>${compensationTable}</div><div><h4>Otros conceptos</h4>${extraHtml}</div></div></div>`;
   }
 
   function renderRecommendations(records) {
     try {
-      return window.IBTHistoryRecommendations?.render({ records, supplies:effectiveSupplies(), holders:state.holders }) || '';
+      return window.IBTHistoryRecommendations?.render({ records:window.IBTHistoryMaximeterEstimates?.withoutSuspect(records)??records, supplies:effectiveSupplies(), holders:state.holders }) || '';
     } catch (error) {
       console.error('No se pudieron preparar las recomendaciones', error);
       return '<section class="card"><h2>Recomendaciones</h2><p class="history-scope">No se pudieron calcular las propuestas. El histórico sigue disponible.</p></section>';
@@ -1169,8 +1208,12 @@
       const supplyIds = effectiveSupplies().map(s=>s.id);
       const records = await fetchRecords(supplyIds);
       if (requestScope !== exportScopeKey() || state.scopeLoading) { state.refreshPending = true; return; }
+      const evidence=await maximeterEvidence(records,$('#historyFrom')?.value || '',()=>requestScope===exportScopeKey()&&!state.scopeLoading);
+      if (requestScope !== exportScopeKey() || state.scopeLoading) { state.refreshPending = true; return; }
       await loadHistoryChangeReviews(supplyIds);
       if (requestScope !== exportScopeKey() || state.scopeLoading) { state.refreshPending = true; return; }
+      state.maximeterEvidence=evidence;
+      state.maximeterEstimates=window.IBTHistoryMaximeterEstimates?.estimate(records,evidence);
       state.records = records;
       render(state.records);
       state.loadedScope = requestScope;
