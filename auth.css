@@ -19,11 +19,13 @@
 #authStartup{display:none;text-align:center;padding:6px 0;color:var(--bt-teal-deep,#006b68)}
 #authStartupStatus{margin:0;font-size:1.15rem;font-weight:800;line-height:1.5}
 #authStartupRetry{margin:14px 0 0}
-.auth-pending #authStartup{display:block}
+.auth-pending #authStartup{display:flex;flex-direction:column;align-items:center}
 .auth-pending #authGate .auth-card>:not(.auth-logo):not(#authStartup){display:none!important}
 
 #authStartupStatus[hidden]{display:none}
-.auth-startup-indicator{display:block;width:24px;height:24px;margin:0 auto;border:3px solid #d5ece8;border-block-start-color:var(--bt-teal-deep,#006b68);border-radius:50%;animation:auth-startup-spin .8s linear infinite}
-#authStartupStatus:not([hidden])+.auth-startup-indicator{display:none}
+.auth-startup-indicator,.auth-startup-progress{box-sizing:border-box;order:-1;display:block;width:30px;height:30px;margin:0 auto;border:3px solid #d5ece8;border-block-start-color:var(--bt-teal-deep,#006b68);border-radius:50%;animation:auth-startup-spin .9s linear infinite}
+#authStartupStatus:not([hidden])+.auth-startup-indicator,.auth-startup-progress{display:none}
+#authStartupStatus:not([hidden])~.auth-startup-progress{display:block;margin-bottom:10px}
+#authStartupRetry:not(.hidden)+.auth-startup-progress{display:none}
 @keyframes auth-startup-spin{to{transform:rotate(360deg)}}
-@media(prefers-reduced-motion:reduce){.auth-startup-indicator{animation:none}}
+@media(prefers-reduced-motion:reduce){.auth-startup-indicator,.auth-startup-progress{animation:none}}
