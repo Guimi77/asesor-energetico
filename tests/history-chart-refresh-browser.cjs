@@ -37,9 +37,10 @@ const server=http.createServer((req,res)=>{
   assert.equal(await page.locator('#historyContent').count(),0);
   await page.evaluate(()=>window.restoreSession());await page.waitForSelector('.history-table');
   assert.equal(await page.locator('.history-grid>.history-chart').count(),2);console.log('REPRODUCED: delayed session restore leaves baseline with only two charts.');
+  const choose=async()=>{await page.fill('#historyClientSearch','Synthetic client');await page.press('#historyClientSearch','Enter');};
   for(let i=0;i<4;i++){
    if(i===0)await page.goto(root+'/candidate/');else await page.reload();
-   await page.waitForFunction(()=>window.IBTHistoryUI);await page.evaluate(()=>window.restoreSession());await page.waitForSelector('#historyCostChart svg');
+   await page.waitForFunction(()=>window.IBTHistoryUI);await page.evaluate(()=>window.restoreSession());await choose();await page.waitForSelector('#historyCostChart svg');
    assert.equal(await page.locator('.history-grid>.history-chart').count(),3);assert.equal(await page.locator('#historyCostChart').count(),1);assert.equal(await page.locator('.history-table tbody tr').count(),341);
    assert.equal(await page.evaluate(()=>!!window.costSidecarLoaded),false);
   }
@@ -51,12 +52,12 @@ const server=http.createServer((req,res)=>{
   await page.evaluate(()=>{window.chartMutations=0;new MutationObserver(m=>window.chartMutations+=m.length).observe(document.querySelector('#historyContent'),{childList:true,subtree:true});});
   const queries=await page.evaluate(()=>window.mockQueries);const other=await browser.newPage();await other.goto('about:blank');await other.bringToFront();await page.waitForTimeout(300);await page.bringToFront();await page.waitForTimeout(600);
   assert.equal(await page.evaluate(()=>window.chartMutations),0);assert.equal(await page.evaluate(()=>window.mockQueries),queries);await other.close();
-  await page.goto(root+'/candidate/?ready=1&case=gap');await page.waitForSelector('#historyCostChart svg');
+  await page.goto(root+'/candidate/?ready=1&case=gap');await choose();await page.waitForSelector('#historyCostChart svg');
   assert.equal(await page.locator('#historyCostChart circle').count(),2);
   assert.equal(await page.locator('#historyCostChart .history-cost-missing').count(),1);
   assert.match(await page.locator('.history-data-note').first().innerText(),/Cobertura parcial del histórico/);assert.match(await page.locator('.history-data-note').last().innerText(),/datos parciales/);
   assert.equal(await page.locator('.history-grid>.history-chart').count(),3);
-  await page.goto(root+'/candidate/?ready=1&case=zero');await page.waitForSelector('.history-table');assert.equal(await page.locator('#historyCostChart circle').count(),0);assert.equal(await page.locator('#historyCostChart path').count(),0);assert((await page.locator('#historyCostChart .history-cost-missing').count())+(await page.locator('#historyCostChart .history-empty').count())>0);
+  await page.goto(root+'/candidate/?ready=1&case=zero');await choose();await page.waitForSelector('.history-table');assert.equal(await page.locator('#historyCostChart circle').count(),0);assert.equal(await page.locator('#historyCostChart path').count(),0);assert((await page.locator('#historyCostChart .history-cost-missing').count())+(await page.locator('#historyCostChart .history-empty').count())>0);
   assert.deepEqual(errors,[]);
   console.log('PASS: reload x3, delayed and immediate sessions, 341 synthetic records, 52 supplies, three charts, weighted numeric cost, portfolio coverage filtering, filters, detail, recommendations, no idle redraw and empty selections.');
   console.log('No production database, real invoices or RLS tests were used.');

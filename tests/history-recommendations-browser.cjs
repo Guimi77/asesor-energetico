@@ -19,6 +19,8 @@ const {chromium}=require('playwright');
  await page.evaluate(()=>{const original=window.IBTHistoryRecommendations;window.recRenderCount=0;window.IBTHistoryRecommendations={...original,render(options){window.recRenderCount++;return original.render(options)}}});
  await page.addScriptTag({path:'history-ui.js'});
  await page.evaluate(()=>window.dispatchEvent(new CustomEvent('ibt-role-changed',{detail:{profile:window.ibtCurrentProfile}})));
+ await page.fill('#historyClientSearch','Cliente sintético');
+ await page.press('#historyClientSearch','Enter');
  try{await page.waitForSelector('#historyRecommendations');}catch(e){console.log('SYNTHETIC DOM DIAGNOSTICS',await page.evaluate(()=>({content:document.body.textContent.slice(-2000),calls:window.recRenderCount,api:typeof window.IBTHistoryUI,html:document.querySelector('#historyRecommendations')?.outerHTML.slice(0,500)})));throw e;}
  assert.equal(await page.locator('.history-table tbody tr').count(),341);
  assert.equal(await page.locator('.history-rec').count(),104);

@@ -13,11 +13,29 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
    const row=(id,supply_id,start,end,kwh,total)=>({id,invoice_number:id,supply_id,billing_start:start,billing_end:end,validation_status:'valid',tariff:'2.0TD',retailer:'TEST RETAILER',distributor:'TEST DISTRIBUTOR',consumption_kwh:kwh,energy_cost_eur:kwh*.1,power_cost_eur:0,excess_cost_eur:0,reactive_cost_eur:0,compensation_eur:0,social_bonus_eur:0,meter_rental_eur:0,distributor_charges_eur:0,electricity_tax_eur:0,vat_eur:0,igic_eur:0,other_cost_eur:total-kwh*.1,total_eur:total,invoice_energy_periods:[{period:1,consumption_kwh:kwh,energy_cost_eur:kwh*.1,unit_price_eur_kwh:.1}],invoice_power_periods:[{period:1,contracted_kw:5,billed_power_eur:0,unit_price_eur_kw_day:0}],invoice_maximeters:[],invoice_adjustments:[]});
    const invoices=[row('A-JAN','s','2026-01-01','2026-01-31',100,20),row('A-FEB','s','2026-02-01','2026-02-28',300,90),row('A-NEXT-YEAR','s','2027-01-01','2027-01-31',50,10),row('B-JAN','s2','2026-01-01','2026-01-31',20,8),row('FOREIGN','sx','2026-01-01','2026-01-31',999,999)];
    window.testDB={clients,holders,supplies,invoices};window.ibtCurrentProfile={id:'synthetic-user',role:'admin'};window.queryCount=0;window.queryDelay=0;window.failNextInvoices=false;
-   window.ibtSupabase={from(table){window.queryCount++;let rows=window.testDB[table]||[];const q={select(){return q},order(){return q},eq(k,v){rows=rows.filter(r=>r[k]===v);return q},in(k,v){rows=rows.filter(r=>v.includes(r[k]));return q},gte(k,v){rows=rows.filter(r=>r[k]>=v);return q},lte(k,v){rows=rows.filter(r=>r[k]<=v);return q},range(start,end){rows=rows.slice(start,end+1);return q},then(resolve,reject){const fail=table==='invoices'&&window.failNextInvoices;if(fail)window.failNextInvoices=false;return new Promise(r=>setTimeout(()=>r({data:structuredClone(rows),error:fail?new Error('Synthetic query failure'):null}),window.queryDelay)).then(resolve,reject);}};return q;}};
+   window.aliasCalls=0;window.invoiceReads=0;window.ibtSupabase={async rpc(name){if(name==='get_internal_aliases'){window.aliasCalls++;return {data:{clients:{c:'Àlies de Prova',other:'Àlies d’un altre'}},error:null};}return {data:null,error:null};},from(table){window.queryCount++;if(table==='invoices')window.invoiceReads++;let rows=window.testDB[table]||[];const q={select(){return q},order(){return q},eq(k,v){rows=rows.filter(r=>r[k]===v);return q},in(k,v){rows=rows.filter(r=>v.includes(r[k]));return q},gte(k,v){rows=rows.filter(r=>r[k]>=v);return q},lte(k,v){rows=rows.filter(r=>r[k]<=v);return q},range(start,end){rows=rows.slice(start,end+1);return q},then(resolve,reject){const fail=table==='invoices'&&window.failNextInvoices;if(fail)window.failNextInvoices=false;return new Promise(r=>setTimeout(()=>r({data:structuredClone(rows),error:fail?new Error('Synthetic query failure'):null}),window.queryDelay)).then(resolve,reject);}};return q;}};
    window.EnergyMaster={find(){throw Error('Historical reports must not use local master!');}};
   });
   await page.addScriptTag({path:'history-ui.js'});await page.evaluate(()=>window.dispatchEvent(new CustomEvent('ibt-role-changed',{detail:{profile:window.ibtCurrentProfile}})));
   const ready=()=>page.waitForFunction(()=>!document.querySelector('#historyExportClient')?.disabled);
+  assert.equal(await page.inputValue('#historyClientSearch'),'');
+  assert.match(await page.textContent('#historyContent'),/Selecciona un cliente/);
+  assert.equal(await page.evaluate(()=>window.invoiceReads),0);
+  assert.equal(await page.isDisabled('#historyExportClient'),true);
+  await page.fill('#historyClientSearch','alies');
+  assert.equal(await page.locator('#historyClientMenu [role=option]').count(),2);
+  await page.press('#historyClientSearch','Enter');
+  assert.equal(await page.evaluate(()=>window.invoiceReads),0);
+  await page.fill('#historyClientSearch','alies de prova');
+  await page.press('#historyClientSearch','Enter');
+  await ready();
+  assert.equal(await page.inputValue('#historyClientSearch'),'SYNTHETIC GROUP');
+  await page.fill('#historyClientSearch','');
+  await page.press('#historyClientSearch','Enter');
+  assert.match(await page.textContent('#historyContent'),/Selecciona un cliente/);
+  assert.equal(await page.isDisabled('#historyExportClient'),true);
+  await page.fill('#historyClientSearch','SYNTHETIC GROUP');
+  await page.press('#historyClientSearch','Enter');
   await ready();assert.equal(await page.locator('.history-table tbody tr').count(),4);assert.equal(await page.locator('.history-chart').count(),3);
   await page.fill('#historyHolderSearch','SYNTHETIC A');await page.press('#historyHolderSearch','Enter');await ready();await page.fill('#historySupplySearch','TEST-CUPS-001');await page.press('#historySupplySearch','Enter');await ready();
   const downloadOne=async()=>{const event=page.waitForEvent('download');await page.click('#historyExportClient');const d=await event;const path=await d.path();return {name:d.suggestedFilename(),buffer:fs.readFileSync(path)};};
@@ -42,7 +60,8 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
   await page.fill('#historyTo','');await page.locator('#historyTo').dispatchEvent('change');await ready();await page.fill('#historySupplySearch','Todos los CUPS');await page.press('#historySupplySearch','Enter');await ready();await page.fill('#historyHolderSearch','Todos los titulares');await page.press('#historyHolderSearch','Enter');await ready();
   const groupDownload=await downloadOne();assert(groupDownload.name.endsWith('.zip'));const zipped=await JSZip.loadAsync(groupDownload.buffer);const files=Object.keys(zipped.files).filter(n=>n.endsWith('.xlsx'));assert.equal(files.length,2);
   for(const n of files){const book=new ExcelJS.Workbook();await book.xlsx.load(await zipped.file(n).async('nodebuffer'));const w=book.getWorksheet('PERIODOS');assert.equal(new Set(w.getRows(5,w.rowCount-4).map(r=>r.getCell(2).value)).size,1);}
-  await page.evaluate(()=>{window.testDB.clients=window.testDB.clients.filter(c=>c.id==='c');window.ibtCurrentProfile={id:'synthetic-client',role:'client'};window.dispatchEvent(new CustomEvent('ibt-role-changed',{detail:{profile:window.ibtCurrentProfile}}));});await ready();assert.equal(await page.locator('#historyClient').count(),0);
+  const aliasCalls=await page.evaluate(()=>window.aliasCalls);
+  await page.evaluate(()=>{window.testDB.clients=window.testDB.clients.filter(c=>c.id==='c');window.ibtCurrentProfile={id:'synthetic-client',role:'client'};window.dispatchEvent(new CustomEvent('ibt-role-changed',{detail:{profile:window.ibtCurrentProfile}}));});await ready();assert.equal(await page.locator('#historyClient').count(),0);assert.equal(await page.locator('#historyClientSearch').count(),0);assert.equal(await page.evaluate(()=>window.aliasCalls),aliasCalls);
   await page.locator('.history-detail-btn').first().click();assert.match(await page.locator('#historyDetailHost').innerText(),/periodos/i);assert.equal(await page.locator('.history-chart').count(),3);
   const excessBytes=await page.evaluate(async()=>{
     const db=window.testDB,row=structuredClone(db.invoices.find(x=>x.id==='A-JAN'));

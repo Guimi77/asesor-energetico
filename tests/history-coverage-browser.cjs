@@ -19,6 +19,8 @@ const {chromium}=require('playwright');
   });
   await page.addScriptTag({path:'history-recommendations.js'});await page.addScriptTag({path:'client-workbook-layout.js'});await page.addScriptTag({path:'history-client-export.js'});await page.addScriptTag({path:'history-ui.js'});
   await page.evaluate(()=>window.dispatchEvent(new CustomEvent('ibt-role-changed',{detail:{profile:window.ibtCurrentProfile}})));
+ await page.fill('#historyClientSearch','Cliente de prueba');
+ await page.press('#historyClientSearch','Enter');
   await page.waitForSelector('.history-data-note');
   assert.equal(await page.locator('.history-grid>.history-chart').count(),3);
   assert.equal(await page.locator('.history-table tbody tr').count(),9);
