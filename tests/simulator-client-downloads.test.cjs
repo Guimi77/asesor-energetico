@@ -131,3 +131,17 @@ test('neutral invoice comparison rejects missing, mismatched and incomplete invo
  assert.equal(reports.build({...o,kind:'prices',lastInvoice:null}).kind,'prices');
  assert.throws(()=>reports.build({...o,annual:{...o.annual,total:30001}}),/autorización/);
 });
+
+test('new supply estimate exports annual final prices and cost without an invoice or internal fields',()=>{
+ const o=opts(),d=o.quote.input;
+ Object.assign(d,{newSupply:true,days:365,consumptionBasis:'annual',annualConsumption:2000,sourceProvenance:{type:'new_supply_estimate',internal:'private'}});
+ d.internalRelationship='ENEMIGO';
+ d.energy.forEach((r,i)=>r.quantity=[520,560,920][i]);
+ const m=reports.build({...o,kind:'alta_estimate'});
+ assert.equal(m.kind,'alta_estimate');near(m.estimate.offered,411.2);
+ assert.deepEqual(m.detail.energy.map(r=>r.quantity),[520,560,920]);
+ assert.doesNotMatch(JSON.stringify(m),/SYNTHETIC-REF|ENEMIGO|private|saving|current|commission|"fee"|sourceProvenance/);
+ for(const kind of ['prices','comparison','invoice_comparison'])assert.throws(()=>reports.build({...o,kind}),/orientativo/);
+ for(const invalid of [{annualConsumption:1999},{annualConsumption:0},{newSupply:false},{days:30},{sourceProvenance:null}])
+   assert.throws(()=>reports.build({...o,quote:{...o.quote,input:{...d,...invalid}},kind:'alta_estimate'}));
+});

@@ -10,7 +10,7 @@
  const parse=el=>{const s=String(el?.value??'').trim().replace(',','.');if(!s)return null;if(!/^(?:\d+(?:\.\d{1,8})?|\.\d{1,8})$/.test(s)||Number(s)>1e9)throw Error('Valor no válido en '+el.getAttribute('aria-label'));return Number(s)};
  const eur=n=>Number(n).toLocaleString('es-ES',{style:'currency',currency:'EUR'});
  let supply=null,invoices=[],selected=[],calculation=null,chosenTariff=null,hasPdf=false,previewUrl=null,mounted=false,invoiceToken=0,lastInput=null,saveKey=null,navigatingFromSupply=false,dataOrigin=null,calcRevision=0,historyRequest=0;
- let reportInvoice=null,altaApplied=null;
+ let reportInvoice=null,altaApplied=null,altaPdfValidation=null;
  let cupsLookupTimer=0,cupsLookupToken=0,typedCupsKey='',preloadRequest=0;
  let relationshipEdited=false,calculationBusy=false,feedbackRequested=false,validationInterrupted=false;
  let workingOffers=new Map(),referenceOffers=[],referenceToken=0,referenceDigest='',readyQuote=null;
@@ -119,7 +119,7 @@
  }
  function invalidate({render=true,keepRanking=false}={}){
    if(!keepRanking)clearRanking();
-   calcRevision++;fenieRequest=null;
+   calcRevision++;fenieRequest=null;altaPdfValidation=null;
    if(calculationBusy)validationInterrupted=true;
    calculationBusy=false;
    if($('simCalculate')){$('simCalculate').disabled=false;$('simCalculate').removeAttribute('aria-busy');}
@@ -377,11 +377,17 @@
  const estimateActive=()=>altaApplied!==null;
  const altaVisible=()=>Boolean(window.EBTAltaEstimate&&$('simMode')?.value==='new'&&
    ['2.0TD','3.0TD','6.1TD'].includes($('simAccess')?.value));
- const altaGuardText='Consumo orientativo: no acredita elegibilidad. No se guarda ni se emiten documentos comerciales desde este borrador.';
+ const altaGuardText='Consumo orientativo: no acredita elegibilidad. Puedes descargar un PDF orientativo al calcular, pero no guardar ni preparar el contrato desde esta estimación.';
+ const altaPdfKey=tariff=>JSON.stringify([calcRevision,$('simCups')?.value,currentFenieTrial(),tariff]);
+ function altaPdfReady(){
+   return roleOK()&&mounted&&estimateActive()&&altaVisible()&&!hasPdf&&altaPdfValidation!==null&&altaPdfValidation===altaPdfKey(selectedPrices());
+ }
+ function signalAltaPdf(){window.dispatchEvent(new Event('ibt-alta-pdf-changed'));}
+ function validateAltaPdf(tariff){altaPdfValidation=altaPdfKey(tariff);signalAltaPdf();}
  const altaEnergy=()=>[...$('simRows').querySelectorAll('input[id^="sim-energy-"][id$="-quantity"]')];
  function resetAlta({clear=false}={}){
    if(clear&&estimateActive()){altaEnergy().forEach(el=>el.value='');set('simAnnual','');}
-   altaApplied=null;
+   altaApplied=null;altaPdfValidation=null;signalAltaPdf();
    const annualOption=$('simBasis')?.querySelector('option[value="annual"]');if(annualOption)annualOption.textContent='Consumo anual declarado';
    for(const id of ['simAltaProfile','simAltaTotal','simAltaLoad','simAltaHours','simAltaPowerPeriod'])set(id,'');
    set('simAltaMethod','profile');
@@ -597,12 +603,13 @@
        });
      }
      $('simSave').disabled=!fenieRequest;
+     if(complete&&estimateActive())validateAltaPdf(tariff);
      if(complete&&!fenieRequest)msg(estimateActive()?altaGuardText:message+' Revisa el CUPS, la comisión y el consumo anual antes de guardar.');
    }
    return draft;
  }
  async function calculateFenie(){
-   fenieRequest=null;$('simSave').disabled=true;
+   fenieRequest=null;altaPdfValidation=null;signalAltaPdf();$('simSave').disabled=true;
    if(hasPdf){text('simValidationStatus','Revisa y aplica los PDF seleccionados antes de comparar.');return;}
    if(fenieProduct()?.mode==='commercial'){if(estimateActive())msg('Para esta oferta hacen falta las dos franjas reales de Feníe.');else window.IBTFenieTariffs?.openScenario(fenieProduct()?.id);return;}
    const rev=calcRevision;
@@ -984,6 +991,7 @@
      $('simulatorMount').dataset.calculationState=estimateActive()?'preview':'validated';
      if(estimateActive()){
        text('simValidationStatus','Coste previsto para el consumo anual estimado. '+altaGuardText);
+       if(!calculation.authorizationRequired)validateAltaPdf(chosenTariff);
        msg('Coste previsto, sin ahorro: no hay factura anterior.');
        return;
      }
@@ -1538,10 +1546,12 @@
    return {cups,name:field(master?.holder,master?.company,supply?.holder,supply?.holderName,supply?.company,fromInvoice?.name,supply?.clientName),
      address:field(master?.address,supply?.address,fromInvoice?.address)};
  }
- function reportContext({forExport=false}={}){
+ function reportContext({forExport=false,kind}={}){
    if(!roleOK()||!mounted)throw Error('Acceso interno requerido.');
    if(hasPdf)throw Error('Revisa o retira las facturas pendientes antes de generar documentos.');
-   if(estimateActive())throw Error(altaGuardText);
+   const altaPdf=kind==='alta_estimate';
+   if(estimateActive()&&!altaPdf)throw Error(altaGuardText);
+   if(altaPdf&&(!forExport||!altaPdfReady()))throw Error('Pulsa Calcular con una oferta compatible antes de descargar el PDF orientativo.');
    const {data,invalid}=collectDraft();
    let tariff=fenieMode()?null:selectedPrices();
    if(fenieMode()&&forExport){
@@ -1558,6 +1568,10 @@
      for(const kind of ['power','energy'])data[kind]=data[kind].map(row=>({...row,fee:0}));
    }
    const cups=supply?.cups||enteredCups()||'';
+   if(altaPdf){
+     if(invalid.some(message=>!fenieMode()||!message.includes(' fee ')))throw Error('Revisa los valores de la estimación.');
+     return structuredClone({revision:calcRevision,quote:{input:data,tariff},identity:reportIdentity(cups)});
+   }
    const direct=core().annualEvidence(data),supplement=dataOrigin?.annualSupplement;
    let annual=null;
    if(direct){
@@ -1801,7 +1815,7 @@
    fenieFeeScope='';fenieCostPreference=null;costViewBeforeFenie=null;
    window.dispatchEvent(new Event('ibt-simulation-invalidated'));
    clearScreenshot();
-   altaApplied=null;
+   altaApplied=null;altaPdfValidation=null;signalAltaPdf();
    $('simulatorMount')?.replaceChildren();
    mounted=false;
  }
@@ -1869,7 +1883,7 @@
      power:data.power.map(row=>row.quantity),energy:data.energy.map(row=>row.quantity),
      currentCost:!annualMode()&&!data.newSupply&&costs.every(x=>Number.isFinite(x)&&x>=0)?costs.reduce((a,b)=>a+b,0):null};
  }
- window.IBTSimulator=Object.freeze({openForSupply,context,applyPdfDraft,reportContext,applyAnnualEvidence,setManualAnnual,fenieInputs,fenieTrialFor,prepareFenieSave,saveFenie,paintFenieComparison,syncFenieScenarioDate,open:()=>{if(roleOK())$('simuladorNav')?.click()}});
+ window.IBTSimulator=Object.freeze({openForSupply,context,applyPdfDraft,reportContext,altaPdfState:()=>({visible:roleOK()&&mounted&&estimateActive()&&altaVisible(),ready:altaPdfReady()}),applyAnnualEvidence,setManualAnnual,fenieInputs,fenieTrialFor,prepareFenieSave,saveFenie,paintFenieComparison,syncFenieScenarioDate,open:()=>{if(roleOK())$('simuladorNav')?.click()}});
  window.addEventListener('energy-master-ready',()=>{
    const field=$('simCups');
    if(mounted&&field===document.activeElement&&!enteredCups())suggestSupplies();
@@ -1891,10 +1905,10 @@
      else if(!calculation)preview();
    }
  }
- window.addEventListener('ibt-sea-tariffs-changed',syncSeaCatalog);
+ window.addEventListener('ibt-sea-tariffs-changed',()=>{syncSeaCatalog();signalAltaPdf();});
 
  window.addEventListener('ibt-fenie-tariffs-changed',()=>{
-   if(roleOK()&&mounted&&fenieMode()){paintRates();if(!calculationBusy)preview();}
+   if(roleOK()&&mounted&&fenieMode()){paintRates();if(!calculationBusy)preview();signalAltaPdf();}
  });
  window.addEventListener('ibt-fenie-variable-estimates-changed',()=>{
    if(!mounted||!roleOK()||!fenieMode())return;
