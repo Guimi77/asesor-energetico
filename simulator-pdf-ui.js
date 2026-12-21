@@ -205,8 +205,10 @@
      else if(outcome?.kind==='omitted')state.textContent='No guardada en Histórico';
      else state.textContent='Comprobando guardado en Histórico…';
      row.append(state);
-     if(outcome?.archive==='error'){
-       const note=document.createElement('small');note.textContent='PDF original no archivado';row.append(note);
+     const archiveStatus={stored:'PDF original archivado',existing:'PDF original ya archivado',
+       pending:'Archivo del PDF original pendiente de confirmar',error:'PDF original no archivado'}[outcome?.archive];
+     if(archiveStatus){
+       const note=document.createElement('small');note.textContent=archiveStatus;row.append(note);
      }
      list.append(row);
    }
@@ -261,6 +263,7 @@
    if(event.target?.id==='simPdf'){mount();clear({notify:true});if($('simPdf')?.files.length){if($('simPdfRead').disabled)dropRead={files:stamp(),context:context()};else void readFiles();}}
  });
  window.addEventListener('ibt-simulator-context-changed',()=>{clear();mount();});
+ window.addEventListener('ibt-auth-session-ended',()=>clear());
  window.addEventListener('ibt-role-changed',()=>{
    clear();
    if(allowed())mount();
