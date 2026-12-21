@@ -137,7 +137,7 @@ async function exportPdf(kind){
    if(!stillCurrent())throw Error('Los datos o la sesi\u00f3n cambiaron. Vuelve a revisar antes de exportar.');
    const url=URL.createObjectURL(result.blob),a=document.createElement('a');a.href=url;a.download=result.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
    $('simClientDocStatus').textContent='PDF generado. Solo incluye informaci\u00f3n de la oferta para el cliente.';
- }catch(e){if(allowed()&&$('simClientDocStatus'))$('simClientDocStatus').textContent='No generado: '+e.message;}
+ }catch(e){if(button?.isConnected&&allowed()&&$('simClientDocStatus'))$('simClientDocStatus').textContent='No generado: '+e.message;}
  finally{if(button?.isConnected)button.disabled=false;}
 }
 function mount(){

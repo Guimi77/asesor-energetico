@@ -908,7 +908,7 @@
  }
  function copySnapshot(){if(fenieMode())return null;return calculation&&chosenTariff&&lastInput?{input:lastInput,result:calculation,tariff:chosenTariff}:proposalMode()?readyQuote:null;}
  async function copyWolf(){
-   const quote=copySnapshot();if(!roleOK()||!quote)return;
+   const quote=copySnapshot(),button=$('simCopy');if(!roleOK()||!quote)return;
    try{
      if(!supply?.cups&&$('simCups')?.value.trim()&&!enteredCups()){
        msg('Elige un suministro de la búsqueda o deja el campo vacío antes de copiar a WOLF.');
@@ -952,8 +952,8 @@
      if(!projected.annualAvailable)lines.push('Comisi\u00f3n del periodo simulado '+calculation.commission.toFixed(2)+' EUR; no es una comisi\u00f3n anual estimada.');
      if(calculation.authorizationRequired)lines.push('Consumo superior a '+core().annualLimit(data.access,chosenTariff).toLocaleString('es-ES')+' kWh/año. Solicitar autorización a SEA.');
      await copyText(lines.join('\n'));
-     msg('Datos copiados para transcripci\u00f3n manual en WOLF. Revisa los campos anuales pendientes.');
-   }catch(error){msg('No se pudo copiar: '+error.message);}
+     if(button?.isConnected&&roleOK())msg('Datos copiados para transcripci\u00f3n manual en WOLF. Revisa los campos anuales pendientes.');
+   }catch(error){if(button?.isConnected&&roleOK())msg('No se pudo copiar: '+error.message);}
  }
  async function saveSimulation(){
    if(fenieMode()){
@@ -1321,7 +1321,7 @@
      }
      invalidate();
      text('simFeeHint','FEE precargados del suministro como valores de trabajo, convertidos a las unidades del simulador. Los originales no se modifican.');
-   }catch(error){text('simFeeHint','FEE internos no precargados. Revisa manualmente sus valores.');}
+   }catch(error){if(token===invoiceToken&&supply?.supplyId===id&&startRevision===calcRevision&&roleOK())text('simFeeHint','FEE internos no precargados. Revisa manualmente sus valores.');}
  }
  async function setSupply(next,{latest=false,editableCups=false}={}){
    feedbackRequested=false;validationInterrupted=false;
@@ -1510,7 +1510,7 @@
 
    $('simulatorMount').innerHTML=`
    <header class="sim-banner"><div class="sim-brand">ENERGÍA <strong>BT</strong></div><h2>SIMULADOR COMPARATIVA</h2></header>
-   <div class="sim-proposal-start"><button id="simPrepareContract" type="button" class="primary">Preparar contrato sin factura</button><span>Precio final del cliente e ingreso bruto EBT al ajustar el FEE.</span></div>
+   <div class="sim-proposal-start"><button id="simPrepareContract" type="button" class="primary">Preparar contrato sin factura</button><button id="simReset" type="button" class="secondary">Reiniciar simulación</button><span>Precio final del cliente e ingreso bruto EBT al ajustar el FEE.</span></div>
    <div class="sim-toolbar">
      <label>Modo<select id="simMode"><option value="compare">Comparativa</option><option value="new">Alta nueva</option><option value="contract">Preparar contrato</option></select></label>
      <label>Tarifa de acceso<select id="simAccess"><option>2.0TD</option><option>3.0TD</option><option>6.1TD</option><option>3.0TDVE</option></select></label>
@@ -1640,6 +1640,7 @@
    $('simSave').addEventListener('click',()=>void saveSimulation());
    $('simSaved').addEventListener('click',()=>void savedHistory());
    $('simPrepareContract').addEventListener('click',prepareContract);
+   $('simReset').addEventListener('click',resetSimulation);
    $('simPriceSource').addEventListener('change',()=>{if($('simPriceSource').value!=='manual')receivedSeaDraft=false;referenceToken++;syncBaseInputs();markEdited();invalidate();});
    $('simLoadReference').addEventListener('click',()=>$('simReferenceFile').click());
    $('simReferenceFile').addEventListener('change',()=>void loadReference($('simReferenceFile').files?.[0]));
@@ -1664,6 +1665,31 @@
       if(item){attachImage(item.getAsFile());e.preventDefault();}
    };
  }
+ // Remove the draft's DOM and invalidate work tied to it. Catalogs and
+ // server-side simulations are deliberately outside this lifecycle.
+ function discardDraft(){
+   feedbackRequested=false;calculationBusy=false;validationInterrupted=false;
+   receivedSeaDraft=false;workingOffers.clear();referenceOffers=[];referenceDigest='';readyQuote=null;referenceToken++;
+   cancelCupsLookup();typedCupsKey='';
+   relationshipEdited=false;calcRevision++;historyRequest++;preloadRequest++;rankingRequest++;
+   supply=null;reportInvoice=null;invoices=[];selected=[];calculation=null;chosenTariff=null;lastInput=null;saveKey=null;fenieRequest=null;dataOrigin=null;hasPdf=false;invoiceToken++;
+   fenieFeeScope='';fenieCostPreference=null;costViewBeforeFenie=null;
+   window.dispatchEvent(new Event('ibt-simulation-invalidated'));
+   clearScreenshot();
+   $('simulatorMount')?.replaceChildren();
+   mounted=false;
+ }
+ function resetSimulation(){
+   const button=$('simReset');
+   if(!roleOK()||!mounted||!button||button.disabled)return;
+   if(!window.confirm('¿Reiniciar la simulación? Se borrarán los datos de este borrador. Lo ya guardado no se modifica.'))return;
+   discardDraft();
+   mount();
+   window.dispatchEvent(new Event('ibt-simulator-context-changed'));
+   lookupStatus('Busca por nombre, alias de cliente, CUPS o alias de suministro.');
+   msg('Simulación reiniciada. Puedes empezar de cero.');
+   $('simCups')?.focus({preventScroll:true});
+ }
  let sessionKey=null;
  function sync(){
    const profile=window.ibtCurrentProfile;
@@ -1672,16 +1698,8 @@
    sessionKey=nextKey;
    $('simuladorNav')?.classList.toggle('hidden',!roleOK());
    if(!roleOK() || changed){
-     feedbackRequested=false;calculationBusy=false;validationInterrupted=false;
-     receivedSeaDraft=false;workingOffers.clear();referenceOffers=[];referenceDigest='';readyQuote=null;referenceToken++;
-     cancelCupsLookup();typedCupsKey='';
-     relationshipEdited=false;calcRevision++;historyRequest++;
-     supply=null;reportInvoice=null;invoices=[];selected=[];calculation=null;chosenTariff=null;lastInput=null;saveKey=null;fenieRequest=null;dataOrigin=null;hasPdf=false;invoiceToken++;
-     window.dispatchEvent(new Event('ibt-simulation-invalidated'));
-     clearScreenshot();
-     if($('simulatorMount'))$('simulatorMount').replaceChildren();
+     discardDraft();
      if(!roleOK() && $('simuladorView'))$('simuladorView').classList.add('hidden');
-     mounted=false;
    }
    if(roleOK() && !mounted)mount();
  }

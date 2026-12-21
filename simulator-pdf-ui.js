@@ -6,6 +6,7 @@
  const allowed=()=>['admin','staff'].includes(window.ibtCurrentProfile?.role) &&
    window.ibtCurrentProfile?.active!==false;
  let epoch=0,review=null,dropRead=null;
+ const historyPendingByButton=new WeakMap();
  const stamp=()=>JSON.stringify([...( $('simPdf')?.files||[])].map(f=>[f.name,f.size,f.lastModified]));
  const context=()=>JSON.stringify(window.IBTSimulator?.context?.()||null);
  const status=t=>{if($('simPdfReviewStatus'))$('simPdfReviewStatus').textContent=t};
@@ -165,9 +166,11 @@
      }
    }finally{
      // Selection changes invalidate the result, not this button's completion.
-     if($('simPdfRead')===readButton)readButton.disabled=false;
-     const pending=dropRead;dropRead=null;
-     if(pending && allowed() && pending.files===stamp() && pending.context===context())void readFiles();
+     if($('simPdfRead')===readButton){
+       readButton.disabled=false;
+       const pending=dropRead;dropRead=null;
+       if(pending && allowed() && pending.files===stamp() && pending.context===context())void readFiles();
+     }
    }
  }
  function historyIngest(){
@@ -242,12 +245,22 @@
    status(result.complete
      ?'Factura '+summary+' · '+draft.from+' a '+draft.to+' · aplicada'
      :'Datos disponibles aplicados. Los periodos sin lectura/coste siguen vacíos y el cálculo se bloqueará hasta completarlos.');
-   void saveToHistory(accepted,epoch);
+   const reset=$('simReset');
+   if(reset){
+     historyPendingByButton.set(reset,(historyPendingByButton.get(reset)||0)+1);
+     reset.disabled=true;
+   }
+   void saveToHistory(accepted,epoch).finally(()=>{
+     if(!reset)return;
+     const remaining=historyPendingByButton.get(reset)-1;
+     historyPendingByButton.set(reset,remaining);
+     if(reset.isConnected&&!remaining)reset.disabled=false;
+   });
  }
  document.addEventListener('change',event=>{
    if(event.target?.id==='simPdf'){mount();clear({notify:true});if($('simPdf')?.files.length){if($('simPdfRead').disabled)dropRead={files:stamp(),context:context()};else void readFiles();}}
  });
- window.addEventListener('ibt-simulator-context-changed',()=>clear());
+ window.addEventListener('ibt-simulator-context-changed',()=>{clear();mount();});
  window.addEventListener('ibt-role-changed',()=>{
    clear();
    if(allowed())mount();
