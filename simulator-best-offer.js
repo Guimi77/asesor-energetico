@@ -50,7 +50,7 @@ function rank({input,seaCatalog=[],fenieVersions=[],fenieEvidence={}}={}){
  if(!fenie.date(input.date))throw Error('Indica una fecha de oferta válida.');
  if(!Array.isArray(input.power)||!vector(input.power.map(row=>row?.quantity),np))throw Error('Completa la potencia contratada de todos los periodos.');
  const power=input.power.map(row=>row.quantity), maxPower=Math.max(...power);
- if((access==='2.0TD'&&maxPower>15)||(access!=='2.0TD'&&maxPower<=15))
+ if((access==='2.0TD'&&maxPower>15)||(access!=='2.0TD'&&maxPower<=15&&!(access==='6.1TD'&&input.newSupply&&input.sourceProvenance?.type==='new_supply_estimate')))
   throw Error('Las potencias contratadas no son compatibles con la tarifa de acceso indicada.');
  const {energy,days,total,kind:basis}=annualBasis(input,ne);
  const baseline=compareCurrent(input,power,energy,days);
