@@ -25,7 +25,7 @@
     tariff:'Tarifa', P1:'Potencia P1', P2:'Potencia P2', P3:'Potencia P3',
     P4:'Potencia P4', P5:'Potencia P5', P6:'Potencia P6',
   });
-  function compare(local, central, holders, { archive = false } = {}) {
+  function compare(local, central, holders, { archive = false, details = null } = {}) {
     const holderById = new Map(holders.map(row=>[row.id,row]));
     const supplies = new Map(), stems = new Map();
     for (const row of central) {
@@ -40,18 +40,28 @@
       result[category]++;
       for (const reason of reasons) result.reasons[reason]=(result.reasons[reason]||0)+1;
     };
+    const record = (category, reasons, id, row, supply) => {
+      count(category,reasons);
+      if (!details || !reasons.length) return;
+      // Do not display central values if the exact CUPS has conflicting identity.
+      const postal = supply && !reasons.some(reason=>['ownerMissing','owner','supply'].includes(reason))
+        ? fields.slice(0,4).filter(([a])=>reasons.includes(a)).map(([a,b])=>({
+          field:a, local:clean(row[a]), central:clean(supply[b]),
+        })) : [];
+      details.push({cups:id, reasons:reasons.slice(), postal});
+    };
     for (const row of local) {
       const id = cups(row?.cups);
-      if (!id) { count('review',['invalid']); continue; }
+      if (!id) { record('review',['invalid'],''); continue; }
       if (!supplies.has(id)) {
         const candidates=stems.get(id.slice(0,20))||0;
-        if (candidates===1) count('review',['suffix']);
-        else if (candidates>1) count('review',['ambiguous']);
-        else count('absent',['missing']);
+        if (candidates===1) record('review',['suffix'],id);
+        else if (candidates>1) record('review',['ambiguous'],id);
+        else record('absent',['missing'],id);
         continue;
       }
       const supply = supplies.get(id);
-      if (!supply) { count('review',['ambiguous']); continue; }
+      if (!supply) { record('review',['ambiguous'],id); continue; }
       const holder = holderById.get(supply.holder_id);
       const localHolder = clean(row.holder || row.company);
       const reasons = [];
@@ -64,11 +74,14 @@
       }
       const status = localStatus[clean(row.status).toUpperCase()];
       if (status !== supply.status) reasons.push(archive && status === 'archived' && !reasons.length ? 'archiveStatus' : 'status');
-      count(reasons.length?'review':'match',reasons);
+      record(reasons.length?'review':'match',reasons,id,row,supply);
     }
     return result;
   }
-  async function read(storage, request) {
+  async function readDiagnostic(storage, request, prior) {
+    // When revealing cases, bind the refreshed read to the same locally checked scope.
+    if (prior && !prior.current()) throw new Error('changed');
+    const reveal = !!prior;
     // Use the site's existing access token only as an Authorization header at its issuer.
     // No refresh, writes, credentials forwarding or exported session material.
     const sessionRaw = storage.getItem(sessionKey);
@@ -76,6 +89,11 @@
     try { access = JSON.parse(sessionRaw)?.access_token; } catch { /* malformed or unavailable */ }
     if (typeof access !== 'string' || !access) throw new Error('session');
     const localRaw = localKeys.map(k=>storage.getItem(k));
+    const current = () => {
+      try {
+        return storage.getItem(sessionKey) === sessionRaw && localKeys.every((k,i)=>storage.getItem(k)===localRaw[i]);
+      } catch { return false; }
+    };
     const local = localRaw.map(raw=>{
       let value;
       try { value = raw === null ? [] : JSON.parse(raw); } catch { throw new Error('local'); }
@@ -95,9 +113,15 @@
     }
     const user = await get('user');
     if (!uuid(user?.id)) throw new Error('session');
-    const profiles = await get('profiles',{select:'id,role,active',id:'eq.'+user.id});
-    if (profiles?.length !== 1 || profiles[0]?.id !== user.id || profiles[0]?.active !== true ||
-        !['admin','staff'].includes(profiles[0]?.role)) throw new Error('role');
+    async function role() {
+      const profiles = await get('profiles',{select:'id,role,active',id:'eq.'+user.id});
+      if (profiles?.length !== 1 || profiles[0]?.id !== user.id || profiles[0]?.active !== true ||
+          !['admin','staff'].includes(profiles[0]?.role)) throw new Error('role');
+      return profiles[0].role;
+    }
+    const initialRole = await role();
+    if (reveal && (initialRole!=='admin' || !prior.admin)) throw new Error('role');
+    if (reveal && (prior.user!==user.id || !prior.current() || !current())) throw new Error('changed');
     async function all(name, select) {
       const rows = [];
       let cursor;
@@ -117,10 +141,14 @@
       all('supplies','id,cups,holder_id,address,city,province,postal_code,current_tariff,status,contracted_power_kw'),
       all('holders','id,legal_name'),
     ]);
-    if (storage.getItem(sessionKey) !== sessionRaw || localKeys.some((k,i)=>storage.getItem(k)!==localRaw[i])) throw new Error('changed');
-    return local.map((rows,index)=>compare(rows,central,holders,{archive:index===1}));
+    if (reveal && await role()!=='admin') throw new Error('role');
+    if (!current() || (reveal && !prior.current())) throw new Error('changed');
+    const cases = reveal ? [[],[]] : null;
+    const counts = local.map((rows,index)=>compare(rows,central,holders,{archive:index===1,details:cases?.[index]}));
+    return {counts,cases,current,admin:initialRole==='admin',user:user.id};
   }
-  if (typeof module !== 'undefined' && module.exports) { module.exports={compare,read}; return; }
+  async function read(storage, request) { return (await readDiagnostic(storage,request)).counts; }
+  if (typeof module !== 'undefined' && module.exports) { module.exports={compare,read,readDiagnostic}; return; }
   const doc = root.document;
   const el = id=>doc.getElementById(id);
   const show = counts => counts.match+' coinciden en los campos comprobados · '+counts.review+
@@ -138,19 +166,127 @@
     }
     el(target).replaceChildren(...items);
   }
-  el('compare').addEventListener('click',async ()=>{
+  let checked=null, epoch=0, clearTimer;
+  const compareButton = el('compare'), revealButton = el('reveal-cases');
+  const caseSection = el('private-cases'), caseList = el('case-list');
+  const privateStatus = el('private-status');
+  const request = root.fetch.bind(root);
+  function closeCases() {
+    root.clearTimeout(clearTimer);
+    caseSection.hidden=true;
+    caseList.replaceChildren();
+  }
+  function invalidate() {
+    epoch++;
+    checked=null;
+    closeCases();
+    el('reveal-controls').hidden=true;
+    revealButton.disabled=true;
+    el('compare-status').textContent='La sesión o las copias cambiaron. Vuelve a cotejar.';
+    el('comparison').hidden=true;
+  }
+  root.addEventListener('storage',event=>{
+    if (event.key===null || event.key===sessionKey || localKeys.includes(event.key)) invalidate();
+  });
+  const conceal = () => {
+    closeCases();
+    if (!checked) return;
+    if (!checked.current()) { invalidate(); return; }
+    // Cancel a request still running when the page ceased to be private.
+    epoch++;
+    revealButton.disabled=false;
+    privateStatus.textContent='';
+  };
+  root.addEventListener('blur',conceal);
+  root.addEventListener('pagehide',invalidate);
+  doc.addEventListener('visibilitychange',()=>{ if (doc.hidden) conceal(); });
+  function renderCases(cases) {
+    const nodes=[];
+    cases.forEach((rows,index)=>{
+      rows.forEach(row=>{
+        const item=doc.createElement('li');
+        const title=doc.createElement('strong');
+        title.textContent=(index===1?'Archivo local':'Maestro local')+' · '+(row.cups || 'CUPS inválido');
+        const reason=doc.createElement('p');
+        reason.textContent=row.reasons.map(id=>captions[id]).join(' · ');
+        item.append(title,reason);
+        if (row.reasons.includes('missing')) {
+          const note=doc.createElement('p');
+          note.textContent='No visible desde esta cuenta. No confirma que se haya perdido: conserva la copia y comprueba su estado antes de decidir.';
+          item.append(note);
+        }
+        if (row.postal.length) {
+          const list=doc.createElement('dl');
+          for (const values of row.postal) {
+            const field=doc.createElement('dt'), sides=doc.createElement('dd');
+            field.textContent=captions[values.field];
+            sides.textContent='Local: '+(values.local || '(vacío)')+' · Central: '+(values.central || '(vacío)');
+            list.append(field,sides);
+          }
+          item.append(list);
+        }
+        nodes.push(item);
+      });
+    });
+    caseList.replaceChildren(...nodes);
+    return nodes.length;
+  }
+  revealButton.addEventListener('click',async ()=>{
+    if (!checked?.admin || revealButton.disabled) return;
+    if (!checked.current()) { invalidate(); return; }
+    if (!root.confirm('Vas a mostrar el CUPS y las diferencias postales en esta pantalla. Hazlo solo si estás en privado y no compartes pantalla. ¿Continuar?')) return;
+    if (doc.hidden || !doc.hasFocus()) return;
+    closeCases();
+    revealButton.disabled=true;
+    const token=++epoch;
+    privateStatus.textContent='Verificando el acceso de administración…';
+    try {
+      const result=await readDiagnostic(root.localStorage,request,checked);
+      if (token!==epoch || doc.hidden || !doc.hasFocus()) return;
+      if (!result.current() || !checked?.current()) { invalidate(); return; }
+      if (!renderCases(result.cases)) {
+        privateStatus.textContent='No hay casos pendientes en el cotejo actual. Vuelve a cotejar para actualizar los recuentos.';
+        return;
+      }
+      privateStatus.textContent='Vista privada: se oculta al salir de la pestaña o tras un minuto.';
+      caseSection.hidden=false;
+      clearTimer=root.setTimeout(conceal,60000);
+    } catch (error) {
+      if (token!==epoch) return;
+      invalidate();
+      el('compare-status').textContent=error?.message==='role'
+        ? 'Solo una cuenta de administración activa puede ver el detalle privado. Vuelve a cotejar.'
+        : 'No se pudo confirmar la sesión, la copia o el acceso. No se ha mostrado el detalle. Vuelve a cotejar.';
+    } finally { if (token===epoch) revealButton.disabled=false; }
+  });
+  el('hide-cases').addEventListener('click',()=> { conceal(); revealButton.focus(); });
+  compareButton.addEventListener('click',async ()=>{
+    const token=++epoch;
+    closeCases();
+    checked=null;
+    el('reveal-controls').hidden=true;
+    revealButton.disabled=true;
+    privateStatus.textContent='';
     el('compare').disabled=true;
     el('comparison').hidden=true;
     el('compare-status').textContent='Consultando el maestro en modo de solo lectura…';
     try {
-      const [master,archive]=await read(root.localStorage, root.fetch.bind(root));
+      const result=await readDiagnostic(root.localStorage,request);
+      if (token!==epoch) return;
+      if (!result.current()) { invalidate(); return; }
+      const [master,archive]=result.counts;
+      checked=result;
       el('comp-master').textContent=show(master);
       el('comp-archive').textContent=show(archive);
       showReasons('details-master',master.reasons);
       showReasons('details-archive',archive.reasons);
       el('compare-status').textContent='Cotejo terminado. No se ha modificado nada.';
       el('comparison').hidden=false;
+      const canReveal = result.admin && [master,archive].some(counts=>counts.review || counts.absent);
+      el('reveal-controls').hidden=!canReveal;
+      revealButton.disabled=!canReveal;
     } catch (error) {
+      if (token!==epoch) return;
       const safe = {
         session:'No hay una sesión válida. Entra al Asesor con tu cuenta interna en este navegador y vuelve aquí.',
         role:'Hace falta una cuenta interna activa.',
