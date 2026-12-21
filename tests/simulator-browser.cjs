@@ -18,7 +18,7 @@ const bootstrap = () => {
   const responses = {
     get_sea_tariff_catalog: () => [window.qa.tariff],
     save_ebt_simulation: () => ({ ok: true, id: 'synthetic-simulation', created: true }),
-    get_ebt_simulations: () => [],
+    get_ebt_simulations: () => window.qa.saved || [],
     get_internal_supply_commercial_fee: () => ({ ok: true, energy: {}, power: {} }),
     preview_ebt_possible_client: () => ({ ok: true, action: 'link_or_create_client_only' }),
     register_ebt_possible_client: () => ({ ok: true, client_created: false }),
@@ -165,6 +165,84 @@ check('changing PDF selection while reading does not strand the read button', as
   await page.evaluate(() => window.qa.pdfResolve({}));
   await page.waitForFunction(()=>!document.getElementById('simPdfRead').disabled);
   assert.equal(await page.isDisabled('#simPdfApply'),true);
+});
+check('reset cancels safely, clears the complete draft and preserves saved records', async page => {
+  await calculate(page);
+  await page.click('#simSave');
+  await page.waitForFunction(()=>document.getElementById('simMessage').textContent.includes('independiente'));
+  await page.evaluate(()=>{qa.saved=[{id:'synthetic-simulation',tariff_snapshot:{offer:'Fijo ficticio guardado'}}];});
+  await page.fill('#simClientValidUntil','2026-12-30');
+  await page.click('#simSaved');
+  await page.waitForFunction(()=>document.getElementById('simSavedList').textContent.length>0);
+  await page.locator('#simScreenshot').setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0c0AAAAASUVORK5CYII=','base64')});
+  await page.selectOption('#simRelationship','AMIGO');
+  await page.evaluate(()=>{window.qa.originalMount=document.getElementById('simulatorMount');});
+  page.once('dialog',d=>d.dismiss());await page.click('#simReset');
+  assert.equal(await page.inputValue('#simDays'),'30');
+  assert.equal(await page.inputValue('#simClientValidUntil'),'2026-12-30');
+  page.once('dialog',d=>d.accept());await page.click('#simReset');
+  for(const id of ['simCups','simDays','simAnnual','simSipsTotal','simClientValidUntil','simRelationship','sim-energy-0-fee','sim-power-0-quantity','simScreenshot','simPdf'])
+    assert.equal(await page.inputValue('#'+id),'',id);
+  assert.equal(await page.inputValue('#simProvider'),'SEA');
+  assert.equal(await page.inputValue('#simMode'),'compare');
+  assert.equal(await page.inputValue('#simAccess'),'2.0TD');
+  assert.notEqual(await page.inputValue('#simDate'),'2026-12-10');
+  assert.equal(await page.textContent('#simSavedList'),'');
+  assert.equal(await page.isVisible('#simResults'),false);
+  assert.equal(await page.isDisabled('#simSave'),true);
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'simCups');
+  assert.equal(await page.evaluate(()=>window.qa.originalMount===document.getElementById('simulatorMount')),true);
+  assert.equal(await page.evaluate(()=>window.qa.calls.filter(c=>c.name==='save_ebt_simulation').length),1);
+  assert.equal(await page.evaluate(()=>window.qa.calls.some(c=>c.name.includes('archive'))),false);
+  await page.click('#simSaved');
+  await page.getByText('Fijo ficticio guardado',{exact:false}).waitFor();
+  await calculate(page);
+  assert.equal(await page.textContent('#simProposed'),'149,00\u00a0\u20ac');
+});
+check('reset rejects late lookup and PDF reads; a new PDF can still be dropped',async page=>{
+  await page.evaluate(()=>{
+    qa.deferred.get_ebt_simulations=true;
+    const pending=[];
+    IBTInvoiceReader.readOnly=(file)=>new Promise(resolve=>{pending.push({name:file.name,resolve});});
+    qa.pdfPending=pending;
+  });
+  await page.click('#simSaved');
+  await page.locator('#simPdf').setInputFiles({name:'synthetic-old.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4')});
+  await page.waitForFunction(()=>qa.pdfPending.length===1);
+  page.once('dialog',d=>d.accept());await page.click('#simReset');
+  await resolveRpc(page,'get_ebt_simulations',[{cups_hint:'SYNTHETIC-PRIVATE-MARKER'}]);
+  await page.evaluate(()=>{
+    const dt=new DataTransfer();
+    dt.items.add(new File(['%PDF-1.4'],'synthetic-new.pdf',{type:'application/pdf'}));
+    document.getElementById('simPdfDrop').dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:dt}));
+  });
+  await page.waitForFunction(()=>qa.pdfPending.length===2);
+  await page.evaluate(()=>qa.pdfPending[0].resolve({}));
+  assert.equal(await page.isDisabled('#simPdfRead'),true);
+  assert.equal(await page.textContent('#simSavedList'),'');
+  assert.match(await page.textContent('#simPdfReviewStatus'),/Leyendo/);
+  await page.evaluate(()=>qa.pdfPending[1].resolve({}));
+  await page.waitForFunction(()=>!document.getElementById('simPdfRead').disabled);
+});
+check('reset cannot interrupt a reviewed invoice while history is confirming',async page=>{
+  await page.evaluate(()=>{
+    const adapter=window.EBTSimulatorInvoiceAdapter;
+    const power=Array.from({length:2},()=>({quantity:4,currentCost:12}));
+    const energy=Array.from({length:3},()=>({quantity:100,currentCost:20}));
+    window.EBTSimulatorInvoiceAdapter={...adapter,fromParser:()=>({ok:false}),aggregate:()=>({ok:true,sources:[],issues:[],
+      draft:{cups:'ES0000000000000001AA0F',access:'2.0TD',days:30,from:'2026-11-01',to:'2026-11-30',power,energy,complete:true}})};
+    IBTInvoiceReader.readOnly=async()=>({});
+    window.XtraHistory={ingestSimulator:()=>new Promise(resolve=>{qa.confirmHistory=resolve;})};
+  });
+  await page.locator('#simPdf').setInputFiles({name:'synthetic-history.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4')});
+  await page.waitForFunction(()=>typeof qa.confirmHistory==='function');
+  assert.equal(await page.isDisabled('#simReset'),true);
+  await page.evaluate(()=>qa.confirmHistory([{kind:'inserted',archive:'stored'}]));
+  await page.waitForFunction(()=>!document.getElementById('simReset').disabled);
+  assert.match(await page.textContent('#simPdfHistoryResults'),/Guardada en Histórico/);
+  page.once('dialog',d=>d.accept());await page.click('#simReset');
+  assert.equal(await page.inputValue('#simCups'),'');
+  assert.equal(await page.textContent('#simPdfHistoryResults'),'');
 });
 check('pending lead preview is invalidated when its simulation is edited', async page => {
   await calculate(page);
