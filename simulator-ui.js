@@ -1149,17 +1149,22 @@
    const fenie=record.provider==='FENIE',provider=fenie?'FENIE':'SEA';
    const dateValue=record.created_at&&new Date(record.created_at);
    const date=dateValue&&Number.isFinite(dateValue.getTime())?dateValue.toLocaleString('es-ES',{dateStyle:'short',timeStyle:'short'}):'Sin fecha';
-   const offer=t.offer||s.product||'Oferta sin identificar',cups=record.cups_hint||'Sin CUPS';
-   const title=(fenie?'Feníe':'SEA')+' · '+offer+' · '+cups+' · '+date;
+   const savedOffer=[t.offer,s.product,s.offer].find(value=>typeof value==='string'&&value.trim())?.trim()||'';
+   const offer=(fenie?savedOffer.replace(/^(?:2\.0TD|3\.0TD(?:VE)?|6\.[1-4]TD):\s*/i,''):savedOffer)||'Oferta sin identificar';
+   const retailer=fenie?'Feníe':'SEA',cups=record.cups_hint||'Sin CUPS';
+   const title=retailer+' · '+offer+' · '+cups+' · '+date;
    const row=el('div');row.className='sim-saved-row';
    const details=el('details');details.className='sim-saved-details';
-   details.append(el('summary',title+(record.validation_state?' · '+record.validation_state:'')));
+   const summary=el('summary');
+   summary.append(retailer+' · ',el('strong',offer),' · '+cups+' · '+date+(record.validation_state?' · '+record.validation_state:''));
+   details.append(summary);
    details.addEventListener('toggle',()=>{
      if(!details.open||details.childElementCount>1)return;
      const money=v=>Number.isFinite(v)?eur(v):'—';
      const qty=(v,unit)=>Number.isFinite(v)?formatKwh(v)+' '+unit:'—';
      const list=el('dl');list.className='sim-saved-values';
      const field=(name,value)=>{const group=el('div');group.append(el('dt',name),el('dd',value));list.append(group);};
+     field('Oferta elegida',retailer+' · '+offer);
      field('Fecha de la oferta',s.date||'—');
      field('Tarifario',t.version||'—');
      field('Días simulados',qty(s.days??r.days,'días'));
