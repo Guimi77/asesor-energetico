@@ -68,16 +68,16 @@ test('private case details are limited to the exact CUPS and differing postal fi
   const missing='ES0000000000000009AA';
   const suffix=local.cups+'XX';
   const result=compare([
-    {...local,address:'Calle sintética local',city:'LOCALIDAD IGUAL',postalCode:'10101'},
+    {...local,address:'DIRECCION_FICTICIA_LOCAL',city:'LOCALIDAD IGUAL',postalCode:'10101'},
     {...local,cups:missing,bankAccount:'BANCO OMITIDO'},
     {...local,cups:suffix},
     {...local,holder:'TITULAR DISTINTO',address:'DIRECCIÓN NO CONFIRMADA'},
     {...local,cups:'FORMATO ANÓMALO'},
-  ],[{...central,address:'Calle sintética central',city:'LOCALIDAD IGUAL',postal_code:'20202'}],owners,{archive:true,details});
+  ],[{...central,address:'DIRECCION_FICTICIA_CENTRAL',city:'LOCALIDAD IGUAL',postal_code:'20202'}],owners,{archive:true,details});
   assert.equal(result.review,4);
   assert.equal(result.absent,1);
   assert.deepEqual(details[0],{cups:local.cups,reasons:['address','postalCode'],postal:[
-    {field:'address',local:'Calle sintética local',central:'Calle sintética central'},
+    {field:'address',local:'DIRECCION_FICTICIA_LOCAL',central:'DIRECCION_FICTICIA_CENTRAL'},
     {field:'postalCode',local:'10101',central:'20202'},
   ]});
   assert.deepEqual(details[1],{cups:missing,reasons:['missing'],postal:[]});

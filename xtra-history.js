@@ -628,13 +628,17 @@ consumption_kwh:x.kwh,energy_cost_eur:x.energy,power_cost_eur:x.power,excess_cos
 parser_version:x.parserVersion||window.IBT_PARSER_VERSION||'FENIE',validation_message:'Validado contra parser principal antes de guardar histórico',completeness_assessment_status:x.assessment,source_completeness:x.completeness,
 energy_periods:x.energyPeriods,power_periods:x.powerPeriods,maximeters:x.maximeterRows,excess_periods:x.excessPeriods,reactive_periods:x.reactivePeriods,tax_lines:x.taxLines,distributor_rights:x.distributorRights,adjustments:x.adjustments};
 if(Array.isArray(x.compensationPeriods)){payload.compensation_periods=x.compensationPeriods;payload.exported_kwh=x.exportedKwh}
+let confirmedSupplyId=null;
 async function archiveAfterPersistence(result) {
-  // Archive only after the backend has accepted this invoice, never before validation.
-  if(simulator&&!simulator.current())return result;
+  // Only an accepted write can own an original. Selecting a different
+  // supply after submission does not revoke that confirmed association.
   if (!result?.ok || !['inserted','inserted_refacturation','existing_refreshed','existing_unchanged'].includes(String(result.mode || '').toLowerCase())) return result;
+  if(simulator&&!simulator.sessionCurrent())return {...result,documentArchive:{status:'pending'}};
   const docs = window.IBTInvoiceDocuments;
   if (!docs?.archive) return {...result,documentArchive:{status:'error',reason:'Módulo de archivo no disponible'}};
-  const documentArchive = await docs.archive(file, x, result);
+  const documentArchive = simulator
+    ? await docs.archive(file, x, result, {stillAuthorized:simulator.sessionCurrent,actor:profile.id,supplyId:confirmedSupplyId})
+    : await docs.archive(file, x, result);
   return {...result, documentArchive};
 }
 if(profile.role==='client'){
@@ -651,6 +655,8 @@ if(profile.role==='client'){
    if(!Array.isArray(matches)||matches.length!==1||cupsKey(matches[0].cups_key)!==canonical||
       (simulator.supplyId&&matches[0].id!==simulator.supplyId))return {skipped:true,reason:'simulator_supply_not_found'};
    if(!simulator.current())return {skipped:true,reason:'simulator_context_changed'};
+   confirmedSupplyId=matches[0].id;
+   if(!confirmedSupplyId)return {skipped:true,reason:'simulator_supply_not_found'};
  }
  // A disappearing CUPS must not create a new customer from the simulator.
  // The existing server helper needs a holder name only for provisional creation.
@@ -665,8 +671,7 @@ if(result?.ok&&(!simulator||simulator.current())){
     else if(completenessData?.ok===false)console.warn('Completitud XTRA:',file.name,completenessData);
     else if(completenessData?.ok)result={...result,completeness:completenessData.completeness};
   }catch(completenessError){console.warn('Completitud XTRA:',file.name,completenessError)}
-  if(simulator&&!simulator.current())return result;
-  try{
+  if(!simulator||simulator.current())try{
     const {data:readingData,error:readingError}=await supabase.rpc('enrich_xtra_invoice_reading_status',{p_payload:{validated:true,cups:x.cups,invoice_number:x.invoiceNumber,billing_start:x.period.start,billing_end:x.period.end,consumption_kwh:x.kwh,total_eur:x.total,reading_status:x.readingStatus,reading_source_label:x.readingSourceLabel}});
     if(readingError)console.warn('Calidad lectura XTRA:',file.name,readingError);
     else if(readingData?.ok===false)console.warn('Calidad lectura XTRA:',file.name,readingData);
@@ -722,10 +727,19 @@ function enqueue(files){
 }
 // Simulator submissions use the same validated write path while leaving the
 // general uploader's queue counters and analysis rows untouched.
+const simulatorIdentity=()=>JSON.stringify([window.ibtCurrentProfile?.id,window.ibtCurrentProfile?.role,window.ibtCurrentProfile?.active!==false]);
+let simulatorSessionEpoch=0,lastSimulatorIdentity=simulatorIdentity();
+window.addEventListener('ibt-auth-session-ended',()=>{simulatorSessionEpoch++;});
+window.addEventListener('ibt-role-changed',()=>{
+ const next=simulatorIdentity();
+ if(next!==lastSimulatorIdentity){lastSimulatorIdentity=next;simulatorSessionEpoch++;}
+});
 function ingestSimulator(files,rows,{stillCurrent=()=>true,supplyId=null}={}){
- const profile=window.ibtCurrentProfile,db=window.ibtSupabase,actor=profile?.id;
- const current=()=>!!actor&&!!db&&window.ibtSupabase===db&&window.ibtCurrentProfile?.id===actor&&
-   window.ibtCurrentProfile.active!==false&&['admin','staff'].includes(window.ibtCurrentProfile.role)&&stillCurrent();
+ const profile=window.ibtCurrentProfile,db=window.ibtSupabase,actor=profile?.id,role=profile?.role,epoch=simulatorSessionEpoch;
+ const sessionCurrent=()=>!!actor&&!!db&&window.ibtSupabase===db&&epoch===simulatorSessionEpoch&&
+   window.ibtCurrentProfile?.id===actor&&window.ibtCurrentProfile.role===role&&
+   window.ibtCurrentProfile.active!==false&&['admin','staff'].includes(role);
+ const current=()=>sessionCurrent()&&stillCurrent();
  const items=[...files];
  const omit=reason=>items.map(()=>({kind:'omitted',reason}));
  if(!current())return Promise.resolve(omit('no_internal_session'));
@@ -737,7 +751,7 @@ function ingestSimulator(files,rows,{stillCurrent=()=>true,supplyId=null}={}){
    for(const file of items){
      if(!current()){outcomes.push({kind:'omitted',reason:'simulator_context_changed'});continue;}
      try{
-       const result=await persistOne(file,{current,proof,supplyId});
+       const result=await persistOne(file,{current,sessionCurrent,proof,supplyId});
        const outcome=historyWriteOutcome(result);
        if(outcome.kind==='inserted')inserted++;
        if(outcome.kind==='updated')updated++;
@@ -747,7 +761,7 @@ function ingestSimulator(files,rows,{stillCurrent=()=>true,supplyId=null}={}){
      }
    }
    const saved=inserted+updated;
-   if(saved&&window.ibtCurrentProfile?.id===actor&&window.ibtSupabase===db){
+   if(saved&&sessionCurrent()){
      const detail={saved,inserted,updated,source:'simulator'};
      window.dispatchEvent(new CustomEvent('xtra-history-updated',{detail}));
      window.dispatchEvent(new CustomEvent('ibt-central-data-changed',{detail:{...detail,action:'history_ingest'}}));

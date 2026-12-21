@@ -315,6 +315,11 @@ window.addEventListener('DOMContentLoaded',()=>{
   });
 
   supabase.auth.onAuthStateChange((event,session)=>{
+    const incomingId=session?.user?.id||null;
+    const appliedId=window.ibtCurrentProfile?.id||null;
+    // Invalidate queued writes immediately, before the deferred profile refresh.
+    if(event==='SIGNED_OUT'||event==='PASSWORD_RECOVERY'||(appliedId&&incomingId&&appliedId!==incomingId))
+      window.dispatchEvent(new CustomEvent('ibt-auth-session-ended'));
     if(event==='PASSWORD_RECOVERY'){
       recoveringPassword=true;
       window.IBTAuthStartup?.finish();
@@ -323,8 +328,6 @@ window.addEventListener('DOMContentLoaded',()=>{
       showAuthPanel('recoveryPanel');
       return;
     }
-    const incomingId=session?.user?.id||null;
-    const appliedId=window.ibtCurrentProfile?.id||null;
     if(event==='TOKEN_REFRESHED')return;
     if((event==='SIGNED_IN'||event==='INITIAL_SESSION')&&incomingId&&incomingId===appliedId)return;
     setTimeout(refreshAuth,0);

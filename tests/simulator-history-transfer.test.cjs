@@ -21,14 +21,16 @@ function setup({row=x,proof=valid,mode='inserted',matches=[{id:'supply-1',cups_k
      return {data:{ok:true,mode},error:null};
    }
  };
- const context=vm.createContext({window:{ibtCurrentProfile:{...session},ibtSupabase:db,addEventListener(){},dispatchEvent:event=>events.push(event),
+ const listeners={};
+ const context=vm.createContext({window:{ibtCurrentProfile:{...session},ibtSupabase:db,
+    addEventListener(name,fn){(listeners[name]??=[]).push(fn);},dispatchEvent:event=>events.push(event),
     IBTInvoiceDocuments:{archive:async (...args)=>{archives.push(args);return {status:archive};}},
     IBTInvoiceReader:{historyProof:()=>proof?()=>proof:null}},
    document:{querySelector:()=>null}, pdfjsLib:{GlobalWorkerOptions:{}},CustomEvent:signal,console:{warn(){}},setTimeout});
  vm.runInContext(read('xtra-history.js').replace(/^import[^\n]+\n/,'')+
    '\nreadPdf=async()=>({text:""});extractHistory=()=>globalThis.testRow;waitForMainRow=async()=>{throw Error("Uses wrong reader");};',context);
  context.testRow=row;
- return {api:context.window.XtraHistory,context,calls,events,archives};
+ return {api:context.window.XtraHistory,context,calls,events,archives,emit:name=>(listeners[name]||[]).forEach(fn=>fn())};
 }
 const transfer=(h,options)=>h.api.ingestSimulator([file],[{}],{supplyId:'supply-1',...options});
 
@@ -73,6 +75,47 @@ test('a replaced selection or changed account while awaiting the central lookup 
    };
    const r=(await transfer(h,{stillCurrent:()=>active}))[0];
    assert.equal(r.reason,'simulator_context_changed');assert.equal(h.calls.length,1);assert.equal(h.archives.length,0);
+ }
+});
+function deferRPC(h,phase){
+ let start,release;
+ const started=new Promise(resolve=>{start=resolve});
+ const previous=h.context.window.ibtSupabase.rpc;
+ h.context.window.ibtSupabase.rpc=(name,args)=>{
+   if(name!==phase)return previous(name,args);
+   return new Promise(resolve=>{release=async()=>resolve(await previous(name,args));start();});
+ };
+ return {started,release:()=>release()};
+}
+test('navigation after submission confirms the exact original for only the submitted invoice, not queued invoices',async()=>{
+ for(const phase of ['upsert_xtra_energy_history_v3','enrich_xtra_invoice_completeness']){
+   const h=setup(),deferred=deferRPC(h,phase);let visible=true;
+   const work=h.api.ingestSimulator([file,{...file,name:'synthetic-next.pdf'}],[{},{}],
+     {stillCurrent:()=>visible,supplyId:'supply-1'});
+   await deferred.started;visible=false;
+   await deferred.release();
+   const [first,second]=await work;
+   assert.equal(first.kind,'inserted');assert.equal(first.archive,'stored');
+   assert.equal(second.reason,'simulator_context_changed');
+   assert.equal(h.archives.length,1);assert.equal(h.archives[0][0],file);
+   assert.equal(h.archives[0][1].invoiceNumber,x.invoiceNumber);
+   assert.equal(h.archives[0][3].supplyId,'supply-1');
+   assert.equal(h.archives[0][3].actor,session.id);
+   assert.equal(h.archives[0][3].stillAuthorized(),true);
+   assert.equal(h.events.find(e=>e.type==='xtra-history-updated').detail.saved,1);
+ }
+});
+test('same-user re-login or change in exact role before confirmation leaves the original pending',async()=>{
+ for(const change of [h=>h.emit('ibt-auth-session-ended'),h=>{
+   h.context.window.ibtCurrentProfile.role='admin';h.emit('ibt-role-changed');
+   h.context.window.ibtCurrentProfile.role='staff';h.emit('ibt-role-changed');
+ },h=>{h.context.window.ibtCurrentProfile.id='different';}]){
+   const h=setup(),deferred=deferRPC(h,'upsert_xtra_energy_history_v3');
+   const work=transfer(h);await deferred.started;change(h);await deferred.release();
+   const [first]=await work;
+   assert.equal(first.kind,'inserted');assert.equal(first.archive,'pending');
+   assert.equal(h.archives.length,0);
+   assert.equal(h.events.length,0);
  }
 });
 test('proof requires the exact parsed File, original parser result and active account',()=>{
