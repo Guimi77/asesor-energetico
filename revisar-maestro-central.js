@@ -170,8 +170,14 @@
   const compareButton = el('compare'), revealButton = el('reveal-cases');
   const caseSection = el('private-cases'), caseList = el('case-list');
   const privateStatus = el('private-status');
+  const confirmation = el('confirm-cases'), acceptButton = el('accept-cases');
+  function closeConfirmation() {
+    confirmation.hidden=true;
+    revealButton.setAttribute('aria-expanded','false');
+  }
   const request = root.fetch.bind(root);
   function closeCases() {
+    closeConfirmation();
     root.clearTimeout(clearTimer);
     caseSection.hidden=true;
     caseList.replaceChildren();
@@ -231,11 +237,22 @@
     caseList.replaceChildren(...nodes);
     return nodes.length;
   }
-  revealButton.addEventListener('click',async ()=>{
-    if (!checked?.admin || revealButton.disabled) return;
+  revealButton.addEventListener('click',()=>{
+    if (!checked?.admin || revealButton.disabled || doc.hidden || !doc.hasFocus()) return;
     if (!checked.current()) { invalidate(); return; }
-    if (!root.confirm('Vas a mostrar el CUPS y las diferencias postales en esta pantalla. Hazlo solo si estás en privado y no compartes pantalla. ¿Continuar?')) return;
-    if (doc.hidden || !doc.hasFocus()) return;
+    closeCases();
+    privateStatus.textContent='';
+    confirmation.hidden=false;
+    revealButton.setAttribute('aria-expanded','true');
+    acceptButton.focus();
+  });
+  el('cancel-cases').addEventListener('click',()=>{
+    closeConfirmation();
+    revealButton.focus();
+  });
+  acceptButton.addEventListener('click',async ()=>{
+    if (confirmation.hidden || !checked?.admin || revealButton.disabled || doc.hidden || !doc.hasFocus()) return;
+    if (!checked.current()) { invalidate(); return; }
     closeCases();
     revealButton.disabled=true;
     const token=++epoch;
@@ -250,6 +267,7 @@
       }
       privateStatus.textContent='Vista privada: se oculta al salir de la pestaña o tras un minuto.';
       caseSection.hidden=false;
+      caseSection.scrollIntoView({block:'nearest'});
       clearTimer=root.setTimeout(conceal,60000);
     } catch (error) {
       if (token!==epoch) return;

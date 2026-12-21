@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-8f10Qen0+0hClc5m8WKOFQplVOL9D/oH2S5K0txWBYA=' 'sha256-aokuyqvaBlGRSPQOJTt3jC06+SffLyWS/H6s7TSOGQY='; style-src 'unsafe-inline'; img-src data:; connect-src https://rxvowuswudutuaajkcky.supabase.co; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-7PLBn1ymXZKosQVSP8GaxJULavdQCAgXkcHCaTlDE0c=' 'sha256-aokuyqvaBlGRSPQOJTt3jC06+SffLyWS/H6s7TSOGQY='; style-src 'unsafe-inline'; img-src data:; connect-src https://rxvowuswudutuaajkcky.supabase.co; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
@@ -52,7 +52,12 @@ dt { font-weight: 650; } dd { margin: .2rem 0 1rem; }
 <h4>Archivo local anterior</h4><ul id="details-archive"></ul>
 <div id="reveal-controls" hidden>
 <p>Solo administración puede abrir el detalle privado de las diferencias. No lo compartas ni hagas capturas con datos de clientes.</p>
-<button type="button" id="reveal-cases" disabled aria-controls="private-cases">Mostrar casos en privado</button>
+<button type="button" id="reveal-cases" disabled aria-controls="confirm-cases" aria-expanded="false">Mostrar casos en privado</button>
+<div id="confirm-cases" hidden>
+<p id="confirm-cases-warning">Vas a mostrar el CUPS y las diferencias postales. Continúa solo si estás en privado y no compartes pantalla.</p>
+<button type="button" id="accept-cases" aria-describedby="confirm-cases-warning" aria-controls="private-cases">Mostrar detalle privado</button>
+<button type="button" id="cancel-cases">Cancelar</button>
+</div>
 <p id="private-status" role="status"></p>
 <section id="private-cases" aria-labelledby="case-title" hidden>
 <h3 id="case-title">Casos del cotejo actual</h3>
@@ -99,6 +104,6 @@ dt { font-weight: 650; } dd { margin: .2rem 0 1rem; }
   });
 })();
 </script>
-<script src="revisar-maestro-central.js?v=f1fd7441e9f4" integrity="sha256-8f10Qen0+0hClc5m8WKOFQplVOL9D/oH2S5K0txWBYA="></script>
+<script src="revisar-maestro-central.js?v=ecf2c19f5ca6" integrity="sha256-7PLBn1ymXZKosQVSP8GaxJULavdQCAgXkcHCaTlDE0c="></script>
 </body>
 </html>
