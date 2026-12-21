@@ -1,7 +1,7 @@
 -- Commercial values are maintained privately; no rate or monthly amount is seeded.
 alter table public.fenie_variable_commission_estimates
   add column monthly_contract_eur numeric(15,8)
-    check (monthly_contract_eur between 0 and 10000 and evidence_kind='product');
+    check (monthly_contract_eur is null or (monthly_contract_eur between 0 and 10000 and evidence_kind='product'));
 
 create or replace function public.save_fenie_simulation(p_request_id uuid,p_supply_id uuid,p_cups text,
  p_tariff_id uuid,p_input jsonb)
