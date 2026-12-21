@@ -44,7 +44,8 @@ const annual=[1200,2400,3600];
      }
      if(table==='fenie_variable_commission_estimates')return {select:()=>({order:async()=>({data:[
        {product:'2.0TD:Fijo Energético 1P',valid_from:'2027-01-01',valid_until:'2027-01-31',rate_min:'1',rate_max:'4',evidence_kind:'product_range',source_label:'Guía sintética'},
-       {product:'3.0TD:Megavatio',valid_from:'2027-01-01',valid_until:'2027-01-31',rate_min:1.75,rate_max:1.75,evidence_kind:'product',source_label:'Guía sintética'}
+       {product:'3.0TD:Megavatio',valid_from:'2027-01-01',valid_until:'2027-01-31',rate_min:1.75,rate_max:1.75,monthly_contract_eur:2,evidence_kind:'product',source_label:'Guía sintética'},
+       {product:'3.0TD:Energético Comercial',valid_from:'2027-01-01',valid_until:'2027-01-31',rate_min:2.5,rate_max:2.5,monthly_contract_eur:1.5,evidence_kind:'product',source_label:'Guía sintética'}
      ]})})};
      if(table!=='fenie_fixed_tariff_versions')throw Error('unexpected table');
      return {select:()=>({order:async()=>{qa.reads.push(table);if(qa.fenieDown)return {error:{message:'Offline'}};return {data:[{
@@ -90,6 +91,9 @@ const annual=[1200,2400,3600];
   close(await money('#simFenieFeeTrialAmount'),14.4);
   close(await money('#simFenieEnergyCost'),energy+14.4);
   close(await money('#simFeniePowerCost'),power);
+  await rate.fill('0,20');
+  close(await money('#simFenieFeeTrialAmount'),1.44);
+  close(await money('#simFenieEnergyCost'),energy+1.44);
   await rate.fill('8');
   close(await money('#simFenieFeeTrialAmount'),57.6);
   close(await money('#simFenieEnergyCost'),energy+57.6);
@@ -119,35 +123,27 @@ const annual=[1200,2400,3600];
   await p.evaluate(()=>qa.offerExtra=[{offer:'3.0TD:Energético Comercial',until:'2027-01-31',power:Array(6).fill(.1),energy:[.12,.14]}]);
   await p.selectOption('#simAccess','3.0TD');await p.selectOption('#simOffer','3.0TD:Energético Comercial');
   await p.fill('#simDate',caseDate);
-  await rate.fill('2');
+  assert.equal(await rate.isVisible(),false);
+  assert.equal(await rate.isDisabled(),true);
   await p.click('#simCalculate');await p.evaluate(()=>IBTFenieTariffs.refresh());
   await p.fill('#fenieDate','2027-01-04');
   assert.equal(await p.inputValue('#simDate'),'2027-01-04');
-  assert.equal(await rate.inputValue(),'');
-  await rate.fill('2');
   await p.fill('#fenieDays','365');await p.fill('#fenieAnnual','3600');
   for(let i=0;i<6;i++)await p.fill('#feniePower'+i,'20');
   await p.fill('#fenieEnergy0','1000');await p.fill('#fenieEnergy1','2600');await p.check('#fenieBands');
-  await rate.fill('');
   await p.click('#fenieCalculate');
-  const bandBase=await money('#simFenieEnergyCost');
-  close(await money('#simFenieFeeTrialAmount'),0);
-  await rate.fill('0');
-  close(await money('#simFenieEnergyCost'),bandBase);
-  close(await money('#simFenieFeeTrialAmount'),0);
-  await rate.fill('2');
-  close(await money('#simFenieEnergyCost'),bandBase+7.2);
-  const bandEnergy=await money('#simFenieEnergyCost'),bandPower=await money('#simFeniePowerCost');
-  close(await money('#simFenieFeeTrialAmount'),7.2);
-  await rate.fill('8');
-  close(await money('#simFenieFeeTrialAmount'),28.8);
-  close(await money('#simFenieEnergyCost'),bandEnergy+21.6);
-  close(await money('#simFeniePowerCost'),bandPower);
+  close(await money('#simFenieFeeTrialAmount'),27);
+  close(await money('#simFenieEnergyCost'),484);
+  close(await money('#simFeniePowerCost'),4380);
+  assert.match(await p.textContent('#simFeniePriceNote'),/no cambia energía ni potencia/);
+  await p.evaluate(()=>{const input=document.querySelector('#simFenieFeeTrialRate');input.value='8';input.dispatchEvent(new Event('input',{bubbles:true}));});
+  close(await money('#simFenieFeeTrialAmount'),27);
+  close(await money('#simFenieEnergyCost'),484);
   assert.deepEqual(await p.evaluate(()=>[document.getElementById('fenieEnergy0').value,document.getElementById('fenieEnergy1').value]),['1000','2600']);
   assert.equal(await p.evaluate(()=>qa.saves.length),1);
   await p.click('#fenieSaveScenario');await p.waitForFunction(()=>qa.saves.length===2);
   const fresh=await p.evaluate(()=>qa.saves.at(-1).p_input);
-  assert.equal(fresh.commissionRate,8);assert.equal(fresh.date,'2027-01-04');
+  assert.equal(fresh.commissionRate,null);assert.equal(fresh.date,'2027-01-04');
   await p.fill('#fenieEnergy1','2900');
   assert.equal(await p.isDisabled('#fenieSaveScenario'),true);
   await p.click('#fenieCalculate');

@@ -11,6 +11,7 @@
     'No se ha podido consultar la ganancia simulada.': {ca:'No s’ha pogut consultar el guany simulat.',en:'Could not retrieve simulated earnings.'},
     'Estimación bruta · Última simulación guardada': {ca:'Estimació bruta · Darrera simulació desada',en:'Gross estimate · Latest saved simulation'},
     'Feníe · Sin comisión': {ca:'Feníe · Sense comissió',en:'Feníe · No commission'},
+    'Feníe · Retribución prevista a 12 meses': {ca:'Feníe · Retribució prevista a 12 mesos',en:'Feníe · Projected 12-month remuneration'},
     'Feníe · Comisión introducida': {ca:'Feníe · Comissió introduïda',en:'Feníe · Entered commission'},
     'Feníe · Estimación según su tarifario de comisiones': {ca:'Feníe · Estimació segons el seu tarifari de comissions',en:'Feníe · Estimate based on its commission guide'},
     'Feníe: sin comisión ni referencia vigente para estimarla.': {ca:'Feníe: sense comissió ni referència vigent per estimar-la.',en:'Feníe: no commission or valid estimate available.'}
@@ -67,9 +68,9 @@
         state = annual === null ? 'La última simulación no tiene una base anual.'
           : 'Feníe: sin comisión ni referencia vigente para estimarla.';
         if (gain && Number.isFinite(annual) && Number.isFinite(gain.min) && Number.isFinite(gain.max)
-            && gain.min >= 0 && gain.max >= gain.min && ['entered_rate','reference'].includes(gain.kind)) {
+            && gain.min >= 0 && gain.max >= gain.min && ['entered_rate','reference','fixed_remuneration'].includes(gain.kind)) {
           state = {amount:gain.min,max:gain.max,saved:latest.created_at,
-            label:gain.kind === 'reference' ? 'Feníe · Estimación según su tarifario de comisiones' :
+            label:gain.kind === 'fixed_remuneration' ? 'Feníe · Retribución prevista a 12 meses' : gain.kind === 'reference' ? 'Feníe · Estimación según su tarifario de comisiones' :
               latest.input_snapshot?.commissionRate === 0 ? 'Feníe · Sin comisión' : 'Feníe · Comisión introducida'};
         }
       } else {

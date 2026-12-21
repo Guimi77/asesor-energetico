@@ -45,7 +45,8 @@ const annual=[1200,2400,3600];
      }
      if(table==='fenie_variable_commission_estimates')return {select:()=>({order:async()=>({data:[
        {product:'2.0TD:Fijo Energético 1P',valid_from:'2027-01-01',valid_until:'2027-01-31',rate_min:'1',rate_max:'4',evidence_kind:'product_range',source_label:'Guía sintética'},
-       {product:'3.0TD:Megavatio',valid_from:'2027-01-01',valid_until:'2027-01-31',rate_min:1.75,rate_max:1.75,evidence_kind:'product',source_label:'Guía sintética'}
+       {product:'3.0TD:Megavatio',valid_from:'2027-01-01',valid_until:'2027-01-31',rate_min:1.75,rate_max:1.75,monthly_contract_eur:2,evidence_kind:'product',source_label:'Guía sintética'},
+       {product:'3.0TD:Energético Comercial',valid_from:'2027-01-01',valid_until:'2027-01-31',rate_min:2.5,rate_max:2.5,monthly_contract_eur:1.5,evidence_kind:'product',source_label:'Guía sintética'}
      ]})})};
      if(table!=='fenie_fixed_tariff_versions')throw Error('unexpected table');
      return {select:()=>({order:async()=>{qa.reads.push(table);if(qa.fenieDown)return {error:{message:'Offline'}};return {data:[{
@@ -191,6 +192,8 @@ const annual=[1200,2400,3600];
   await setAnnualKwh(3367);
   await p.fill('#simFenieFeeTrialRate','2');
   assert.match(await p.textContent('#simFenieFeeTrialAmount'),/6,73/);
+  await p.evaluate(()=>{qa.offerExtra=[{offer:'3.0TD:Megavatio',until:'2027-12-31',power:Array(6).fill(.1),energy:Array(6).fill(.15)}];});
+  await p.evaluate(()=>IBTFenieTariffs.refresh());
   for(const access of ['3.0TD','3.0TDVE','2.0TD']){
     await p.selectOption('#simAccess',access);
     const products=await p.locator('#simOffer option').evaluateAll(o=>o.map(x=>x.value));
@@ -199,20 +202,27 @@ const annual=[1200,2400,3600];
       await p.selectOption('#simOffer',id);
       assert.equal(await p.isVisible('#simFenieCommission'),true);
       assert.equal(await p.inputValue('#simFenieFeeTrialRate'),'');
-      // Commercial products get annual consumption from the two-band scenario instead.
-      if(require('../simulator-fenie-catalog.js').products.find(product=>product.id===id).mode==='commercial'){
-        assert.equal(await p.textContent('#simFenieFeeTrialAmount'),'—');
+      assert.equal(await p.isVisible('#simFenieFeeTrialRate'),access==='2.0TD');
+      if(access!=='2.0TD'){
+        for(let i=0;i<6;i++)await p.fill('#sim-power-'+i+'-quantity','25');
+        if(id==='3.0TD:Megavatio'){
+          await setAnnualKwh(21000);
+          assert.match(await p.textContent('#simFenieFeeTrialAmount'),/^60,75/);
+          const exported=await p.evaluate(()=>IBTSimulator.reportContext({forExport:true}).quote);
+          assert.deepEqual(exported.tariff.energy,Array(6).fill(.15));
+          assert.deepEqual(exported.tariff.power,Array(6).fill(.1));
+          assert.ok(!JSON.stringify(exported).includes('monthly_contract_eur'));
+          assert.ok(exported.input.energy.every(row=>row.fee===0));
+          assert.match(await p.textContent('#simFenieEnergyCost'),/^3[.\s]?150,00/);
+          await p.fill('#simDate','2027-02-01');
+          assert.equal(await p.textContent('#simFenieFeeTrialAmount'),'—');
+          assert.match(await p.textContent('#simFenieEnergyCost'),/^3[.\s]?150,00/);
+          await p.fill('#simDate',caseDate);
+          assert.match(await p.textContent('#simFenieFeeTrialAmount'),/^60,75/);
+        }else assert.equal(await p.textContent('#simFenieFeeTrialAmount'),'—');
         continue;
       }
       await setAnnualKwh(21000);
-      if(id==='3.0TD:Megavatio'){
-        assert.match(await p.textContent('#simFenieFeeTrialAmount'),/^0,00/);
-        assert.match(await p.textContent('#simFenieFeeTrialDetail'),/Sin comisión.*precio base/);
-        await p.fill('#simDate','2027-02-01');
-        assert.match(await p.textContent('#simFenieFeeTrialAmount'),/^0,00/);
-        await p.fill('#simDate',caseDate);
-        assert.match(await p.textContent('#simFenieFeeTrialAmount'),/^0,00/);
-      }
       await p.fill('#simFenieFeeTrialRate','0,75');
       assert.match(await p.textContent('#simFenieFeeTrialAmount'),/15,75/,id);
     }
@@ -293,7 +303,7 @@ const annual=[1200,2400,3600];
   await p.selectOption('#simAccess','3.0TD');
   await p.selectOption('#simOffer','3.0TD:Energético Comercial');
   await p.fill('#simDate',caseDate);
-  await p.fill('#simFenieFeeTrialRate','2');
+  assert.equal(await p.isVisible('#simFenieFeeTrialRate'),false);
   await p.click('#simCalculate');
   await p.evaluate(()=>IBTFenieTariffs.refresh());
   await p.fill('#fenieDate',caseDate);
@@ -307,7 +317,7 @@ const annual=[1200,2400,3600];
   await p.click('#fenieSaveScenario');
   await p.waitForFunction(()=>document.getElementById('fenieResult').textContent.includes('Simulación Feníe guardada'));
   const twoBands=await p.evaluate(()=>qa.saves.at(-1).p_input);
-  assert.deepEqual(twoBands.energy,[1000,2600]);assert.equal(twoBands.annualBasis,'bands');
+  assert.deepEqual(twoBands.energy,[1000,2600]);assert.equal(twoBands.annualBasis,'bands');assert.equal(twoBands.commissionRate,null);
   await p.fill('#fenieEnergy1','2800');
   assert.equal(await p.isDisabled('#fenieSaveScenario'),true);
   await p.click('#fenieCalculate');

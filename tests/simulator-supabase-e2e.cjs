@@ -39,7 +39,8 @@ const migrations = [
   'supabase/migrations/20261216135239_private_fenie_fixed_tariffs.sql',
   'supabase/migrations/20261217082118_private_fenie_variable_estimates.sql',
   'supabase/migrations/20261218085421_private_fenie_simulations.sql',
-  'supabase/migrations/20261218131558_private_ebt_simulation_archive.sql'
+  'supabase/migrations/20261218131558_private_ebt_simulation_archive.sql',
+  'supabase/migrations/20261221141500_fenie_fixed_remuneration.sql'
 ];
 const scripts = ['simulator-sips-parser.js','simulator-client-report.js','simulator-documents-ui.js','simulator-core.js','simulator-offer-input.js','simulator-invoice-adapter.js','simulator-tariff-ui.js',
   'simulator-ui.js','simulator-supply-gain.js','simulator-pdf-ui.js','simulator-candidate-ui.js'];

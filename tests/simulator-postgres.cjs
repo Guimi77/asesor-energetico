@@ -40,7 +40,8 @@ const migrations = [
   'supabase/migrations/20261216143125_extend_private_sea_p0_catalog.sql',
   'supabase/migrations/20261217082118_private_fenie_variable_estimates.sql',
   'supabase/migrations/20261218085421_private_fenie_simulations.sql',
-  'supabase/migrations/20261218131558_private_ebt_simulation_archive.sql'
+  'supabase/migrations/20261218131558_private_ebt_simulation_archive.sql',
+  'supabase/migrations/20261221141500_fenie_fixed_remuneration.sql'
 ];
 const db = new Client({ connectionString });
 let tariffId, savedId, failed = 0, passed = 0;
@@ -181,6 +182,7 @@ const register = (id = savedId, cups = '') => rpc('register_ebt_possible_client'
       await db.query("update public.fenie_fixed_tariff_versions set state='active' where id=$1",[version]);
       await db.query('reset role');
       await db.query("insert into public.fenie_variable_commission_estimates values ($1,'2027-01-01','2027-01-31',2,5,'product_range','fixture')",[product]);
+      await db.query("insert into public.fenie_variable_commission_estimates values ('3.0TD:Energético Comercial','2027-01-01','2027-01-31',2.5,2.5,'product','fixture',1.5)");
       const input={product,date:'2027-01-02',days:30,power:[4,5],energy:[100,200,300],current:200,commissionRate:8,
         annualKwh:4000,annualBasis:'supplement',eligibleAnnualKwh:4000,p3Share:.4,publicCharging:false,commercialBreakdownVerified:false};
       const use=(change={},key=randomUUID(),id=supply,c=cups,v=version)=>rpc('save_fenie_simulation',[key,id,c,v,{...input,...change}]);
@@ -206,9 +208,15 @@ const register = (id = savedId, cups = '') => rpc('register_ebt_possible_client'
       const estimate=await use({commissionRate:null});assert.equal(estimate.created,true);
       const zero=await use({commissionRate:0});assert.equal(zero.created,true);
       const noAnnual=await use({annualKwh:null,annualBasis:null});assert.equal(noAnnual.created,true);
-      const twoBands=await use({product:'3.0TD:Energético Comercial',power:Array(6).fill(20),
-        energy:[1000,3000],days:365,annualBasis:'bands',commercialBreakdownVerified:true});
+      const bandInput={product:'3.0TD:Energético Comercial',power:Array(6).fill(20),
+        energy:[1000,3000],days:365,annualBasis:'bands',commercialBreakdownVerified:true};
+      const bandsRequest=randomUUID();
+      const twoBands=await use(bandInput,bandsRequest);
       assert.equal(twoBands.created,true);
+      assert.deepEqual(await use(bandInput,bandsRequest),{ok:true,id:twoBands.id,created:false});
+      assert.equal((await use({...bandInput,energy:[999,3001]},bandsRequest)).reason,'idempotency_conflict');
+      const noRemuneration=await use({...bandInput,product:'3.0TD:Energético Descanso'},randomUUID(),null,'');
+      assert.equal(noRemuneration.created,true);
       assert.equal((await use({product:'3.0TD:Energético Descanso',power:Array(6).fill(20),energy:[1000,3000]})).reason,'offer_not_applicable');
       const rows=await rpc('get_ebt_simulations',[supply]);
       assert.equal(rows.length,5);assert.ok(rows.every(o=>o.provider==='FENIE'&&o.supply_id===supply));
@@ -221,7 +229,14 @@ const register = (id = savedId, cups = '') => rpc('register_ebt_possible_client'
       assert.ok(Math.abs(byId(saved.id).result_snapshot.energyCost-byId(estimate.id).result_snapshot.energyCost-4.8)<1e-10);
       assert.equal(byId(zero.id).result_snapshot.annualGain.max,0);
       assert.equal(byId(noAnnual.id).result_snapshot.annualGain,null);
-      assert.deepEqual(byId(twoBands.id).result_snapshot.annualGain,{kind:'entered_rate',min:32,max:32});
+      const bandRecord=byId(twoBands.id);
+      assert.equal(bandRecord.input_snapshot.commissionRate,null);
+      const bandPrices=offerList.find(o=>o.offer===bandInput.product);
+      assert.ok(Math.abs(bandRecord.result_snapshot.energyCost-(1000*bandPrices.energy[0]+3000*bandPrices.energy[1]))<1e-10);
+      assert.ok(Math.abs(bandRecord.result_snapshot.powerCost-bandPrices.power.reduce((sum,n)=>sum+20*n*365,0))<1e-10);
+      assert.deepEqual(bandRecord.result_snapshot.annualGain,{kind:'fixed_remuneration',min:28,max:28,
+        monthly:1.5,rate:2.5,source:'fixture',validUntil:'2027-01-31'});
+      assert.equal((await rpc('get_ebt_simulations',[null])).find(o=>o.id===noRemuneration.id).result_snapshot.annualGain,null);
       assert.deepEqual(await rpc('get_ebt_simulations',[otherSupply]),[]);
       assert.ok((await rpc('get_ebt_simulations',[null])).some(o=>o.id===savedId&&o.provider===undefined));
       assert.ok(rows.every(o=>o.can_archive===true));
