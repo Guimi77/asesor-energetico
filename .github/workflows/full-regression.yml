@@ -1,0 +1,18 @@
+name: Full portable regression suite
+on:
+  pull_request:
+  push:
+    branches: [main, fix/behavioral-regression-suite]
+permissions:
+  contents: read
+jobs:
+  full-suite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run every portable regression, without exclusions
+        run: node --test tests/*.test.cjs

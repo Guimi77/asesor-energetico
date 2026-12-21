@@ -1,0 +1,21 @@
+# Secretos y configuración local
+.env
+.env.*
+!.env.example
+secrets/
+*.pem
+*.key
+
+# Material privado de desarrollo de parsers
+private-fixtures/
+tests/fixtures/private/
+tests/**/*.pdf
+
+# Temporales
+.tmp/
+tmp/
+
+# Respaldo privado de originales PDF: nunca commitear siquiera cifrados
+private-invoice-backups/
+*.btenc
+.pr179-local-storage/

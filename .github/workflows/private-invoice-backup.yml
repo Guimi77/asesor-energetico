@@ -1,0 +1,28 @@
+name: Private invoice encrypted backup regression
+on:
+  pull_request:
+    paths:
+      - 'scripts/private-invoice-backup.mjs'
+      - 'scripts/private-invoice-backup-crypto.mjs'
+      - 'tests/private-invoice-backup.test.mjs'
+      - '.github/workflows/private-invoice-backup.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  encrypted-backup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate backup tool syntax
+        run: |
+          node --check scripts/private-invoice-backup.mjs
+          node --check scripts/private-invoice-backup-crypto.mjs
+          node --check tests/private-invoice-backup.test.mjs
+      - name: Verify synthetic encryption, export, offline restoration and tampering rejection
+        run: node --test tests/private-invoice-backup.test.mjs

@@ -1,0 +1,102 @@
+name: UI layout no-regression
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'index.html'
+      - 'styles.css'
+      - 'auth.css'
+      - 'energy-review.css'
+      - 'analysis-ui.js'
+      - 'alerts-ui.js'
+      - 'tests/energy-review-layout-browser.cjs'
+      - 'auth-startup.js'
+      - 'auth.js'
+      - 'maintenance.js'
+      - 'tests/auth-startup-browser.cjs'
+      - 'history-recommendations.css'
+      - 'ui-compact.css'
+      - 'ui-compact.js'
+      - 'i18n.js'
+      - 'tests/mobile-language-nav-browser.cjs'
+      - 'client-archive-integrated.js'
+      - 'client-columns.css'
+      - 'tests/client-columns-layout.test.cjs'
+      - 'master-v2.js'
+      - 'supply-enricher-v2.js'
+      - 'internal-db-usage.js'
+      - 'internal-db-usage.css'
+      - 'tests/ui-layout-contract.test.cjs'
+      - 'tests/brand-theme.test.cjs'
+      - 'assets/bt-energia-logo.png'
+      - 'assets/energia-bt-lateral.jpg'
+      - 'assets/energia-bt-inferior.jpg'
+      - '.github/workflows/ui-layout-regression.yml'
+  pull_request:
+    paths:
+      - 'index.html'
+      - 'styles.css'
+      - 'auth.css'
+      - 'energy-review.css'
+      - 'analysis-ui.js'
+      - 'alerts-ui.js'
+      - 'tests/energy-review-layout-browser.cjs'
+      - 'auth-startup.js'
+      - 'auth.js'
+      - 'maintenance.js'
+      - 'tests/auth-startup-browser.cjs'
+      - 'history-recommendations.css'
+      - 'ui-compact.css'
+      - 'ui-compact.js'
+      - 'i18n.js'
+      - 'tests/mobile-language-nav-browser.cjs'
+      - 'client-archive-integrated.js'
+      - 'client-columns.css'
+      - 'tests/client-columns-layout.test.cjs'
+      - 'master-v2.js'
+      - 'supply-enricher-v2.js'
+      - 'internal-db-usage.js'
+      - 'internal-db-usage.css'
+      - 'tests/ui-layout-contract.test.cjs'
+      - 'tests/brand-theme.test.cjs'
+      - 'assets/bt-energia-logo.png'
+      - 'assets/energia-bt-lateral.jpg'
+      - 'assets/energia-bt-inferior.jpg'
+      - '.github/workflows/ui-layout-regression.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  layout-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate unchanged UI contracts
+        run: |
+          node --check internal-db-usage.js
+          node --check client-archive-integrated.js
+          node --test tests/ui-layout-contract.test.cjs
+          node --test tests/client-columns-layout.test.cjs
+          node --test tests/brand-theme.test.cjs
+
+  mobile-navigation:
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.51.1-noble
+      options: --init --ipc=host
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --package-lock=false playwright@1.51.1
+      - run: node tests/mobile-language-nav-browser.cjs
+      - run: node tests/energy-review-layout-browser.cjs
+      - run: node tests/auth-startup-browser.cjs

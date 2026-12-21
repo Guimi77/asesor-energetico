@@ -1,0 +1,516 @@
+/* ELECTRICA BT: one accessible visual language for actions across every view.
+   Presentation only. Do not style inputs, selects, links or passive status badges as buttons. */
+:root {
+  --bt-action: #008b83;
+  --bt-action-hover: #006b66;
+  --bt-action-light: #d4f3ed;
+  --bt-action-light-hover: #b3e9df;
+  --bt-action-border: #007b73;
+  --bt-action-focus: rgba(0,139,131,.30);
+}
+
+/* Primary actions stay solid, while secondary and small actions are visibly tinted.
+   Explicit !important is needed because older page modules inject CSS at runtime. */
+body button,
+body input[type="button"],
+body input[type="submit"],
+body input[type="reset"],
+body [role="button"].btn {
+  background: var(--bt-action-light) !important;
+  border: 1px solid var(--bt-action-border) !important;
+  color: #064e47 !important;
+  border-radius: 7px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background-color .16s ease, border-color .16s ease, box-shadow .16s ease;
+}
+
+body button.primary,
+body input[type="submit"].primary,
+body input[type="button"].primary,
+body .auth-form button.primary {
+  background: var(--bt-action) !important;
+  border-color: var(--bt-action-border) !important;
+  color: #fff !important;
+}
+
+body button:hover:not(:disabled),
+body input[type="button"]:hover:not(:disabled),
+body input[type="submit"]:hover:not(:disabled),
+body input[type="reset"]:hover:not(:disabled),
+body [role="button"].btn:hover:not([aria-disabled="true"]) {
+  background: var(--bt-action-light-hover) !important;
+  border-color: var(--bt-action-hover) !important;
+  color: #053e3a !important;
+}
+
+body button.primary:hover:not(:disabled),
+body input[type="submit"].primary:hover:not(:disabled),
+body input[type="button"].primary:hover:not(:disabled) {
+  background: var(--bt-action-hover) !important;
+  color: #fff !important;
+}
+
+body button:focus-visible,
+body input[type="button"]:focus-visible,
+body input[type="submit"]:focus-visible,
+body input[type="reset"]:focus-visible,
+body [role="button"].btn:focus-visible,
+body .company-link:focus-visible {
+  outline: 3px solid var(--bt-action-focus) !important;
+  outline-offset: 2px;
+}
+
+body button:disabled,
+body input[type="button"]:disabled,
+body input[type="submit"]:disabled,
+body input[type="reset"]:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
+
+/* Older action links were transparent and hard to find against white cards. */
+body button.company-link,
+body .company-link.add-supply-holder,
+body .company-link.add-supply {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 26px;
+  margin-top: 5px;
+  padding: 4px 9px !important;
+  background: var(--bt-action-light) !important;
+  border: 1px solid var(--bt-action-border) !important;
+  border-radius: 6px;
+  color: #064e47 !important;
+  text-decoration: none;
+}
+body button.company-link:hover,
+body .company-link.add-supply-holder:hover,
+body .company-link.add-supply:hover {
+  background: var(--bt-action-light-hover) !important;
+}
+
+/* A genuinely destructive or archival action must not look like a safe edit. */
+body button.integrated-supply-archive,
+body button.integrated-client-archive,
+body button[data-db-action="archive_client"],
+body button[data-db-action="archive_supply"],
+body button.archive,
+body button.delete,
+body button.danger,
+body button.db-danger,
+body #clearData {
+  background: #fff0d6 !important;
+  border-color: #b87814 !important;
+  color: #744607 !important;
+}
+body button.integrated-supply-archive:hover:not(:disabled),
+body button.integrated-client-archive:hover:not(:disabled),
+body button[data-db-action="archive_client"]:hover:not(:disabled),
+body button[data-db-action="archive_supply"]:hover:not(:disabled),
+body button.archive:hover:not(:disabled),
+body button.delete:hover:not(:disabled),
+body button.danger:hover:not(:disabled),
+body button.db-danger:hover:not(:disabled),
+body #clearData:hover:not(:disabled) {
+  background: #f7dca9 !important;
+  border-color: #925b08 !important;
+  color: #593400 !important;
+}
+
+/* Export, audit, login, session and compact row actions remain visible. */
+body #exportExcel,
+body #exportClientExcel,
+body #auditParser,
+body .session-box button.secondary,
+body .holder-supply-actions button.secondary,
+body .integrated-holder-actions button.secondary,
+body .auth-signup-cta,
+body .auth-link {
+  background: var(--bt-action-light) !important;
+  border-color: var(--bt-action-border) !important;
+  color: #064e47 !important;
+}
+body #exportExcel:hover:not(:disabled),
+body #exportClientExcel:hover:not(:disabled),
+body #auditParser:hover:not(:disabled),
+body .auth-signup-cta:hover:not(:disabled),
+body .auth-link:hover:not(:disabled) {
+  background: var(--bt-action-light-hover) !important;
+}
+
+/* Icon-only controls remain recognisable rather than disappearing into white. */
+body .ibt-toast button {
+  background: var(--bt-action-light) !important;
+  border: 1px solid var(--bt-action-border) !important;
+  color: #064e47 !important;
+}
+
+/* Group chevrons are disclosure controls, not action buttons. Preserve clear keyboard focus. */
+body button.client-group-toggle,
+body button.client-group-toggle:hover:not(:disabled) {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  color: #008b83 !important;
+  border-radius: 2px;
+}
+body button.client-group-toggle:hover:not(:disabled) {
+  color: #006b66 !important;
+}
+body button.client-group-toggle:focus-visible {
+  outline: 2px solid #008b83 !important;
+  outline-offset: 2px;
+}
+
+/* Business group headers use the dark brand teal for readable white labels. */
+body .client-type-grupo > .client-tree-title {
+  background: var(--bt-teal-deep, #006b68);
+  border-bottom-color: var(--bt-teal-deep, #006b68);
+  color: #fff;
+}
+body .client-type-grupo > .client-tree-title h3,
+body .client-type-grupo > .client-tree-title small {
+  color: #fff;
+}
+/* The group name is a button; the global action-button color overrides the h3.
+   Keep the name and its hover/focus state white on the dark group heading. */
+body #clientesView .company-card-tree.client-type-grupo > .client-tree-title button.client-group-profile-link,
+body #clientesView .company-card-tree.client-type-grupo > .client-tree-title button.client-group-profile-link:hover:not(:disabled),
+body #clientesView .company-card-tree.client-type-grupo > .client-tree-title button.client-group-profile-link:focus-visible {
+  color: #fff !important;
+}
+body .client-type-grupo > .client-tree-title button.client-group-toggle,
+body .client-type-grupo > .client-tree-title button.client-group-toggle:hover:not(:disabled) {
+  color: #fff !important;
+}
+body .client-type-grupo > .client-tree-title button.client-group-toggle:hover:not(:disabled) {
+  background: rgba(255,255,255,.12) !important;
+}
+body .client-type-grupo > .client-tree-title button.client-group-toggle:focus-visible {
+  outline-color: #fff !important;
+}
+
+/* Holder headers and their indented white supplies form a distinct second level. */
+body .company-card-tree .holder-folder {
+  background: #fff;
+  border-bottom-color: var(--bt-action-light-hover, #b3e9df);
+}
+body .company-card-tree .holder-folder > summary {
+  background: var(--bt-action-light, #d4f3ed);
+  border-bottom: 1px solid var(--bt-action-light-hover, #b3e9df);
+  box-shadow: inset 4px 0 0 var(--bt-teal, #009b91);
+  color: #064e47;
+}
+body .company-card-tree .holder-folder > summary:hover {
+  background: var(--bt-action-light-hover, #b3e9df);
+}
+body .company-card-tree .holder-folder > summary:focus-visible {
+  outline: 2px solid var(--bt-teal-deep, #006b68);
+  outline-offset: -2px;
+}
+body .company-card-tree .holder-folder > summary .holder-title-main > strong {
+  color: #064e47;
+  font-size: .84rem;
+  font-weight: 800;
+}
+body .company-card-tree .holder-folder > summary .holder-contact-label,
+body .company-card-tree .holder-folder > summary .holder-contact-value,
+body .company-card-tree .holder-folder > summary .integrated-holder-tax,
+body .company-card-tree .holder-folder > summary .holder-client-name,
+body .company-card-tree .holder-folder > summary > span:not([class]) {
+  color: #315b55;
+}
+body .company-card-tree .holder-folder > .holder-supplies {
+  margin: 0 12px 6px 34px;
+  padding: 0 0 4px 12px;
+  border-top: 0;
+  border-left: 2px solid var(--bt-action-light-hover, #b3e9df);
+  background: #fff;
+}
+@media (max-width:700px) {
+  body .company-card-tree .holder-folder > summary {
+    padding-left: 16px;
+  }
+  body .company-card-tree .holder-folder > .holder-supplies {
+    margin-left: 22px;
+    padding-left: 10px;
+  }
+}
+
+/* An alert marker is not a general action button. Warm warning accent, accessible click target. */
+body button.client-alert-indicator{
+  display:inline-flex;align-items:center;justify-content:center;gap:4px;
+  min-width:24px;min-height:22px;padding:2px 6px;
+  background:#fff5df!important;border:1px solid #c38e36!important;
+  color:#875711!important;border-radius:5px;font-size:.72rem;line-height:1;
+}
+body button.client-alert-indicator:hover:not(:disabled){
+  background:#fce5b2!important;border-color:#a56b1d!important;color:#65400c!important;
+}
+body button.client-alert-indicator:focus-visible{
+  outline:2px solid #a56b1d!important;outline-offset:2px;
+}
+
+/* Visual density audit, 2026-11-19.
+   Match secondary controls to the 11–12px metadata/table scale.
+   Keep titles, KPIs, charts, icon toggles, and dropdown option hit areas intact. */
+:root{
+  --bt-control-font:11.5px;
+  --bt-control-line:1.25;
+  --bt-control-height:28px;
+  --bt-control-padding-y:5px;
+  --bt-control-padding-x:9px;
+}
+body .app-view button:not(.history-combo-option):not(.history-combo-toggle):not(.client-group-toggle):not(.client-alert-indicator),
+body .app-view input[type="button"],
+body .app-view input[type="submit"],
+body .app-view input[type="reset"]{
+  font-size:var(--bt-control-font)!important;
+  line-height:var(--bt-control-line)!important;
+  min-height:var(--bt-control-height);
+  padding:var(--bt-control-padding-y) var(--bt-control-padding-x)!important;
+  letter-spacing:normal;
+  border-radius:6px;
+  vertical-align:middle;
+}
+body .app-view button.primary,
+body .app-view input[type="submit"].primary{
+  font-size:12px!important;
+  padding:7px 11px!important;
+  min-height:32px;
+}
+body .app-view .history-detail-btn,
+body .app-view .history-change-review,
+body .app-view #historyToggleArchived,
+body .app-view .holder-supply-actions button,
+body .app-view .integrated-holder-actions button{
+  font-size:11px!important;
+  padding:4px 8px!important;
+  min-height:27px;
+  line-height:1.2!important;
+}
+body .app-view .history-review-toolbar{gap:8px!important}
+body .app-view .history-review-note,
+body .app-view .history-scope{
+  font-size:11.5px!important;
+  line-height:1.4;
+}
+body .app-view .history-event,
+body .app-view .history-mini-table,
+body .app-view .history-table{
+  font-size:12px;
+  line-height:1.4;
+}
+body .app-view .history-event-actions{margin-top:7px}
+body .app-view .history-review-empty{font-size:12px}
+body .app-view .history-combo-option{
+  font-size:12px!important;
+  min-height:30px;
+}
+body .app-view .history-combo-toggle{
+  width:30px;
+  min-width:30px;
+  min-height:30px;
+}
+body .app-view .client-group-toggle{min-height:22px}
+body .app-view .client-alert-indicator{min-height:22px}
+
+/* Preserve comfortable tap targets on touch screens without inflating desktop lists. */
+@media (pointer:coarse), (max-width:650px){
+  body .app-view button:not(.client-group-toggle):not(.client-alert-indicator),
+  body .app-view input[type="button"],
+  body .app-view input[type="submit"],
+  body .app-view input[type="reset"]{
+    min-height:40px;
+    font-size:12px!important;
+    padding:8px 10px!important;
+  }
+  body .app-view .history-combo-option{min-height:40px}
+  body .app-view .history-combo-toggle{min-height:38px;min-width:38px}
+  body .app-view .client-group-toggle{min-height:32px}
+  body .app-view .client-alert-indicator{min-height:32px}
+}
+
+/* Compact list metadata should remain readable next to the reduced actions.
+   Do not resize client names, section headings or numerical KPI values. */
+body .app-view .client-tree-title small,
+body .app-view .holder-folder summary span:last-child,
+body .app-view .holder-supply-row small,
+body .app-view .client-legal-name,
+body .app-view .supply-current-retailer,
+body .app-view .supply-current-retailer strong,
+body .app-view .supply-current-retailer-label{
+  font-size:11px!important;
+  line-height:1.35!important;
+}
+body .app-view .holder-supply-row b{
+  font-size:12px!important;
+  line-height:1.3!important;
+}
+body .app-view .history-table th,
+body .app-view .history-mini-table th{
+  font-size:11px!important;
+}
+body .app-view .history-table td,
+body .app-view .history-mini-table td{
+  font-size:12px!important;
+}
+
+/* Client hierarchy framing 2026-11-19.
+   Presentation only: clearer group > holder > supply boundaries without changing data or behaviour. */
+body #clientesView .company-grid{
+  gap:10px;
+}
+body #clientesView .company-card-tree{
+  --client-frame:var(--bt-teal,#009b91);
+  border:1px solid var(--client-frame);
+  border-radius:9px;
+  overflow:hidden;
+  background:#fff;
+}
+body #clientesView .company-card-tree.client-type-grupo,
+body #clientesView .company-card-tree.business-group-client{
+  --client-frame:var(--bt-teal-deep,#006b68);
+  border-width:2px;
+}
+body #clientesView .company-card-tree>.client-tree-title{
+  border-bottom:1px solid var(--client-frame);
+}
+body #clientesView .company-card-tree>.client-group-contents{
+  padding:8px 9px 9px;
+  background:#fff;
+}
+body #clientesView .company-card-tree .holder-tree{
+  gap:8px;
+}
+body #clientesView .company-card-tree .holder-folder{
+  border:1px solid #8dcfc7;
+  border-radius:7px;
+  overflow:hidden;
+  background:#fff;
+}
+body #clientesView .company-card-tree .holder-folder>summary{
+  background:#f2fbf9;
+  border-bottom:1px solid #b3e0da;
+  box-shadow:inset 3px 0 0 var(--bt-teal,#009b91);
+}
+body #clientesView .company-card-tree .holder-folder>summary:hover{
+  background:#e8f7f4;
+}
+body #clientesView .company-card-tree .holder-folder>.holder-supplies{
+  margin:0;
+  padding:2px 8px 8px;
+  border:0;
+  background:#fff;
+}
+body #clientesView .company-card-tree .holder-supply-row{
+  margin-top:6px;
+  padding:7px 9px;
+  border:1px solid #d2e5e2;
+  border-radius:6px;
+  background:#fff;
+}
+body #clientesView .company-card-tree .holder-supply-row:last-of-type{
+  border-bottom:1px solid #d2e5e2;
+}
+body #clientesView .company-card-tree .holder-supply-row:hover{
+  background:#f8fcfb;
+}
+body #clientesView .company-card-tree .holder-supplies>.company-link{
+  margin:8px 2px 0;
+}
+@media(max-width:700px){
+  body #clientesView .company-grid{gap:8px}
+  body #clientesView .company-card-tree>.client-group-contents{padding:7px}
+  body #clientesView .company-card-tree .holder-tree{gap:7px}
+  body #clientesView .company-card-tree .holder-folder>.holder-supplies{
+    margin:0;
+    padding:2px 7px 7px;
+  }
+  body #clientesView .company-card-tree .holder-supply-row{
+    padding:7px 8px;
+  }
+}
+
+
+
+/* Compact facts in the Datos column, separate from the supply name and actions.
+   Keep the same grid structure and do not expose private contact data in public views. */
+body #clientesView .supply-data-column {
+  display:flex;
+  flex-direction:column;
+  justify-content:center;
+  align-items:flex-start;
+  gap:3px;
+  min-width:0;
+  padding:3px 8px;
+}
+body #clientesView .supply-data-column .client-data-detail {
+  display:flex;
+  align-items:baseline;
+  flex-wrap:wrap;
+  gap:4px;
+  min-width:0;
+  font-size:11px;
+  line-height:1.35;
+}
+body #clientesView .supply-data-column .client-data-label {
+  color:#315b55;
+  font-weight:800;
+}
+body #clientesView .supply-data-column .client-data-value {
+  color:#304c48;
+  font-weight:600;
+  overflow-wrap:anywhere;
+}
+body #clientesView .holder-data-column .holder-contact-line {
+  display:flex;
+  flex-direction:column;
+  align-items:flex-start;
+  gap:2px;
+}
+body #clientesView .holder-data-column .holder-contact-item {
+  display:flex;
+  align-items:baseline;
+  gap:5px;
+  max-width:100%;
+  overflow-wrap:anywhere;
+}
+
+/* Data columns act as plain-text editor links, not decorative action buttons. */
+body #clientesView .holder-data-column .holder-data-link,
+body #clientesView .supply-data-column .supply-data-link {
+  display:flex!important;
+  flex-direction:column!important;
+  align-items:flex-start!important;
+  justify-content:center!important;
+  gap:3px!important;
+  width:100%;
+  min-width:0;
+  height:auto!important;
+  min-height:40px;
+  margin:0!important;
+  padding:4px 6px!important;
+  border:1px solid transparent!important;
+  border-radius:5px!important;
+  background:transparent!important;
+  box-shadow:none!important;
+  color:inherit!important;
+  text-align:left!important;
+  font:inherit!important;
+  cursor:pointer;
+  white-space:normal!important;
+}
+body #clientesView .holder-data-column .holder-data-link:hover,
+body #clientesView .supply-data-column .supply-data-link:hover {
+  background:#e9f8f5!important;
+  border-color:#a1d9d2!important;
+}
+body #clientesView .holder-data-column .holder-data-link:focus-visible,
+body #clientesView .supply-data-column .supply-data-link:focus-visible {
+  outline:2px solid #008d83!important;
+  outline-offset:1px;
+}

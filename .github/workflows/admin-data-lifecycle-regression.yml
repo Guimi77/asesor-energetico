@@ -1,0 +1,47 @@
+name: Admin data lifecycle regression
+
+on:
+  push:
+    paths:
+      - 'admin-data-management.js'
+      - 'client-archive-integrated.js'
+      - 'auth.js'
+      - 'supabase-xtra-pilot.js'
+      - 'supabase/migrations/20260915171900_archive_visibility_for_clients.sql'
+      - 'tests/admin-data-lifecycle.test.cjs'
+      - 'tests/holder-portfolio-editor-browser.cjs'
+      - 'tests/runtime-cache-bust.test.cjs'
+      - '.github/workflows/admin-data-lifecycle-regression.yml'
+  pull_request:
+    paths:
+      - 'admin-data-management.js'
+      - 'client-archive-integrated.js'
+      - 'auth.js'
+      - 'supabase-xtra-pilot.js'
+      - 'supabase/migrations/20260915171900_archive_visibility_for_clients.sql'
+      - 'tests/admin-data-lifecycle.test.cjs'
+      - 'tests/holder-portfolio-editor-browser.cjs'
+      - 'tests/runtime-cache-bust.test.cjs'
+      - '.github/workflows/admin-data-lifecycle-regression.yml'
+
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.51.1-noble
+      options: --init --ipc=host
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/admin-data-lifecycle.test.cjs tests/client-contact-details.test.cjs tests/runtime-cache-bust.test.cjs
+      - run: npm install --no-save --package-lock=false playwright@1.51.1
+      - run: node tests/holder-portfolio-editor-browser.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: holder-portfolio-editor-synthetic
+          path: test-output/holder-portfolio-editor-*.png
+          if-no-files-found: ignore
