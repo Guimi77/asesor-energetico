@@ -35,14 +35,14 @@ const html='<!doctype html><meta charset="utf-8"><style>.hidden,[hidden]{display
   // Use the existing loader's supported preloaded-library path, not a generator mock.
   await p.addScriptTag({content:fs.readFileSync(runtime,'utf8')});
   await p.evaluate(()=>{window.ibtCurrentProfile={id:'synthetic-admin',role:'admin',active:true};window.ibtSupabase={from:table=>({select:()=>({order:async()=>({data:table==='fenie_fixed_tariff_versions'?[{state:'active',effective_from:'2026-01-01',offers:[{offer:'2.0TD:Fijo Energético 1P',until:'2027-12-31',power:[.1,.02],energy:[.12,.12,.12]}]}]:[],error:null})})}),rpc:async name=>{if(name==='get_sea_tariff_catalog')return {data:[],error:null};throw Error('Unexpected database write');}};window.qaErrors=[];addEventListener('error',e=>qaErrors.push(e.message));});
-  for(const f of ['history-pdf-report.js','simulator-core.js','simulator-offer-input.js','simulator-invoice-adapter.js','simulator-sips-parser.js','simulator-client-report.js','simulator-client-pdf.js','simulator-documents-ui.js','simulator-tariff-ui.js','simulator-fenie-catalog.js','simulator-fenie-scenario.js','simulator-ui.js','simulator-fenie-ui.js'])await p.addScriptTag({content:source(f)});
+  for(const f of ['history-pdf-report.js','simulator-core.js','simulator-offer-input.js','simulator-invoice-adapter.js','simulator-sips-parser.js','simulator-client-report.js','simulator-client-pdf.js','simulator-documents-ui.js','simulator-tariff-ui.js','simulator-fenie-catalog.js','simulator-fenie-scenario.js','simulator-alta-estimate.js','simulator-ui.js','simulator-fenie-ui.js'])await p.addScriptTag({content:source(f)});
   await p.click('#simuladorNav');await p.selectOption('#simPriceSource','manual');
   for(let i=0;i<2;i++){await p.fill('#sim-power-'+i+'-baseInput',i?'.02':'.1');await p.fill('#sim-power-'+i+'-fee','2');}
   await p.fill('#sim-energy-0-baseInput','.1');await p.fill('#sim-energy-0-fee','10');
   
   
   async function download(button,filename,expectedName){
-   const event=p.waitForEvent('download');await p.click(button);const d=await event;assert.equal(d.suggestedFilename(),expectedName??(filename!=='prices.pdf'?'Comparativa '+cups+'.pdf':'Comparativa.pdf'));await d.saveAs(path.join(out,filename));
+   if(button==='#simAltaPdf')await p.waitForFunction(()=>IBTSimulator.altaPdfState().ready).catch(async e=>{throw Error((await p.textContent('#simMessage'))+' | '+(await p.textContent('#simValidationStatus')),{cause:e});});const [d]=await Promise.all([p.waitForEvent('download'),p.click(button)]);assert.equal(d.suggestedFilename(),expectedName??(filename!=='prices.pdf'?'Comparativa '+cups+'.pdf':'Comparativa.pdf'));await d.saveAs(path.join(out,filename));
    const bytes=fs.readFileSync(path.join(out,filename));assert.equal(bytes.subarray(0,5).toString(),'%PDF-');assert.ok(bytes.length>10000);assert.doesNotMatch(bytes.toString('latin1'),/commission|Comisiones|ENEMIGO|Precio base|Sin FEE/);
    return bytes.toString('latin1');
   }
@@ -86,7 +86,58 @@ const html='<!doctype html><meta charset="utf-8"><style>.hidden,[hidden]{display
   const fenieNeutral=await neutral('fenie-invoice-comparison.pdf');
   assert.match(fenieNeutral,/0,122500/);assert.match(fenieNeutral,/0,100000/);
   console.log('PASS actual SEA and Feníe neutral PDFs compare the reviewed period without annual, savings or internal commission');
+  await p.click('#simuladorNav');
+  await p.selectOption('#simMode','new');
+  await p.selectOption('#simAltaProfile','homeLow');
+  assert.equal(await p.isVisible('#simAltaPdf'),true);
+  assert.equal(await p.isDisabled('#simAltaPdf'),true);
+  assert.equal(await p.isVisible('#simClientDocuments'),false);
+  await p.selectOption('#simProvider','SEA');
+  await p.selectOption('#simPriceSource','manual');
+  await p.selectOption('#simOffer','ABF 1P 15');
+  for(let i=0;i<2;i++){
+   await p.fill('#sim-power-'+i+'-quantity','4');
+   await p.fill('#sim-power-'+i+'-baseInput',i?'.02':'.1');
+   await p.fill('#sim-power-'+i+'-fee','2');
+  }
+  await p.fill('#sim-energy-0-baseInput','.1');
+  await p.fill('#sim-energy-0-fee','10');
+  await p.click('#simCalculate');
+  const seaAlta=await download('#simAltaPdf','sea-alta.pdf','Oferta orientativa alta nueva.pdf');
+  assert.match(seaAlta,/Oferta orientativa de alta nueva/);
+  assert.match(seaAlta,/411,20/);assert.match(seaAlta,/0,110000/);
+  assert.doesNotMatch(seaAlta,/COSTE ACTUAL|AHORRO ESTIMADO|SYNTHETIC-REF|comisi[oó]n/i);
+  assert.equal(await p.isDisabled('#simSave'),true);
+  await p.fill('#sim-energy-0-fee','12');
+  assert.equal(await p.isDisabled('#simAltaPdf'),true);
+  await p.selectOption('#simProvider','FENIE');
+  await p.selectOption('#simOffer','2.0TD:Fijo Energético 1P');
+  await p.fill('#simDate','2026-12-17');
+  await p.fill('#simFenieFeeTrialRate','2.5');
+  await p.click('#simCalculate');
+  const fenieAlta=await download('#simAltaPdf','fenie-alta.pdf','Oferta orientativa alta nueva.pdf');
+  assert.match(fenieAlta,/420,20/);assert.match(fenieAlta,/0,122500/);assert.match(fenieAlta,/0,100000/);
+  assert.doesNotMatch(fenieAlta,/COSTE ACTUAL|AHORRO ESTIMADO|SYNTHETIC-REF|comisi[oó]n/i);
+  assert.equal(await p.isDisabled('#simSave'),true);
+  await p.selectOption('#simProvider','SEA');
+  await p.selectOption('#simAccess','6.1TD');
+  await p.selectOption('#simAltaProfile','businessLow');
+  await p.fill('#simAltaTotal','60000');
+  await p.selectOption('#simPriceSource','manual');
+  for(const [kind,price] of [['power','.04'],['energy','.1']])for(let i=0;i<6;i++){
+   await p.fill('#sim-'+kind+'-'+i+'-baseInput',price);
+   await p.fill('#sim-'+kind+'-'+i+'-fee','0');
+   if(kind==='power')await p.fill('#sim-power-'+i+'-quantity','25');
+  }
+  await p.click('#simCalculate');
+  const six=await download('#simAltaPdf','sea-alta-61.pdf','Oferta orientativa alta nueva.pdf');
+  assert.match(six,/6\.1TD/);assert.match(six,/8190,00/);assert.match(six,/P6/);
+  assert.equal(await p.isDisabled('#simSave'),true);
+  await p.selectOption('#simMode','compare');
+  assert.equal(await p.isVisible('#simAltaPdf'),false);
+  assert.equal(await p.isVisible('#simClientDocuments'),true);
+  console.log('PASS actual Alta nueva PDFs: SEA and Feníe, estimate only, no savings or internal commission');
   assert.equal(await p.evaluate(()=>typeof EBTSipsOcr),'undefined');assert.equal(requests.some(r=>/tesseract|tessdata/i.test(r)),false);assert.deepEqual(unexpected,[]);assert.deepEqual(await p.evaluate(()=>qaErrors),[]);
-  fs.writeFileSync(path.join(out,'download-verification.json'),JSON.stringify({synthetic:true,downloads:6,unexpectedRequests:0,ocrResourcesRequested:0,usesExistingPdfLoader:true,requests},null,2));
+  fs.writeFileSync(path.join(out,'download-verification.json'),JSON.stringify({synthetic:true,downloads:9,unexpectedRequests:0,ocrResourcesRequested:0,usesExistingPdfLoader:true,requests},null,2));
  }finally{await c.close();await browser.close();await new Promise(resolve=>server.close(resolve));}
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -29,9 +29,13 @@ function invoiceEvidence(inv,expected){
  return inv;
 }
 function build({quote,identity={},annual,lastInvoice,kind='prices',validUntil=''}={}){
- if(!['prices','comparison','invoice_comparison'].includes(kind))throw Error('Documento no soportado.');
+ if(!['prices','comparison','invoice_comparison','alta_estimate'].includes(kind))throw Error('Documento no soportado.');
  const core=engine(),input=structuredClone(quote?.input),tariff=structuredClone(quote?.tariff);
  if(!input||!tariff)throw Error('Selecciona o introduce los precios de la oferta.');
+ const alta=kind==='alta_estimate',estimated=input.sourceProvenance?.type==='new_supply_estimate';
+ if(alta!==estimated)throw Error('El consumo estimado solo se admite en el PDF orientativo de alta nueva.');
+ if(alta&&(input.newSupply!==true||input.consumptionBasis!=='annual'||input.days!==365||!valid(input.annualConsumption)||input.annualConsumption===0))
+   throw Error('Falta una estimación anual completa de alta nueva.');
  if(validUntil&&(!date(validUntil)||validUntil<input.date))throw Error('Revisa la fecha de validez de la oferta.');
  if(validUntil&&tariff.until&&date(tariff.until)&&validUntil>tariff.until)throw Error('La validez de la oferta no puede superar el vencimiento del tarifario.');
  const draft=core.preview(input,tariff),view=core.comparisonView(input,tariff,draft.result);
@@ -49,6 +53,15 @@ function build({quote,identity={},annual,lastInvoice,kind='prices',validUntil=''
    rates,units:{power:'EUR_KW_DAY',energy:'EUR_KWH'},priceState:tariff.sourceType==='declared'?'pending_commercial_review':'catalog_validated',
    scope:'Potencia y energ\u00eda. No incluye impuestos, alquiler, servicios, excesos ni energ\u00eda reactiva.',
    notes:['Precios finales ofertados. La contrataci\u00f3n requiere confirmaci\u00f3n comercial.']};
+ if(alta){
+   const result=core.calculate(input,tariff);
+   const detail=Object.fromEntries(['power','energy'].map(k=>[k,result[k].map((r,i)=>({period:r.period,quantity:input[k][i].quantity,offered:r.proposed}))]));
+   const subtotal=k=>detail[k].reduce((sum,r)=>sum+r.offered,0);
+   model.detail=detail;
+   model.estimate={days:input.days,consumption:input.annualConsumption,power:subtotal('power'),energy:subtotal('energy'),offered:result.proposed};
+   model.notes=['El consumo es una estimación, no una lectura ni un ahorro. El importe real dependerá del consumo. Precios, condiciones y elegibilidad sujetos a confirmación comercial.'];
+   return model;
+ }
  if(kind==='prices')return model; // Do not even include previous costs or consumption in a price-only report.
  const expected={cups,access:input.access},a=kind==='comparison'&&annual?annualEvidence(annual,expected):null,inv=invoiceEvidence(lastInvoice,expected);
  const rate=(kind,r)=>valid(r.currentPrice)?r.currentPrice:core.priceFromCost(kind,r.quantity,r.currentCost,inv.days);

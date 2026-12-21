@@ -120,25 +120,33 @@ function refreshEvidence(){
 }
 function makeModel(kind){
  if(!allowed())throw Error('Acceso interno requerido.');
- const c=ctx({forExport:true});
- return {model:root.EBTSimulatorClientReport.build({...c,kind,validUntil:$('simClientValidUntil').value}),c};
+ const c=ctx({forExport:true,kind});
+ return {model:root.EBTSimulatorClientReport.build({...c,kind,validUntil:kind==='alta_estimate'?'':$('simClientValidUntil').value}),c};
 }
 async function exportPdf(kind){
  if(!allowed())return;
- const button=$(kind==='invoice_comparison'?'simInvoiceComparisonPdf':kind==='prices'?'simPricesPdf':'simComparePdf');let token;
+ const alta=kind==='alta_estimate',statusId=alta?'simAltaPdfStatus':'simClientDocStatus';
+ const button=$(alta?'simAltaPdf':kind==='invoice_comparison'?'simInvoiceComparisonPdf':kind==='prices'?'simPricesPdf':'simComparePdf');let token;
  try{
    const {model,c}=makeModel(kind),revision=c.revision,tariff=JSON.stringify(c.quote.tariff),ui=uiRevision,stamp=scope();token=++epoch;
-   button.disabled=true;$('simClientDocStatus').textContent='Preparando PDF del cliente...';
+   button.disabled=true;$(statusId).textContent='Preparando PDF del cliente...';
    const stillCurrent=()=>{
      if(!allowed()||token!==epoch||ui!==uiRevision||stamp!==scope())return false;
-     try { const now=ctx({forExport:true});return now.revision===revision&&JSON.stringify(now.quote.tariff)===tariff; } catch { return false; }
+     try { const now=ctx({forExport:true,kind});return now.revision===revision&&JSON.stringify(now.quote.tariff)===tariff; } catch { return false; }
    };
    const result=await root.EBTClientOfferPdf.generate(model,{stillCurrent});
    if(!stillCurrent())throw Error('Los datos o la sesi\u00f3n cambiaron. Vuelve a revisar antes de exportar.');
    const url=URL.createObjectURL(result.blob),a=document.createElement('a');a.href=url;a.download=result.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
-   $('simClientDocStatus').textContent='PDF generado. Solo incluye informaci\u00f3n de la oferta para el cliente.';
- }catch(e){if(button?.isConnected&&allowed()&&$('simClientDocStatus'))$('simClientDocStatus').textContent='No generado: '+e.message;}
- finally{if(button?.isConnected)button.disabled=false;}
+   $(statusId).textContent='PDF generado. Solo incluye informaci\u00f3n de la oferta para el cliente.';
+ }catch(e){if(button?.isConnected&&allowed()&&$(statusId))$(statusId).textContent='No generado: '+e.message;}
+ finally{if(button?.isConnected){if(alta)refreshAltaPdf();else button.disabled=false;}}
+}
+function refreshAltaPdf({clear=false}={}){
+ const panel=$('simAltaPdfPanel'),state=root.IBTSimulator?.altaPdfState?.();
+ if(!panel)return;
+ panel.hidden=!state?.visible;
+ $('simAltaPdf').disabled=!state?.ready;
+ if(clear)$('simAltaPdfStatus').textContent='';
 }
 function mount(){
  if(!allowed()||!$('simRows')||$('simSipsSection'))return;
@@ -156,6 +164,11 @@ function mount(){
  +'<p id="simClientEvidence" class="sim-note"></p>'
  +'<div class="sim-actions"><button class="primary" type="button" id="simComparePdf">COMPARATIVA CON AHORRO</button><button class="secondary" type="button" id="simPricesPdf">COMPARATIVA SIN AHORRO</button><button class="secondary" type="button" id="simInvoiceComparisonPdf">FACTURA VS. OFERTA (SIN AHORRO)</button></div><p id="simClientDocStatus" role="status" aria-live="polite"></p>';
  $('simMessage').before(docs);
+ const alta=document.createElement('section');alta.className='sim-client-tools';alta.id='simAltaPdfPanel';alta.hidden=true;
+ alta.innerHTML='<h3>Oferta de alta nueva</h3><p class="sim-note">Pulsa Calcular para descargar la oferta con el consumo y el coste estimados, sin comparativa de ahorro.</p>'
+ +'<button class="primary" type="button" id="simAltaPdf" disabled>Descargar PDF orientativo</button><p id="simAltaPdfStatus" role="status" aria-live="polite"></p>';
+ docs.after(alta);
+ $('simAltaPdf').onclick=()=>void exportPdf('alta_estimate');
  $('simSipsAccess').value=$('simAccess').value;
  $('simSipsFields').addEventListener('input',applyManual);
  const zone=$('simSipsCapture'),file=$('simSipsCaptureFile');
@@ -172,7 +185,7 @@ function mount(){
  $('simClientValidUntil').oninput=touch;
  $('simComparePdf').onclick=()=>void exportPdf('comparison');$('simPricesPdf').onclick=()=>void exportPdf('prices');
  $('simInvoiceComparisonPdf').onclick=()=>void exportPdf('invoice_comparison');
- refreshEvidence();
+ refreshEvidence();refreshAltaPdf();
 }
 document.addEventListener('paste',pasteCapture,true);
 root.addEventListener('ibt-role-changed',()=>{clear();});
@@ -180,7 +193,8 @@ root.addEventListener('ibt-simulator-context-changed',()=>{clear();if($('simSips
  for(const el of $('simSipsSection').querySelectorAll('input')){if(el.type==='checkbox')el.checked=false;else el.value='';}
  $('simSipsAccess').value=$('simAccess').value;$('simClientValidUntil').value='';$('simClientDocStatus').textContent='';status('');touch();refreshEvidence();
  }});
-root.addEventListener('ibt-simulation-invalidated',()=>{touch();refreshEvidence();});
+root.addEventListener('ibt-simulation-invalidated',()=>{touch();refreshEvidence();refreshAltaPdf({clear:true});});
+root.addEventListener('ibt-alta-pdf-changed',()=>refreshAltaPdf({clear:true}));
 root.addEventListener('ibt-simulator-evidence-changed',refreshEvidence);
 root.IBTSimulatorDocuments=Object.freeze({mount,attachImage});
 })(globalThis);
