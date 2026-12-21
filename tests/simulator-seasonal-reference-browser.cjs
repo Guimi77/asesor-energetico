@@ -16,16 +16,24 @@ const source=name=>fs.readFileSync(path.join(__dirname,'..',name+'.js'),'utf8');
    const detail=(id,q,c)=>q.map((kwh,i)=>({invoice_id:id,period:i+1,consumption_kwh:kwh,energy_cost_eur:c[i]}));
    const energy=[...detail('nov',[0,0,0,100,200,300],[0,0,0,20,60,90]),...detail('oct',[0,100,100,0,0,0],[0,10,20,0,0,0]),...detail('sep',[100,0,0,0,0,0],[15,0,0,0,0,0])];
    const power=Array.from({length:6},(_,i)=>({invoice_id:'nov',period:i+1,contracted_kw:20,billed_power_eur:10}));
-   window.fixture={reads:[],defer:false,error:false,release:null};
+   const older=Array.from({length:9},(_,i)=>{
+    const y=i===0?2025:2026,m=(i===0?12:i),month=String(m).padStart(2,'0'),end=new Date(Date.UTC(y,m,0)).getUTCDate();
+    return {...bill('older-'+i,month,end,100,50),billing_start:y+'-'+month+'-01',billing_end:y+'-'+month+'-'+end,contract_number:'previous-fixture'};
+   });
+   const yearly=[nov,oct,{...sep,contract_number:'previous-fixture'},...older.reverse()];
+   const yearEnergy=[...energy,...older.flatMap(b=>detail(b.id,[100,0,0,0,0,0],[50,0,0,0,0,0]))];
+   const yearPower=yearly.flatMap(b=>power.map(row=>({...row,invoice_id:b.id})));
+   window.fixture={reads:[],defer:false,error:false,release:null,year:false};
    window.ibtSupabase={
     rpc:async name=>name==='get_internal_supply_commercial_fee'?{data:{ok:true,energy:{},power:{}}}:{data:[]},
     from(table){
      let ids=[],supply='',metadata=false;
      const q={
       then(resolve,reject){
-       const data=table==='invoices'?(supply==='fixture-supply'?(metadata?[nov,oct,sep].filter(x=>ids.includes(x.id)).map(({id,retailer,contract_type,contract_number})=>({id,retailer,contract_type,contract_number})):[nov,oct,sep]):[]):
-        table==='invoice_energy_periods'?energy.filter(x=>ids.includes(x.invoice_id)):
-        table==='invoice_power_periods'?power.filter(x=>ids.includes(x.invoice_id)):[];
+       const bills=fixture.year?yearly:[nov,oct,sep];
+       const data=table==='invoices'?(supply==='fixture-supply'?(metadata?bills.filter(x=>ids.includes(x.id)).map(({id,retailer,contract_type,contract_number})=>({id,retailer,contract_type,contract_number})):bills):[]):
+        table==='invoice_energy_periods'?(fixture.year?yearEnergy:energy).filter(x=>ids.includes(x.invoice_id)):
+        table==='invoice_power_periods'?(fixture.year?yearPower:power).filter(x=>ids.includes(x.invoice_id)):[];
        if(table==='invoice_energy_periods'&&ids.includes('oct')){
         fixture.reads.push(ids);
         if(fixture.error)return Promise.resolve({error:{message:'Offline'}}).then(resolve,reject);
@@ -80,6 +88,24 @@ const source=name=>fs.readFileSync(path.join(__dirname,'..',name+'.js'),'utf8');
   await page.evaluate(()=>fixture.release());
   assert.equal(await page.locator('#simBestResults tbody tr').count(),0);
   assert.equal(await page.locator('#simBestSeasonalReferences').count(),0);
+  await page.evaluate(()=>{
+   fixture.defer=false;fixture.year=true;
+   IBTSimulator.openForSupply({cups:'ES0000000000000001AA0F',supplyId:'fixture-supply',tariff:'3.0TD'});
+  });
+  await page.waitForFunction(()=>document.querySelector('#simInvoiceStatus').dataset.state==='loaded');
+  await page.fill('#simDate','2026-12-18');
+  await search();
+  assert.match(await page.textContent('#simBestStatus'),/Ahorro estimado frente a lo facturado: 74,00.*12 facturas.*1[.\s]?800 kWh facturados/);
+  assert.equal(await page.inputValue('#simDays'),'30');
+  assert.equal(await page.inputValue('#sim-energy-0-currentPrice'),'');
+  await page.evaluate(()=>IBTSimulator.setManualAnnual({access:'3.0TD',energy:[1000,1000,1000,1000,1000,1000],total:6000}));
+  await search();
+  assert.match(await page.textContent('#simBestStatus'),/1815,00.*consulta la comparación con el histórico/);
+  assert.match(await page.textContent('#simBestHistoricalStatus'),/74,00.*no consumo SIPS/);
+  assert.doesNotMatch(await page.textContent('#simBestHistorical'),/Precios de energía de facturas anteriores/);
+  assert.equal(await page.inputValue('#simAnnual'),'6000');
+  await page.evaluate(()=>IBTI18n.setLanguage('en'));
+  assert.match(await page.textContent('#simBestHistoricalStatus'),/Estimated savings vs billed costs.*not SIPS consumption/);
   assert.deepEqual(errors,[]);
   console.log('PASS 3.0TD seasonal prices complete annual savings without rewriting invoice, power, or manual rates');
  }finally{await browser.close();}

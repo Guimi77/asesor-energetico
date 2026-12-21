@@ -28,3 +28,23 @@ test('newest billed rate per requested period skips zero, duplicate and unbalanc
  assert.deepEqual(results.map(x=>[x.period,x.rate,x.to]),[[1,.3,sep.billing_end],[2,.2,oct.billing_end],[3,.2,oct.billing_end]]);
  assert.deepEqual(seasonalEnergyReferences([oct],rows.concat(rows.find(x=>x.invoice_id==='oct')),[2]),[]);
 });
+
+test('fallback uses one contiguous billed year even across contract changes, never missing, duplicate or overlapping invoices',()=>{
+ const {annualHistoryWindow,annualHistoryAmounts}=require('../simulator-invoice-adapter');
+ const bills=Array.from({length:12},(_,i)=>{
+   const m=String(i+1).padStart(2,'0'),days=new Date(Date.UTC(2026,i+1,0)).getUTCDate();
+   return {...bill('m'+m,m,days,12,3),power_cost_eur:12,contract_number:i<9?'older-fixture':'fixture'};
+ }).reverse();
+ const window=annualHistoryWindow(bills[0],bills);
+ assert.equal(window.days,365);assert.equal(window.from,'2026-01-01');assert.equal(window.to,'2026-12-31');
+ const e=bills.flatMap((b,i)=>detail(b.id,Array.from({length:6},(_,j)=>j===i%6?12:0),Array.from({length:6},(_,j)=>j===i%6?3:0)));
+ const p=bills.flatMap(b=>Array.from({length:6},(_,i)=>({invoice_id:b.id,period:i+1,contracted_kw:16,billed_power_eur:2})));
+ const power=Array(6).fill(16),a=annualHistoryAmounts(window,e,p,power);
+ assert.equal(a.current,180);assert.equal(a.total,144);assert.deepEqual(a.energy.map(x=>x.quantity),Array(6).fill(24));
+ assert.equal(annualHistoryWindow(bills[0],bills.filter((_,i)=>i!==3)),null);
+ assert.equal(annualHistoryWindow(bills[0],[...bills,{...bills[2],id:'duplicate'}]),null);
+ assert.equal(annualHistoryWindow(bills[0],[...bills,{...bills[2],id:'overlap',billing_end:'2026-10-30',billing_days:30}]),null);
+ assert.equal(annualHistoryAmounts(window,e.slice(1),p,power),null);
+ assert.equal(annualHistoryAmounts(window,e,[...p,{...p[0],invoice_id:'out-of-scope'}],power),null);
+ assert.equal(annualHistoryAmounts(window,e,p,Array(6).fill(17)),null);
+});

@@ -153,6 +153,65 @@
    }
    return refs.sort((a,b)=>a.period-b.period);
  }
+ // A measured, contiguous year of the same supply and access. Contract
+ // changes are allowed here only because costs were actually billed; no old
+ // contract's unit price is used to stand in for the current one.
+ function annualHistoryWindow(anchor,invoices){
+   const valid=inv=>inv?.validation_status==='valid'&&!inv.superseded_by&&inv.tariff==='3.0TD';
+   const span=inv=>sourcePeriod({billingStart:inv.billing_start,billingEnd:inv.billing_end,billingDays:inv.billing_days});
+   if(!valid(anchor)||!Array.isArray(invoices)||!invoices.includes(anchor))return null;
+   const end=span(anchor);
+   if(!end)return null;
+   const selector=[];
+   let cursor=end.endExclusiveMs;
+   while(end.endExclusiveMs-cursor<365*MS){
+     const matches=invoices.filter(inv=>valid(inv)&&span(inv)?.endExclusiveMs===cursor);
+     if(matches.length!==1||(!selector.length&&matches[0]!==anchor))return null;
+     selector.push(matches[0]);cursor=span(matches[0]).startMs;
+   }
+   const ranges=validateStoredInvoiceRanges(selector);
+   if(!ranges.ok||!ranges.continuous||![365,366].includes(ranges.days))return null;
+   // Refuse ambiguous concurrent bills, even if they do not end at a seam.
+   if(invoices.some(inv=>{
+     if(inv?.validation_status!=='valid'||inv.superseded_by||selector.includes(inv))return false;
+     const other=span(inv);
+     return other ? other.startMs<end.endExclusiveMs&&other.endExclusiveMs>cursor :
+       (date(inv.billing_start)?.epoch??Infinity)<end.endExclusiveMs&&(date(inv.billing_end)?.epoch??-Infinity)>=cursor;
+   }))return null;
+   return {bills:selector,...ranges};
+ }
+ function annualHistoryAmounts(window,energyRows,powerRows,expectedPower){
+   const numeric=x=>decimal(typeof x==='string'&&/^\d+(?:\.\d+)?$/.test(x.trim())?Number(x):x);
+   if(!window?.bills?.length||!Array.isArray(energyRows)||!Array.isArray(powerRows)||!Array.isArray(expectedPower)||
+     expectedPower.length!==6||!expectedPower.every(x=>decimal(x)!==null))return null;
+   const ids=new Set(window.bills.map(inv=>inv.id));
+   if([...energyRows,...powerRows].some(row=>!ids.has(row?.invoice_id))||
+     !validateStoredDetailTotals(window.bills,energyRows,powerRows).ok)return null;
+   const energy=Array.from({length:6},()=>({quantity:0,currentCost:0}));
+   const power=expectedPower.map(quantity=>({quantity,currentCost:0}));
+   const headers={energy:0,power:0};
+   for(const inv of window.bills){
+     if(numeric(inv.consumption_kwh)===null)return null;
+     for(const [key,field] of [['energy','energy_cost_eur'],['power','power_cost_eur']]){
+       const value=numeric(inv[field]);if(value===null)return null;headers[key]+=value;
+     }
+     for(const [rows,result,q,c] of [[energyRows,energy,'consumption_kwh','energy_cost_eur'],[powerRows,power,'contracted_kw','billed_power_eur']]){
+       const detail=rows.filter(row=>row.invoice_id===inv.id);
+       if(detail.length!==6)return null;
+       for(let i=0;i<6;i++){
+         const matches=detail.filter(row=>Number(row.period)===i+1);
+         if(matches.length!==1)return null;
+         const quantity=numeric(matches[0][q]),cost=numeric(matches[0][c]);
+         if(quantity===null||cost===null||(!quantity&&cost>0))return null;
+         if(result===power){if(Math.abs(quantity-result[i].quantity)>0.0001)return null;}
+         else result[i].quantity+=quantity;
+         result[i].currentCost+=cost;
+       }
+     }
+   }
+   const total=energy.reduce((sum,row)=>sum+row.quantity,0),current=euro(headers.energy+headers.power);
+   return {energy,power,total,current,days:window.days,from:window.from,to:window.to,count:window.bills.length};
+ }
  function validSource(row){
    return !!row&&typeof row==='object'&&row.readOk===true&&row.unsupported!==true&&
      row.balanced!==false&&row.superseded!==true&&row.ocrFallback!==true &&
@@ -307,5 +366,5 @@
        energy.every(x=>x.quantity!==null&&x.currentCost!==null)
    }};
  }
- return Object.freeze({fromParser,aggregate,validateStoredInvoiceRanges,validateStoredDetailTotals,seasonalReferenceCandidates,seasonalEnergyReferences,normalizeCups,cupsKey});
+ return Object.freeze({fromParser,aggregate,validateStoredInvoiceRanges,validateStoredDetailTotals,seasonalReferenceCandidates,seasonalEnergyReferences,annualHistoryWindow,annualHistoryAmounts,normalizeCups,cupsKey});
 });

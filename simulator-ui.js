@@ -628,8 +628,8 @@
      timer=setTimeout(()=>reject(Error('El catálogo no responde. Vuelve a probar sin perder tus datos.')),8000);
    })]);}finally{clearTimeout(timer);}
  }
- function renderBest(results){
-   const target=$('simBestResults'),make=(tag, content)=>{
+ function renderBest(results,{target=$('simBestResults'),status=$('simBestStatus'),secondary=false}={}){
+   const make=(tag, content)=>{
      const node=document.createElement(tag);if(content!=null)node.textContent=content;return node;
    };
    target.replaceChildren();
@@ -638,7 +638,7 @@
    const limits=results.excluded.filter(x=>x.provider==='SEA'&&Number.isFinite(x.annualKwhMax));
    const seaLimit=!providers.has('SEA')&&!results.unavailable.includes('SEA')&&limits.length?
      Math.max(...limits.map(x=>x.annualKwhMax)):null;
-   if(seaLimit!==null){
+   if(!secondary&&seaLimit!==null){
      const box=make('div');box.id='simBestSeaLimit';box.className='sim-warning';
      box.append(make('strong',seaLimitText(seaLimit)),
        make('p','Consumo anual: '+formatKwh(results.total)+' kWh.'));
@@ -650,21 +650,24 @@
      box.append(button);target.append(box);
    }
    const best=results.best;
+   const historical=results.historical;
+   const labelDate=value=>value.split('-').reverse().join('/');
+   const historicalScope=historical?' Histórico: '+historical.count+' facturas, '+labelDate(historical.from)+' a '+labelDate(historical.to)+' ('+formatKwh(results.total)+' kWh facturados, no consumo SIPS).':'';
    const estimateNote=results.estimated?'Estimación orientativa, no acredita elegibilidad. ':'';
    const incomplete=results.unavailable.length>0;
    const warning=estimateNote+(incomplete?'Comparativa incompleta: no se pudo consultar '+results.unavailable.join(' y ')+'. ':'');
-   if(!best)text('simBestStatus',warning+(incomplete?'No hay ofertas comparables en los catálogos consultados.':'No hay ofertas fijas vigentes que cumplan las condiciones con estos datos.'));
+   if(!best)text(status.id,warning+(incomplete?'No hay ofertas comparables en los catálogos consultados.':'No hay ofertas fijas vigentes que cumplan las condiciones con estos datos.'));
    else{
      const delta=best.annualSavings;
-     text('simBestStatus',warning+'Menor coste entre las ofertas comparadas: '+label(best)+' · '+best.name+' · '+eur(best.total)+'/año. '+
-       (delta===null?(results.estimated?'Sin ahorro: es un alta nueva.':'Ahorro no calculado: faltan precios actuales en algún periodo con consumo o potencia.'):delta>=0?'Ahorro estimado: '+eur(delta)+'/año frente a '+eur(results.baseline)+'/año a los precios de referencia.':'Con los precios actuales proyectados sale '+eur(-delta)+'/año más cara.')+
+     text(status.id,warning+'Menor coste entre las ofertas comparadas: '+label(best)+' · '+best.name+' · '+eur(best.total)+'/año. '+
+       (historical?(delta>=0?'Ahorro estimado frente a lo facturado: '+eur(delta)+'/año.':'Sobrecoste estimado frente a lo facturado: '+eur(-delta)+'/año.')+historicalScope:delta===null?(results.estimated?'Sin ahorro: es un alta nueva.':(results.hasHistoricalComparison?'Para el ahorro, consulta la comparación con el histórico.':'Ahorro no calculado: faltan precios actuales en algún periodo con consumo o potencia.')):delta>=0?'Ahorro estimado: '+eur(delta)+'/año frente a '+eur(results.baseline)+'/año a los precios de referencia.':'Con los precios actuales proyectados sale '+eur(-delta)+'/año más cara.')+
        (!incomplete&&seaLimit===null&&providers.size<2?' No hay ofertas comparables de la otra comercializadora con estos datos.':''));
    }
    if(results.offers.length){
      const note=make('p','Mismos kW y kWh anuales. Solo energía y potencia, sin impuestos, alquiler ni servicios. '+
        (providers.has('SEA')&&results.seaFeesDefaulted?'SEA: los FEE no informados se calculan a cero; confirma el precio final antes de contratar. ':'')+
        (providers.has('FENIE')?'Feníe: solo se incluye la comisión escrita para la oferta seleccionada. El resto son precios base. ':'')+
-       (results.baseline!==null?'Se aplican los precios unitarios de referencia al consumo anual; no es el gasto anual histórico.':''));
+       (historical?'Se aplican los precios de cada oferta al mismo consumo por periodo, potencia y días de las facturas. No es un ahorro futuro garantizado; el histórico puede incluir contratos anteriores.':results.baseline!==null?'Se aplican los precios unitarios de referencia al consumo anual; no es el gasto anual histórico.':''));
      const table=make('table'),head=make('thead'),titles=make('tr'),body=make('tbody');
      let sortKey='total',descending=false;
      const sortable=[];
@@ -674,7 +677,7 @@
        const name=row.provider==='FENIE'?row.name+(row.commissionRate?' · Con comisión':' · Precio base'):row.name;
        for(const value of [label(row),name,eur(row.powerCost),eur(row.energyCost),eur(row.total),row.annualSavings===null?'—':eur(row.annualSavings)])tr.append(make('td',value));
        const cell=make('td'),button=make('button','Usar oferta');button.className='secondary';button.type='button';
-       button.addEventListener('click',()=>applyBestOffer(row));cell.append(button);tr.append(cell);
+       button.addEventListener('click',()=>applyBestOffer(row,{historical:Boolean(historical)}));cell.append(button);tr.append(cell);
        return {row,tr,index};
      });
      function sortRows(){
@@ -712,7 +715,7 @@
      head.append(titles);table.append(head,body);sortRows();
      target.append(note);
      if(results.historyUnavailable)target.append(make('p','No se pudieron consultar los precios de facturas anteriores. Vuelve a intentar la búsqueda.'));
-     if(results.refs?.length){
+     if(!historical&&results.refs?.length){
        const refs=make('p','Precios de energía de facturas anteriores: '+results.refs.map(ref=>
          'P'+ref.period+' ('+ref.from.split('-').reverse().join('/')+'–'+ref.to.split('-').reverse().join('/')+')').join(', ')+
          '. Estimación anual con las facturas indicadas, no un precio garantizado.');
@@ -728,7 +731,7 @@
      details.append(items);target.append(details);
    }
  }
- function applyBestOffer(row){
+ function applyBestOffer(row,{historical=false}={}){
    if(!roleOK()||hasPdf)return;
    set('simProvider',row.provider);set('simPriceSource','catalog');
    if(row.provider==='FENIE'&&proposalMode())set('simMode','compare');
@@ -745,7 +748,7 @@
      // Continue below the ranking without jumping to the top or opening the keyboard.
      $('simFenieFeeHeading').focus({preventScroll:true});
    }else $('simOffer').focus();
-   text('simBestStatus',(row.provider==='FENIE'?'Feníe':'SEA')+' · '+row.name+' seleccionada. Total anual estimado: '+eur(row.total)+'.'+
+   text('simBestStatus',(row.provider==='FENIE'?'Feníe':'SEA')+' · '+row.name+' seleccionada. '+(historical?'En el histórico: ':'Total anual estimado: ')+eur(row.total)+'.'+
      (row.seaFeesDefaulted?' Los FEE que faltaban se han dejado a cero para esta simulación.':''));
  }
  async function seasonalRankingReferences(data,request){
@@ -779,6 +782,21 @@
    if(error||!Array.isArray(details))throw Error('Historical energy prices unavailable');
    return adapter.seasonalEnergyReferences(candidates,details,needed);
  }
+ async function historicalRankingBasis(data,request){
+   const anchor=invoices[0],adapter=window.EBTSimulatorInvoiceAdapter,supplyId=supply?.supplyId;
+   if(data.newSupply||data.access!=='3.0TD'||!supplyId||!anchor||
+     reportInvoice?.historyAnchorId!==anchor.id||selected.length!==1||selected[0]!==anchor.id)return null;
+   const windowOfBills=adapter.annualHistoryWindow(anchor,invoices);
+   if(!windowOfBills)return null;
+   const ids=windowOfBills.bills.map(inv=>inv.id),db=window.ibtSupabase;
+   const [e,p]=await Promise.all([
+     db.from('invoice_energy_periods').select('invoice_id,period,consumption_kwh,energy_cost_eur').in('invoice_id',ids),
+     db.from('invoice_power_periods').select('invoice_id,period,contracted_kw,billed_power_eur').in('invoice_id',ids)
+   ]);
+   if(request!==rankingRequest||!roleOK()||supply?.supplyId!==supplyId)return null;
+   if(e.error||p.error)throw Error('Historical annual details unavailable');
+   return adapter.annualHistoryAmounts(windowOfBills,e.data,p.data,data.power.map(row=>row.quantity));
+ }
  async function searchBestOffer(){
    if(!roleOK()||!mounted)return;
    clearRanking();
@@ -806,10 +824,48 @@
      // rewrite the current bill, the entered prices, the saved quote or a PDF.
      const rates=new Map(refs.map(ref=>[ref.period,ref.rate]));
      const input=refs.length?{...data,energy:data.energy.map((row,i)=>rates.has(i+1)?{...row,currentPrice:rates.get(i+1)}:row)}:data;
-     const results=window.EBTBestOffer.rank({input,seaCatalog:sea.value??[],fenieVersions:fenie.value??[],fenieEvidence});
-     if(sea.status==='rejected')results.excluded=results.excluded.filter(x=>x.provider!=='SEA');
-     if(fenie.status==='rejected')results.excluded=results.excluded.filter(x=>x.provider!=='FENIE');
-     renderBest({...results,estimated:estimateActive(),unavailable,refs,historyUnavailable:history.status==='rejected'});
+     const catalogs={seaCatalog:sea.value??[],fenieVersions:fenie.value??[],fenieEvidence};
+     let results=null,historical=null,historicalResult=null,historyUnavailable=history.status==='rejected',projectionError=null;
+     const canUseHistory=!estimateActive()&&!data.newSupply&&data.access==='3.0TD';
+     try{results=window.EBTBestOffer.rank({input,...catalogs});}
+     catch(error){
+       if(!canUseHistory||data.consumptionBasis==='annual'||core().annualEvidence(input)||core().annualSupplementEvidence(input)||input.annualConsumption!==null)throw error;
+       projectionError=error;
+     }
+     if(canUseHistory){
+       try{
+         historical=await withCatalogTimeout(historicalRankingBasis(data,request));
+       }catch{historyUnavailable=true;}
+       if(request!==rankingRequest||!roleOK()||!button.isConnected)return;
+       if(historical){
+         const rows=(kind)=>historical[kind].map((row,i)=>({...row,fee:data[kind][i].fee}));
+         const historicalInput={...data,days:historical.days,consumptionBasis:'annual',annualConsumption:historical.total,
+           power:rows('power'),energy:rows('energy')};
+         // Two commercial bands cannot reuse a breakdown from a different annual window.
+         historicalResult=window.EBTBestOffer.rank({input:historicalInput,...catalogs,historicalCurrent:historical.current,
+           fenieEvidence:{...fenieEvidence,commercialEnergyByOffer:{}}});
+       }
+     }
+     if(!results&&!historicalResult)throw projectionError;
+     const catalogStatus=result=>{
+       if(sea.status==='rejected')result.excluded=result.excluded.filter(x=>x.provider!=='SEA');
+       if(fenie.status==='rejected')result.excluded=result.excluded.filter(x=>x.provider!=='FENIE');
+       return result;
+     };
+     if(!results){
+       renderBest({...catalogStatus(historicalResult),unavailable,historical,historyUnavailable});
+     }else{
+       const hasHistoricalComparison=Boolean(historicalResult?.offers.length);
+       renderBest({...catalogStatus(results),estimated:estimateActive(),unavailable,refs,historyUnavailable,hasHistoricalComparison});
+       if(hasHistoricalComparison){
+         const section=document.createElement('section'),title=document.createElement('h4'),status=document.createElement('p'),target=document.createElement('div');
+         section.id='simBestHistorical';section.className='sim-client-tools';
+         title.textContent='Comparación con el año facturado';
+         status.id='simBestHistoricalStatus';status.setAttribute('role','status');
+         section.append(title,status,target);$('simBestResults').append(section);
+         renderBest({...catalogStatus(historicalResult),unavailable,historical},{target,status,secondary:true});
+       }
+     }
    }catch(error){
      if(request===rankingRequest&&roleOK()&&button.isConnected)text('simBestStatus',error.message);
    }finally{
