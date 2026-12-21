@@ -79,5 +79,5 @@ const pdfText=spawnSync('pdftotext',['-layout','-','-'],{input:Buffer.from(maxDo
 assert.equal(pdfText.status,0,pdfText.stderr);
 assert.match(pdfText.stdout,/Maxímetros no confirmados/);
 assert.match(pdfText.stdout,/no picos reales/);
-assert.match(pdfText.stdout,/20 +Sin dato +20/);
+assert.match(pdfText.stdout,/20,000 +Sin dato +20,000/);
 assert.match(pdfText.stdout,/3 meses/);
