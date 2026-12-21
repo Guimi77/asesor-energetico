@@ -83,6 +83,8 @@ const ExcelJS = require('exceljs');
     });
     await page.addScriptTag({ path: 'history-ui.js' });
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('ibt-role-changed', { detail: { profile: window.ibtCurrentProfile } })));
+    await page.click('#historyClientToggle');
+    await page.locator('#historyClientMenu [role=option]').first().dispatchEvent('pointerdown');
     await page.waitForFunction(() => document.querySelectorAll('.history-table tbody tr').length === 6 && !document.querySelector('#historyExportClient').disabled);
     const expectedSource = 'PREVIOUS & <img src=x onerror="window.syntheticInjected=true">';
     const label = id => page.locator(`tr[data-history-id="${id}"] td`).nth(1);

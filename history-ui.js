@@ -27,6 +27,15 @@
     const matches = items.filter(item => searchKey(label(item)).includes(q));
     return matches.length === 1 ? matches[0] : null;
   };
+  const clientLabel = c => c.alias && searchKey(c.alias)!==searchKey(c.name) ? c.name+' · '+c.alias : c.name;
+  const searchClient = (query) => {
+    const key=searchKey(query);
+    if (!key) return null;
+    const exact=state.clients.filter(c=>[c.name,c.alias,clientLabel(c)].some(v=>searchKey(v)===key));
+    if (exact.length) return exact.length===1 ? exact[0] : null;
+    const matches=state.clients.filter(c=>searchKey(clientLabel(c)).includes(key));
+    return matches.length===1 ? matches[0] : null;
+  };
   const supplySearchLabel = (s) => [s?.cups, s?.supply_name, s?.address, s?.city].map(v => String(v || '').trim()).filter(Boolean).join(' · ');
   const markSearch = (input, ok, message = '') => {
     if (!input) return;
@@ -55,7 +64,7 @@
     const options = filtered.slice(0, 250).map(item => {
       const text = label(item);
       const active = item.id === activeId ? ' active' : '';
-      return `<button type="button" class="history-combo-option${active}" role="option" data-label="${esc(text)}">${esc(text)}</button>`;
+      return `<button type="button" class="history-combo-option${active}" role="option" aria-selected="${item.id===activeId}" data-id="${esc(item.id)}" data-label="${esc(text)}">${esc(text)}</button>`;
     }).join('');
     menu.innerHTML = allOption + (options || '<div class="history-combo-empty">Sin coincidencias</div>');
     menu.hidden = false;
@@ -105,6 +114,24 @@
     showArchivedChanges: false,
     changingReview: false,
   };
+
+  const isInternal = role => ['admin','staff'].includes(role);
+  const sessionKey = () => JSON.stringify([window.ibtCurrentProfile?.id,window.ibtCurrentProfile?.role,window.ibtCurrentProfile?.active]);
+  let initRequest=0,lastSession=null;
+
+  function clearClientScope() {
+    state.currentClient='';
+    state.holders=[];state.supplies=[];state.records=[];
+    state.selectedHolders=[];state.selectedSupplies=[];
+    state.loadedScope=null;
+    renderHolderOptions();renderSupplyOptions();
+    updateExportButton();
+  }
+
+  function showClientPrompt() {
+    const host=$('#historyContent');
+    if(host)host.innerHTML='<div class="history-empty">Selecciona un cliente para ver su histórico.</div>';
+  }
 
   function exportScopeKey() {
     return JSON.stringify([
@@ -216,15 +243,24 @@
     return $('#historyApp', view);
   }
 
-  async function getClients() {
+  async function getClients(role=state.role) {
     const supabase = window.ibtSupabase;
     const { data, error } = await supabase.from('clients').select('id,name,status').order('name');
     if (error) throw error;
-    return data || [];
+    const clients=data||[];
+    if(!isInternal(role)||typeof supabase.rpc!=='function')return clients;
+    try{
+      const {data:aliases,error:aliasError}=await supabase.rpc('get_internal_aliases');
+      if(!aliasError&&aliases?.clients&&typeof aliases.clients==='object'){
+        return clients.map(c=>({...c,alias:Object.hasOwn(aliases.clients,c.id)&&typeof aliases.clients[c.id]==='string'?aliases.clients[c.id]:''}));
+      }
+    }catch{ /* Search by name remains available if private aliases cannot be loaded. */ }
+    return clients;
   }
 
   async function loadClientScope(clientId) {
     const supabase = window.ibtSupabase;
+    const session=sessionKey();
     const { data: holders, error: hErr } = await supabase.from('holders').select('id,client_id,legal_name,status').eq('client_id', clientId).order('legal_name');
     if (hErr) throw hErr;
     const holderIds = (holders || []).map(h => h.id);
@@ -234,7 +270,7 @@
       if (error) throw error;
       supplies = data || [];
     }
-    if (clientId !== state.currentClient) return;
+    if (session!==sessionKey()||clientId !== state.currentClient) return;
     // A holder with no linked supply has no energy history to select.
     // Preserve archived holders that DO have supplies, so old periods remain accessible.
     const linkedHolderIds = new Set(supplies.map(supply => supply.holder_id));
@@ -248,12 +284,21 @@
     renderSupplyOptions();
   }
 
-  async function applyClientSearch(input) {
-    const match = searchMatch(state.clients, input?.value, c => c.name);
+  async function applyClientSearch(input,selectedId='') {
+    if(!isInternal(state.role)||!isInternal(window.ibtCurrentProfile?.role)||window.ibtCurrentProfile?.active===false||!input?.isConnected)return;
+    const session=sessionKey();
+    if(!selectedId&&!searchKey(input.value)){
+      clearClientScope();
+      state.scopeLoading=false;
+      markSearch(input,true);
+      showClientPrompt();
+      return;
+    }
+    const match=selectedId?state.clients.find(c=>c.id===selectedId):searchClient(input.value);
     if (!match) {
       const current = state.clients.find(c => c.id === state.currentClient);
       if (input) input.value = current?.name || '';
-      markSearch(input, false, 'Escribe un nombre de cliente y selecciona una coincidencia.');
+      markSearch(input, false, 'Escribe un nombre o alias de cliente y selecciona una coincidencia.');
       return;
     }
     markSearch(input, true);
@@ -268,32 +313,32 @@
     updateExportButton();
     try { await loadClientScope(clientId); }
     catch (error) {
-      if (state.currentClient === clientId) {
+      if (session===sessionKey()&&state.currentClient === clientId) {
         state.records = [];
         state.supplies = [];
         $('#historyContent').innerHTML = '<div class="history-error">No se pudo cargar el cliente: ' + esc(error?.message || error) + '</div>';
       }
       return;
     } finally {
-      if (state.currentClient === clientId) {
+      if (session===sessionKey()&&state.currentClient === clientId) {
         state.scopeLoading = false;
         updateExportButton();
       }
     }
-    if (state.currentClient === clientId) await refreshRecords();
+    if (session===sessionKey()&&state.currentClient === clientId) await refreshRecords();
   }
 
   function renderClientControl() {
     const host = $('#historyClientControl');
     const note = $('#historyModeNote');
     if (!host) return;
-    const internal = ['admin','staff'].includes(state.role);
+    const internal = isInternal(state.role);
     if (internal) {
-      const current = state.clients.find(c => c.id === state.currentClient) || state.clients[0];
-      host.innerHTML = `<div class="history-combo"><input id="historyClientSearch" class="history-search-input" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="historyClientMenu" aria-expanded="false" value="${esc(current?.name || '')}" placeholder="Escribe para buscar cliente"><button id="historyClientToggle" class="history-combo-toggle" type="button" aria-label="Abrir lista de clientes" title="Abrir lista">▾</button><div id="historyClientMenu" class="history-combo-menu" role="listbox" hidden></div></div>`;
+      const current = state.clients.find(c => c.id === state.currentClient);
+      host.innerHTML = `<div class="history-combo"><input id="historyClientSearch" class="history-search-input" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="historyClientMenu" aria-expanded="false" value="${esc(current?.name || '')}" placeholder="Buscar cliente por nombre o alias"><button id="historyClientToggle" class="history-combo-toggle" type="button" aria-label="Abrir lista de clientes" title="Abrir lista">▾</button><div id="historyClientMenu" class="history-combo-menu" role="listbox" hidden></div></div>`;
       const input = $('#historyClientSearch');
       const menu = $('#historyClientMenu');
-      const openMenu = (showAll = false) => renderSearchMenu(input, menu, state.clients, c => c.name, state.currentClient, { showAll });
+      const openMenu = (showAll = false) => renderSearchMenu(input, menu, state.clients, clientLabel, state.currentClient, { showAll });
       input?.addEventListener('input', () => { markSearch(input, true); openMenu(false); });
       input?.addEventListener('change', () => { closeSearchMenu(input, menu); void applyClientSearch(input); });
       input?.addEventListener('keydown', e => {
@@ -317,14 +362,15 @@
         input?.focus();
         openMenu(true);
       });
-      menu?.addEventListener('pointerdown', e => {
+      const selectOption = e => {
         const option = e.target.closest('.history-combo-option');
-        if (!option) return;
+        if (!option || menu.hidden) return;
         e.preventDefault();
-        input.value = option.dataset.label || '';
         closeSearchMenu(input, menu);
-        void applyClientSearch(input);
-      });
+        void applyClientSearch(input,option.dataset.id);
+      };
+      menu?.addEventListener('pointerdown', selectOption);
+      menu?.addEventListener('click', selectOption);
       if (note) note.textContent = '';
     } else {
       const current = state.clients.find(x => x.id === state.currentClient) || state.clients[0];
@@ -1107,6 +1153,10 @@
   }
 
   async function refreshRecords() {
+    if(isInternal(state.role)&&!state.currentClient){
+      state.records=[];state.loadedScope=null;state.refreshPending=false;
+      showClientPrompt();updateExportButton();return;
+    }
     if (state.loading || state.scopeLoading) { state.refreshPending = true; state.loadedScope = null; updateExportButton(); return; }
     state.loading = true;
     state.refreshPending = false;
@@ -1260,30 +1310,49 @@
   }
 
   async function init(profile) {
-    if (!profile || !window.ibtSupabase) return;
+    if (!profile||profile.active===false||!window.ibtSupabase){
+      initRequest++;lastSession=null;state.role=null;state.clients=[];clearClientScope();
+      $('#historyClientControl')?.replaceChildren();
+      $('#historyContent')?.replaceChildren();
+      return;
+    }
     injectStyles();
     shell();
+    const session=sessionKey(),request=++initRequest;
+    const current=()=>session===sessionKey()&&request===initRequest;
     state.role = profile.role;
+    if(lastSession!==session){
+      lastSession=session;clearClientScope();state.clients=[];
+      $('#historyClientControl')?.replaceChildren();
+      $('#historyContent')?.replaceChildren();
+    }
     state.scopeLoading = true;
     state.loadedScope = null;
     updateExportButton();
     try {
-      state.clients = await getClients();
+      const clients=await getClients(profile.role);
+      if(!current())return;
+      state.clients=clients;
       if (!state.clients.length) {
         $('#historyContent').innerHTML = '<div class="history-empty">No hay ningún cliente accesible para esta cuenta.</div>';
         return;
       }
-      if (!state.currentClient || !state.clients.some(c=>c.id===state.currentClient)) state.currentClient = state.clients[0].id;
+      if (!state.clients.some(c=>c.id===state.currentClient)){
+        clearClientScope();
+        if(!isInternal(profile.role))state.currentClient=state.clients[0].id;
+      }
       renderClientControl();
-      await loadClientScope(state.currentClient);
       if (!state.initialized) { bindFilters(); state.initialized = true; }
+      if(state.currentClient)await loadClientScope(state.currentClient);
+      if(!current())return;
       state.scopeLoading = false;
       await refreshRecords();
     } catch (error) {
+      if(!current())return;
       console.error('No se pudo iniciar el histórico', error);
       const host = $('#historyContent');
       if (host) host.innerHTML = `<div class="history-error">No se ha podido iniciar el histórico: ${esc(error?.message || error)}</div>`;
-    } finally { state.scopeLoading = false; updateExportButton(); }
+    } finally { if(current()){state.scopeLoading = false; updateExportButton();} }
   }
 
   window.addEventListener('ibt-role-changed', e => init(e.detail?.profile));
