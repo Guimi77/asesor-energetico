@@ -103,10 +103,8 @@ test('3.0TD commercial bands need a reviewed matching split; 3.0TD SEA above lim
  const without=rank({...supplied,fenieEvidence:proved}).best;
  assert.equal(without.provider,'FENIE');
  const withCommission=rank({...supplied,fenieEvidence:{...proved,commissionByOffer:{[offer]:2.5}}}).best;
- eq(withCommission.energyCost-without.energyCost,75.25);
- eq(withCommission.powerCost,without.powerCost);
- eq(without.annualSavings-withCommission.annualSavings,75.25);
- assert.equal(withCommission.commissionRate,2.5);
+ assert.deepEqual(withCommission,without);
+ assert.equal(withCommission.commissionRate,null);
  proved.commercialEnergyByOffer[offer].energy=[10000,17000];
  assert.equal(rank({...supplied,fenieEvidence:proved}).best,null);
 });

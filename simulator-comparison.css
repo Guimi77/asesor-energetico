@@ -160,6 +160,7 @@
 #simulatorMount .sim-fenie-commission-head {display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px 12px}
 #simulatorMount .sim-fenie-commission-head h3 {margin:0;font-size:14px}
 #simulatorMount .sim-fenie-rate {display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-width:0;font-size:12px;font-weight:650}
+#simulatorMount .sim-fenie-rate[hidden] {display:none}
 #simulatorMount .sim-fenie-rate input {width:8em;max-width:100%;margin:0}
 #simulatorMount .sim-fenie-totals {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:6px 0;font-size:11px;line-height:1.2}
 #simulatorMount .sim-fenie-totals > div {min-width:0;padding:4px 7px;border:1px solid var(--sim-line);border-radius:8px;overflow-wrap:anywhere}

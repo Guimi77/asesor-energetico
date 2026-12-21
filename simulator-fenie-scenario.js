@@ -31,13 +31,19 @@ function estimate(product,entry,input){
  if(product.access==='2.0TD'&&Math.max(...power)>15)issues.push('La potencia supera el máximo aplicable en 2.0TD.');
  if(issues.length)throw Error(issues.join('. '));
  const sum=(q,r)=>q.reduce((total,x,i)=>total+x*r[i],0);
- const commissionRate=input.commissionRate??0;
+ const commissionRate=catalog.separateRemuneration(product)?0:(input.commissionRate??0);
  if(!number(commissionRate))throw Error('Introduce una comisión variable válida en €/MWh.');
  const commission=energy.reduce((total,x)=>total+x,0)*commissionRate/1000;
  const powerCost=sum(power,entry.power)*days,energyCost=sum(energy,entry.energy)+commission,total=powerCost+energyCost;
  if(!Number.isFinite(total))throw Error('El importe supera el rango admitido.');
  return {powerCost,energyCost,total,difference:number(currentCost)?currentCost-total:null};
 }
-const api=Object.freeze({estimate,select,date,stored});
+function annualRemuneration(product,reference,kwh){
+ if(!catalog.separateRemuneration(product)||reference?.kind!=='product'||reference.min!==reference.max||
+    ![reference.min,reference.monthly,kwh].every(number))return null;
+ const fixed=reference.monthly*12,consumption=kwh*reference.min/1000;
+ return Number.isFinite(fixed+consumption)?{fixed,consumption,total:fixed+consumption}:null;
+}
+const api=Object.freeze({estimate,select,date,stored,annualRemuneration});
 if(typeof module==='object'&&module.exports)module.exports=api;else root.EBTFenieScenario=api;
 })(globalThis);

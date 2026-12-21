@@ -36,6 +36,8 @@ function normalizePrices(product,power,energy){
  if(!Array.isArray(power)||power.length!==np||!Array.isArray(energy)||energy.length!==ne||!power.every(valid)||!energy.every(valid))throw Error('Precios incompletos');
  return {provider:'FENIE',access:product.access,offer:product.id,power:power.slice(),energy:product.mode==='single'?Array(product.access==='2.0TD'?3:6).fill(energy[0]):energy.slice(),powerUnit:'EUR_KW_DAY',energyUnit:'EUR_KWH',mode:product.mode};
 }
-const api=Object.freeze({products,eligibility,normalizePrices});
+// This catalog contains fixed products only. Keep the 2.0TD workflow separate.
+const separateRemuneration=product=>products.includes(product)&&['3.0TD','3.0TDVE'].includes(product.access);
+const api=Object.freeze({products,eligibility,normalizePrices,separateRemuneration});
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.EBTFenieCatalog=api;
 })(globalThis);

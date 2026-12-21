@@ -19,7 +19,7 @@ function refreshVariableEstimates(){
   await Promise.resolve();
   try{
    const {data,error}=await window.ibtSupabase.from('fenie_variable_commission_estimates')
-     .select('product,valid_from,valid_until,rate_min,rate_max,evidence_kind,source_label')
+     .select('product,valid_from,valid_until,rate_min,rate_max,evidence_kind,source_label,monthly_contract_eur')
      .order('valid_from',{ascending:false});
    if(same(rev,k))variableEstimates=!error&&Array.isArray(data)?data:[];
   }catch{if(same(rev,k))variableEstimates=[];}
@@ -35,7 +35,8 @@ function variableEstimate(product,date){
  const min=Number(row?.rate_min),max=Number(row?.rate_max);
  return !!row&&row.rate_min!=null&&row.rate_max!=null&&min>=0&&max>=min&&max<=10000&&Number.isFinite(max)
    &&['product','product_range','family_range'].includes(row.evidence_kind)?
-   {min,max,kind:row.evidence_kind,until:row.valid_until,source:String(row.source_label||'')}:null;
+   {min,max,kind:row.evidence_kind,until:row.valid_until,source:String(row.source_label||''),
+    monthly:row.monthly_contract_eur==null?null:Number(row.monthly_contract_eur)}:null;
 }
 const table=()=>window.ibtSupabase.from('fenie_fixed_tariff_versions');
 const same=(rev,k)=>revision===rev&&key()===k&&internal();
@@ -275,7 +276,7 @@ function calculate(force){
     })??null;
     $('fenieSaveScenario').disabled=!scenarioSave;
   }
-  status('fenieResult','Feníe: '+money.format(r.total)+' (potencia '+money.format(r.powerCost)+' · energía '+money.format(r.energyCost)+'). '+(commissionRate===null||commissionRate===0?'Precio base: sin comisión.':'Comisión incluida solo en energía.')+
+  status('fenieResult','Feníe: '+money.format(r.total)+' (potencia '+money.format(r.powerCost)+' · energía '+money.format(r.energyCost)+'). '+(catalog.separateRemuneration(p)?'Precio de tarifario; la retribución interna no cambia el coste.':commissionRate===null||commissionRate===0?'Precio base: sin comisión.':'Comisión incluida solo en energía.')+
    (r.difference===null?'':' Diferencia actual menos Feníe: '+money.format(r.difference)+'.'));
  }catch(e){scenarioDisplay=null;window.IBTSimulator?.paintFenieComparison?.({});status('fenieResult',e.message);}
 }
