@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-sN2P9G3wQkKlgsDO1jNu3jkzncqhNlMxHKN1fgV5nzQ=' 'sha256-aokuyqvaBlGRSPQOJTt3jC06+SffLyWS/H6s7TSOGQY='; style-src 'unsafe-inline'; img-src data:; connect-src https://rxvowuswudutuaajkcky.supabase.co; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-8f10Qen0+0hClc5m8WKOFQplVOL9D/oH2S5K0txWBYA=' 'sha256-aokuyqvaBlGRSPQOJTt3jC06+SffLyWS/H6s7TSOGQY='; style-src 'unsafe-inline'; img-src data:; connect-src https://rxvowuswudutuaajkcky.supabase.co; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
@@ -14,6 +14,8 @@ main { max-width: 39rem; margin: clamp(1rem, 8vh, 5rem) auto; padding: 1.5rem; b
 h1 { margin-top: .25rem; line-height: 1.15; } button { font: inherit; background: #006451; color: white; padding: .8rem 1rem; border: 0; border-radius: .45rem; cursor: pointer; }
 button:focus-visible { outline: 3px solid #1b2628; outline-offset: 3px; } .hint { color: #3e5356; }
 dt { font-weight: 650; } dd { margin: .2rem 0 1rem; }
+#private-cases { border-inline-start: .2rem solid #006451; padding-inline-start: 1rem; overflow-wrap: anywhere; }
+#case-list > li + li { margin-top: 1rem; }
 </style>
 </head>
 <body>
@@ -21,7 +23,7 @@ dt { font-weight: 650; } dd { margin: .2rem 0 1rem; }
 <p class="hint">Asesor Energético · Comprobación de solo lectura</p>
 <h1>Revisar copia local</h1>
 <p>Abre esta página en el navegador y perfil donde usas el Asesor, con la misma dirección de la web. No hace falta entrar en el Asesor ni abrir una sesión nueva.</p>
-<p>Solo se cuentan tres tipos de registros de este navegador. La página no muestra datos de clientes, no envía el resultado y no modifica nada.</p>
+<p>La comprobación inicial solo cuenta tres tipos de registros de este navegador. No envía el resultado ni modifica nada.</p>
 <button type="button" id="check">Comprobar este navegador</button>
 <section id="results" aria-labelledby="results-title" hidden>
 <h2 id="results-title">Resultado de este navegador</h2>
@@ -48,6 +50,16 @@ dt { font-weight: 650; } dd { margin: .2rem 0 1rem; }
 <p>Solo se muestran nombres de campos y recuentos. Un mismo registro puede tener varios motivos.</p>
 <h4>Maestro local</h4><ul id="details-master"></ul>
 <h4>Archivo local anterior</h4><ul id="details-archive"></ul>
+<div id="reveal-controls" hidden>
+<p>Solo administración puede abrir el detalle privado de las diferencias. No lo compartas ni hagas capturas con datos de clientes.</p>
+<button type="button" id="reveal-cases" disabled aria-controls="private-cases">Mostrar casos en privado</button>
+<p id="private-status" role="status"></p>
+<section id="private-cases" aria-labelledby="case-title" hidden>
+<h3 id="case-title">Casos del cotejo actual</h3>
+<ul id="case-list"></ul>
+<button type="button" id="hide-cases">Ocultar detalle privado</button>
+</section>
+</div>
 <p class="hint">Una coincidencia solo se refiere a los campos comprobados. Si una fila no aparece, puede quedar fuera de lo que permite ver la cuenta. No borres las copias con este resultado.</p>
 </div>
 </section>
@@ -87,6 +99,6 @@ dt { font-weight: 650; } dd { margin: .2rem 0 1rem; }
   });
 })();
 </script>
-<script src="revisar-maestro-central.js?v=b0dd8ff46df0" integrity="sha256-sN2P9G3wQkKlgsDO1jNu3jkzncqhNlMxHKN1fgV5nzQ="></script>
+<script src="revisar-maestro-central.js?v=f1fd7441e9f4" integrity="sha256-8f10Qen0+0hClc5m8WKOFQplVOL9D/oH2S5K0txWBYA="></script>
 </body>
 </html>

@@ -61,3 +61,55 @@ test('does not access data for clients, or report after a session change',async 
   const n=mock('admin',true);
   await assert.rejects(read(n.storage,n.request),/changed/);
 });
+
+test('private case details are limited to the exact CUPS and differing postal fields',()=>{
+  const {compare}=require('../revisar-maestro-central.js');
+  const details=[];
+  const missing='ES0000000000000009AA';
+  const suffix=local.cups+'XX';
+  const result=compare([
+    {...local,address:'DIRECCION_FICTICIA_LOCAL',city:'LOCALIDAD IGUAL',postalCode:'10101'},
+    {...local,cups:missing,bankAccount:'BANCO OMITIDO'},
+    {...local,cups:suffix},
+    {...local,holder:'TITULAR DISTINTO',address:'DIRECCIÓN NO CONFIRMADA'},
+    {...local,cups:'FORMATO ANÓMALO'},
+  ],[{...central,address:'DIRECCION_FICTICIA_CENTRAL',city:'LOCALIDAD IGUAL',postal_code:'20202'}],owners,{archive:true,details});
+  assert.equal(result.review,4);
+  assert.equal(result.absent,1);
+  assert.deepEqual(details[0],{cups:local.cups,reasons:['address','postalCode'],postal:[
+    {field:'address',local:'DIRECCION_FICTICIA_LOCAL',central:'DIRECCION_FICTICIA_CENTRAL'},
+    {field:'postalCode',local:'10101',central:'20202'},
+  ]});
+  assert.deepEqual(details[1],{cups:missing,reasons:['missing'],postal:[]});
+  assert.deepEqual(details[2],{cups:suffix,reasons:['suffix'],postal:[]});
+  assert.deepEqual(details[3],{cups:local.cups,reasons:['owner','address','city','postalCode'],postal:[]});
+  assert.deepEqual(details[4],{cups:'',reasons:['invalid'],postal:[]});
+  assert.doesNotMatch(JSON.stringify(details),/TITULAR|BANCO|LOCALIDAD IGUAL|NO CONFIRMADA|ANÓMALO/);
+});
+
+test('sensitive details require the same current administration scope at both network checks',async ()=>{
+  const {readDiagnostic}=require('../revisar-maestro-central.js');
+  const m=mock('admin');
+  const prior=await readDiagnostic(m.storage,m.request);
+  assert.equal(prior.cases,null);
+  assert.equal(prior.admin,true);
+  assert.deepEqual((await readDiagnostic(m.storage,m.request,prior)).cases,[[],[]]);
+  let profileChecks=0;
+  let supplyChecks=0;
+  const revoked=async (url,options)=>{
+    if (url.pathname.endsWith('/supplies')) supplyChecks++;
+    if (url.pathname.endsWith('/profiles') && ++profileChecks===2) {
+      return {ok:true,json:async()=>[{id,role:'staff',active:true}]};
+    }
+    return m.request(url,options);
+  };
+  await assert.rejects(readDiagnostic(m.storage,revoked,prior),/role/);
+  assert.equal(profileChecks,2);
+  assert.ok(supplyChecks>0);
+  const staff=mock('staff');
+  const staffPrior=await readDiagnostic(staff.storage,staff.request);
+  await assert.rejects(readDiagnostic(staff.storage,staff.request,staffPrior),/role/);
+  assert.deepEqual(staff.calls.slice(-2),['user','profiles']);
+  const changed=mock('admin',true);
+  await assert.rejects(readDiagnostic(changed.storage,changed.request,prior),/changed/);
+});
