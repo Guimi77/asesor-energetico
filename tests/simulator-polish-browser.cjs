@@ -423,13 +423,16 @@ check('Clientes shows the accepted gross annual gain only for the selected suppl
       sourceProvenance:{annualSupplement:{annualConfirmed:true,access:'2.0TD',source:'reviewed_excel',
         validationState:'reviewed',period:{days:366},total:3000,energy:[1000,1000,1000]}}};
     qa.records={annual:row(input),monthly:row(monthly),zero:row(noFee),supplement:row(supplement),
-      wrong:row(input,{supply_id:'different-supply'})};
+      wrong:row(input,{supply_id:'different-supply'}),
+      fenie:row(input,{provider:'FENIE',tariff_snapshot:{offer:'2.0TD:Oferta Feníe sintética',tariffVariant:'renewal'},
+        input_snapshot:{annualKwh:null,commissionRate:.2},result_snapshot:{annualGain:null}})};
   });
   await page.click('[data-view="clientes"]');
   const open=()=>page.locator('.supply-data-link').first().click();
   const close=()=>page.locator('#cancelClient').click();
   const status=page.locator('#simSupplyGainValue');
-  const show=async(accepted,expected)=>{
+  const product=page.locator('#simSupplyAcceptedProduct');
+  const show=async(accepted,expected,expectedProduct='')=>{
     await page.evaluate(key=>{
       qa.simulations=[qa.records.annual]; // The latest unaccepted simulation cannot feed this card.
       qa.acceptedSimulation=key?{...qa.records[key],accepted_at:'2026-12-22T15:00:00Z'}:null;
@@ -438,17 +441,21 @@ check('Clientes shows the accepted gross annual gain only for the selected suppl
     await page.waitForFunction(text=>document.getElementById('simSupplyGainValue').textContent.includes(text),expected);
     assert.equal(await status.isVisible(),true);
     if (/^[0-9]/.test(expected)) assert.ok((await status.textContent()).startsWith(expected+'\u00a0€'));
+    assert.equal(await product.textContent(),expectedProduct);
+    assert.equal(await product.isVisible(),Boolean(expectedProduct));
     await close();
     assert.equal(await status.textContent(),'');
+    assert.equal(await product.textContent(),'');
   };
   await show(null, 'Sin oferta aceptada');
-  await show('annual', '164,00'); // 146 power + 18 energy.
-  await show('monthly', 'no tiene una base anual');
-  await show('zero','0,00');
-  await show('supplement','164,40'); // The 366-day basis must stay intact.
+  await show('annual', '164,00','Producto aceptado: SEA · ABF 3P 15'); // 146 power + 18 energy.
+  await show('monthly', 'no tiene una base anual','Producto aceptado: SEA · ABF 3P 15');
+  await show('zero','0,00','Producto aceptado: SEA · ABF 3P 15');
+  await show('supplement','164,40','Producto aceptado: SEA · ABF 3P 15'); // The 366-day basis must stay intact.
+  await show('fenie','no tiene una base anual','Producto aceptado: Feníe · Oferta Feníe sintética · Renovación');
   await show('wrong','No se ha podido consultar');
   assert.deepEqual(await page.evaluate(()=>qa.calls.filter(c=>c.name==='get_ebt_accepted_simulation').map(c=>c.args)),
-    Array(6).fill({p_supply_id:'synthetic-supply'}));
+    Array(7).fill({p_supply_id:'synthetic-supply'}));
 });
 check('pending gain is cleared on close and staff session change',async page=>{
   await page.evaluate(()=>{qa.defer.simulations=true;qa.acceptedSimulation=null;});

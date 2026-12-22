@@ -4,6 +4,8 @@
   const el = id => document.getElementById(id);
   const i18n = window.IBTI18n;
   const copy = {
+    'Producto aceptado:': {ca:'Producte acceptat:',en:'Accepted product:'},
+    'Renovación': {ca:'Renovació',en:'Renewal'},
     'Ganancia anual prevista de la oferta aceptada': {ca:'Guany anual previst de l’oferta acceptada',en:'Expected annual earnings from the accepted offer'},
     'Consultando oferta aceptada…': {ca:'S’està consultant l’oferta acceptada…',en:'Loading accepted offer…'},
     'Sin oferta aceptada. No se imputa ganancia.': {ca:'Sense oferta acceptada. No s’imputa cap guany.',en:'No accepted offer. No earnings are recorded.'},
@@ -22,8 +24,25 @@
     return p?.active !== false && ['admin','staff'].includes(p?.role)
       ? JSON.stringify([p.id,p.role]) : null;
   }
-  let revision = 0, owner = null, state = null, activeSupply = null;
+  let revision = 0, owner = null, state = null, activeSupply = null, product = null;
+  function acceptedProduct(record) {
+    if (!record || !['SEA','FENIE'].includes(record.provider)) return null;
+    const fenie = record.provider === 'FENIE', input = record.input_snapshot, tariff = record.tariff_snapshot;
+    const raw = [tariff?.offer,input?.product,input?.offer].find(value=>typeof value==='string'&&value.trim());
+    if (!raw) return null;
+    const name = (fenie ? raw.trim().replace(/^(?:2\.0TD|3\.0TD(?:VE)?|6\.[1-4]TD):\s*/i,'') : raw.trim()).trim();
+    if (!name) return null;
+    return {name,provider:fenie?'Feníe':'SEA',renewal:fenie&&(tariff?.tariffVariant??input?.tariffVariant)==='renewal'};
+  }
+  function paintProduct() {
+    const node = el('simSupplyAcceptedProduct');
+    if (!node) return;
+    node.hidden = product === null;
+    node.textContent = product ? (i18n?.t('Producto aceptado:') ?? 'Producto aceptado:')+' '+
+      product.provider+' · '+product.name+(product.renewal?' · '+(i18n?.t('Renovación') ?? 'Renovación'):'') : '';
+  }
   function paint() {
+    paintProduct();
     const label = el('simSupplyGainValue');
     if (!label || !state) return;
     if (typeof state === 'string') {
@@ -43,6 +62,8 @@
     owner = null;
     activeSupply = null;
     state = null;
+    product = null;
+    paintProduct();
     if (el('simSupplyGain')) el('simSupplyGain').hidden = true;
     if (el('simSupplyGainValue')) el('simSupplyGainValue').textContent = '';
   }
@@ -63,6 +84,7 @@
       if (error || (data !== null && (!data || Array.isArray(data) || typeof data !== 'object'))) throw Error('simulation_read_failed');
       const latest = data;
       if (latest && (latest.supply_id !== id || !latest.accepted_at)) throw Error('simulation_supply_mismatch');
+      product = acceptedProduct(latest);
       if (!latest) state = 'Sin oferta aceptada. No se imputa ganancia.';
       else if (latest.provider === 'FENIE') {
         const gain = latest.result_snapshot?.annualGain;
@@ -83,6 +105,7 @@
       }
     } catch {
       if (!current()) return;
+      product = null;
       state = 'No se ha podido consultar la oferta aceptada.';
     }
     if (current()) paint();
