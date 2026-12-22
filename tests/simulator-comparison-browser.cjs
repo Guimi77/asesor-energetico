@@ -115,9 +115,9 @@ check('relationship reads shared private classification, remains simulation-only
  assert.equal(await page.inputValue('#simRelationship'),'FAMILIAR');assert.deepEqual(await page.locator('#simRows input[id$="-fee"]').evaluateAll(es=>es.map(e=>e.value)),before);
  assert.equal(await page.evaluate(()=>window.qa.calls.some(x=>x.name==='set_internal_client_classification')),false);
 });
-check('annual WOLF copy declares manual origin and excludes relationship classification',async page=>{
+check('clipboard marks annual quantities as declared and excludes private relationship classification',async page=>{
  await fillAnnual(page);await page.selectOption('#simRelationship','ENEMIGO');await calculate(page);await page.click('#simCopy');
- const text=await page.evaluate(()=>window.qa.clipboard);assert.match(text,/ANUAL DECLARADO/);assert.match(text,/P1 anual: 1200 kWh \(declarado\)/);assert.doesNotMatch(text,/ENEMIGO|Relaci/);
+ const text=await page.evaluate(()=>window.qa.clipboard);assert.match(text,/^DATOS SUMINISTRO:/);assert.match(text,/P1: consumo anual declarado 1200 kWh/);assert.match(text,/IBAN:$/);assert.doesNotMatch(text,/ENEMIGO|Relaci/);
 });
 check('manual calculation saves original business input and private metadata only after click',async page=>{
  await fillAnnual(page);await page.selectOption('#simRelationship','NEUTRAL');await calculate(page);

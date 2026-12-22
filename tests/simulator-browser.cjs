@@ -85,10 +85,12 @@ check('fixed offer calculates, copies and saves only after explicit action', asy
   assert.equal(await page.isVisible('#simWarning'), true);
   assert.equal(await page.evaluate(() => window.qa.calls.filter(c => c.name === 'save_ebt_simulation').length), 0);
   await page.click('#simCopy');
-  assert.match(await page.evaluate(() => window.qa.clipboard), /T\u00e9rminos propuestos 149.00 EUR/);
-  assert.match(await page.evaluate(() => window.qa.clipboard), /P1 anual: pendiente/);
+  const copied=await page.evaluate(() => window.qa.clipboard);
+  assert.match(copied,/^DATOS SUMINISTRO:/);
+  assert.doesNotMatch(copied,/Términos propuestos|Comisión del periodo|P1 anual:/);
+  assert.match(copied,/IBAN:$/);
   assert.match(await page.evaluate(() => window.qa.clipboard), /consumo del periodo 100 kWh/);
-  assert.match(await page.evaluate(() => window.qa.clipboard), /Comisi\u00f3n del periodo simulado 39.00 EUR/);
+  assert.equal(await page.textContent('#simCommission'), '39,00\u00a0\u20ac');
   await page.click('#simSave');
   await page.waitForFunction(() => document.getElementById('simMessage').textContent.includes('independiente'));
   const calls = await page.evaluate(() => window.qa.calls.filter(c => c.name === 'save_ebt_simulation'));
@@ -110,7 +112,7 @@ check('WOLF annual breakdown needs accredited full-year detail and unchanged mea
       for(const method of ['select','eq','is','order','in','limit'])chain[method]=()=>chain;
       return chain;
     };
-    window.IBTSimulator.openForSupply({cups:'ES0000000000000001AA0F',supplyId:'synthetic-supply',tariff:'2.0TD'});
+    window.IBTSimulator.openForSupply({cups:'ES0000000000000001AA0F',supplyId:'synthetic-supply',tariff:'2.0TD',address:'Calle Sintética 1',iban:'IBAN-NO-COPIAR'});
   });
   await page.locator('#simInvoiceList').evaluate(el=>{el.closest('details').hidden=false;el.closest('details').open=true;});
   await page.locator('#simInvoiceList input').check();
@@ -122,13 +124,16 @@ check('WOLF annual breakdown needs accredited full-year detail and unchanged mea
   await page.click('#simCalculate');
   await page.waitForFunction(()=>!document.getElementById('simResults').hidden);
   await page.click('#simCopy');
-  assert.match(await page.evaluate(()=>window.qa.clipboard),/P1 anual: 100 kWh/);
-  assert.match(await page.evaluate(()=>window.qa.clipboard),/P3 anual: 300 kWh/);
+  assert.match(await page.evaluate(()=>window.qa.clipboard),/P1: consumo anual acreditado 100 kWh/);
+  assert.match(await page.evaluate(()=>window.qa.clipboard),/Dirección suministro: Calle Sintética 1/);
+  assert.doesNotMatch(await page.evaluate(()=>window.qa.clipboard),/IBAN-NO-COPIAR/);
+  assert.match(await page.evaluate(()=>window.qa.clipboard),/P3: consumo anual acreditado 300 kWh/);
   await page.fill('#sim-energy-0-quantity','101');
   await page.click('#simCalculate');
   await page.waitForFunction(()=>!document.getElementById('simResults').hidden);
   await page.click('#simCopy');
-  assert.match(await page.evaluate(()=>window.qa.clipboard),/P1 anual: pendiente/);
+  assert.match(await page.evaluate(()=>window.qa.clipboard),/P1: consumo del periodo 101 kWh/);
+  assert.doesNotMatch(await page.evaluate(()=>window.qa.clipboard),/consumo anual acreditado|IBAN-NO-COPIAR/);
 });
 check('late tariff response never calculates over edited inputs', async page => {
   await fill(page);

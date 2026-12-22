@@ -60,7 +60,12 @@ check('calculate completes offline for declared prices without any database call
  await p.click('#simCalculate');assert.equal(await p.isDisabled('#simCopy'),false);assert.equal(await p.isDisabled('#simSave'),true);
  assert.equal(await p.isDisabled('#simDraftDownload'),false);assert.equal(await p.evaluate(()=>qa.calls.length),before);
  await p.click('#simCopy');const text=await p.evaluate(()=>qa.clipboard);
- assert.match(text,/0,150000/);assert.match(text,/0,160000/);assert.match(text,/95,27/);assert.match(text,/5,67/);assert.match(text,/declarado/);
+ assert.equal(await p.textContent('#simCopy'),'Copiar datos al portapapeles');
+ assert.match(text,/^DATOS SUMINISTRO:/);assert.match(text,/P1: consumo anual declarado 1000 kWh, base 0.15, fee 10, coste del periodo 160.00000/);
+ assert.match(text,/DATOS CLIENTE:\nNombre:\nNIF\/CIF:\nDirección Fiscal:\nCorreo electrónico:\nTeléfono:\nIBAN:$/);
+ assert.doesNotMatch(text,/Ingreso bruto|Pago previsto cliente|Términos propuestos/);
+ assert.equal(await p.textContent('#simClientMonthly'),'95,27\u00a0\u20ac');
+ assert.equal(await p.textContent('#simIncomeMonthly'),'5,67\u00a0\u20ac');
  assert.doesNotMatch(text,/AMIGO|ENEMIGO|NEUTRAL|FAMILIAR/);
 });
 check('original HTML data import does not execute scripts or request a catalog',async p=>{
@@ -119,9 +124,9 @@ check('local proposal snapshot is explicitly downloaded, never written to invoic
 });
 check('copy uses the live complete proposal without requiring calculate and never copies a previous fee',async p=>{
  await manual(p);assert.equal(await p.isDisabled('#simCopy'),false);assert.equal(await p.isDisabled('#simSave'),true);
- await p.click('#simCopy');assert.match(await p.evaluate(()=>qa.clipboard),/0,160000/);
+ await p.click('#simCopy');assert.match(await p.evaluate(()=>qa.clipboard),/base 0.15, fee 10, coste del periodo 160.00000/);
  await p.fill('#sim-energy-0-fee','15');await p.click('#simCopy');const text=await p.evaluate(()=>qa.clipboard);
- assert.match(text,/0,165000/);assert.match(text,/97,77/);assert.doesNotMatch(text,/no es una comisi.n anual estimada/);
+ assert.match(text,/base 0.15, fee 15, coste del periodo 165.00000/);assert.doesNotMatch(text,/fee 10,/);assert.equal(await p.textContent('#simClientMonthly'),'97,77\u00a0\u20ac');
  await p.fill('#sim-energy-0-quantity','');assert.equal(await p.isDisabled('#simCopy'),true);
 });
 check('a late HTML read cannot overwrite another price source chosen by the user',async p=>{
