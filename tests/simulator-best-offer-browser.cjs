@@ -136,7 +136,7 @@ const annual=[1200,2400,3600];
   assert.equal(await p.inputValue('#sim-energy-0-currentPrice'),'0.3');
   for(let i=0;i<annual.length;i++)await p.fill('#sim-energy-'+i+'-quantity',String(annual[i]));
   await p.click('#simCalculate');await p.waitForFunction(()=>document.querySelector('#simValidationStatus').textContent.includes('Comparación Feníe calculada'));
-  assert.equal(await p.isDisabled('#simCopy'),true);
+  assert.equal(await p.isDisabled('#simCopy'),false,'a validated Feníe offer enables the internal contract PDF');
   // The single editable partner rate suffices, without a second Feníe field.
   await p.selectOption("#simCostView","annual");
   const proposalCost=await p.textContent('#sim-row-energy-0 [data-amount="proposed"]');

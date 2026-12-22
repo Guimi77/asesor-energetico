@@ -221,6 +221,7 @@ function clearScenarioSave(){
 function forgetScenario(){
  scenarioReviewed=false;scenarioDisplay=null;clearScenarioSave();
  window.IBTSimulator?.paintFenieComparison?.({});
+ window.IBTSimulator?.setFenieBandContract?.();
 }
 function paintFields(){
  forgetScenario();
@@ -268,6 +269,7 @@ function calculate(force){
     scenarioDisplay={annualKwh:bands??data.annualConsumption,annualCosts:bandYear,days:data.days,
       power:r.powerCost,energy:r.energyCost,total:r.total};
     window.IBTSimulator?.paintFenieComparison?.(scenarioDisplay);
+    window.IBTSimulator?.setFenieBandContract?.(p,entry,{...data,date:$('fenieDate').value});
     scenarioSave=window.IBTSimulator?.prepareFenieSave?.(p,entry,{
       date:$('fenieDate').value,days:data.days,power:data.power,energy:data.energy,current:data.currentCost,
       commissionRate,eligibleAnnualKwh:data.annualConsumption,p3Share:data.p3Share,publicCharging:data.publicCharging,
@@ -278,7 +280,7 @@ function calculate(force){
   }
   status('fenieResult','Feníe: '+money.format(r.total)+' (potencia '+money.format(r.powerCost)+' · energía '+money.format(r.energyCost)+'). '+(catalog.separateRemuneration(p)?'Precio de tarifario; la retribución interna no cambia el coste.':commissionRate===null||commissionRate===0?'Precio base: sin comisión.':'Comisión incluida solo en energía.')+
    (r.difference===null?'':' Diferencia actual menos Feníe: '+money.format(r.difference)+'.'));
- }catch(e){scenarioDisplay=null;window.IBTSimulator?.paintFenieComparison?.({});status('fenieResult',e.message);}
+ }catch(e){forgetScenario();status('fenieResult',e.message);}
 }
 function sync(){
  const k=key();
