@@ -23,7 +23,22 @@ const source=file=>fs.readFileSync(path.join(__dirname,'..',file),'utf8');
       result_snapshot:{proposed:96,commission:2.5}},
      {id:'private-fenie-legacy',provider:'FENIE',input_snapshot:{product:'3.0TD:Oferta antigua ficticia'},
       tariff_snapshot:{offer:' '}},
-     {id:'private-missing',provider:'SEA',tariff_snapshot:{version:'Versión sin oferta'}}
+     {id:'private-missing',provider:'SEA',tariff_snapshot:{version:'Versión sin oferta'}},
+     {id:'private-fenie-rate',provider:'FENIE',
+       tariff_snapshot:{offer:'2.0TD:Oferta sintética con comisión',access:'2.0TD',powerUnit:'EUR_KW_DAY',energyUnit:'EUR_KWH',power:[.11,0],energy:[.12,.13,.14]},
+       input_snapshot:{power:[4,0],energy:[100,200,0],commissionRate:8},
+       result_snapshot:{annualGain:{kind:'reference',min:100,max:900}}},
+     {id:'private-fenie-bands',provider:'FENIE',
+       tariff_snapshot:{offer:'3.0TD:Dos franjas ficticias',access:'3.0TD',powerUnit:'EUR_KW_DAY',energyUnit:'EUR_KWH',power:[.2,.15,.13,.1,.06,.02],energy:[.14,.11]},
+       input_snapshot:{power:Array(6).fill(20),energy:[1500,2500],commissionRate:null,commercialBreakdownVerified:true},
+       result_snapshot:{annualGain:{kind:'fixed_remuneration',monthly:3,rate:6,min:60,max:60}}},
+     {id:'private-fenie-old-rate',provider:'FENIE',
+       tariff_snapshot:{offer:'3.0TD:Oferta histórica ficticia',access:'3.0TD',powerUnit:'EUR_KW_DAY',energyUnit:'EUR_KWH',power:Array(6).fill(.07),energy:Array(6).fill(.1)},
+       input_snapshot:{power:Array(6).fill(20),energy:Array(6).fill(100),commissionRate:4}},
+     {id:'private-sea-rate',provider:'SEA',
+       tariff_snapshot:{offer:'SEA con FEE ficticio',access:'2.0TD',powerUnit:'EUR_KW_YEAR',energyUnit:'EUR_KWH',power:[36.5,73],energy:[.12,.13,.14]},
+       input_snapshot:{power:[{quantity:4,fee:36.5},{quantity:0,fee:0}],energy:[{quantity:200,fee:10},{quantity:0,fee:5},{quantity:0,fee:0}]},
+       result_snapshot:{energy:[{period:1,base:.12,fee:10},{period:2,base:.13,fee:5},{period:3,base:.99,fee:0}]}}
    ];
    window.ibtSupabase={rpc:async(name,args)=>{
     if(name==='get_sea_tariff_catalog')return {data:[]};
@@ -54,6 +69,25 @@ const source=file=>fs.readFileSync(path.join(__dirname,'..',file),'utf8');
   assert.match(await sea.textContent(),/SEA/);
   assert.equal(await sea.locator('button').count(),0);
   assert.equal(await p.inputValue('#simDays'),'29','opening a snapshot must not overwrite live input');
+  const rates=async label=>{
+   const row=list.locator('.sim-saved-row').filter({hasText:label});
+   await row.locator('summary').click();
+   await row.getByText('Precios para el cliente (sin impuestos)').waitFor();
+   return row.locator('.sim-saved-rates');
+  };
+  const newer=await rates('Oferta sintética con comisión');
+  assert.match(await newer.textContent(),/Potencia · €\/kW\/día/);
+  assert.match(await newer.textContent(),/Energía · €\/kWh/);
+  assert.deepEqual(await newer.locator('dd').allTextContents(),['0,110000','0,000000','0,128000','0,138000','0,148000']);
+  const band=await rates('Dos franjas ficticias');
+  assert.deepEqual(await band.locator('dt').allTextContents(),['P1','P2','P3','P4','P5','P6','Franja 1','Franja 2']);
+  assert.deepEqual((await band.locator('dd').allTextContents()).slice(-2),['0,140000','0,110000']);
+  const historic=await rates('Oferta histórica ficticia');
+  assert.deepEqual((await historic.locator('dd').allTextContents()).slice(-6),Array(6).fill('0,104000'));
+  const sa=await rates('SEA con FEE ficticio');
+  assert.deepEqual(await sa.locator('dd').allTextContents(),['0,200000','0,200000','0,130000','0,135000','—']);
+  const missing=await rates('Oferta sin identificar');
+  assert.equal(await missing.getByText('Precio no disponible en la simulación guardada.').count(),2);
   assert.equal(await list.evaluate(e=>e.scrollWidth<=e.clientWidth),true);
   const x=fenie.getByRole('button',{name:/Quitar simulación/});
   p.once('dialog',d=>d.dismiss());await x.click();

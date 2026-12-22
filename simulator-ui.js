@@ -1193,6 +1193,33 @@
      button.disabled=false;msg('No se pudo guardar la simulación: '+error.message);
    }
  }
+ function savedUnitPrices(input,tariff,result,fenie,offer){
+   // Prices already frozen by the save RPCs; never read today's catalog,
+   // divide an amount by usage, or reuse an internal remuneration estimate.
+   const valid=n=>typeof n==='number'&&Number.isFinite(n)&&n>=0;
+   const access=tariff.access||input.access||offer.split(':')[0];
+   const expected=core().periods[access];
+   const bands=fenie&&access==='3.0TD'&&input.commercialBreakdownVerified===true&&
+     Array.isArray(input.energy)&&input.energy.length===2;
+   return ['power','energy'].map((kind,i)=>{
+     const rows=input[kind],prices=tariff[kind],power=kind==='power';
+     const length=!power&&bands?2:expected?.[i];
+     const unit=power?tariff.powerUnit:tariff.energyUnit;
+     const validUnit=power?['EUR_KW_DAY','EUR_KW_YEAR'].includes(unit):unit==='EUR_KWH';
+     if(!length||!Array.isArray(rows)||rows.length!==length||!Array.isArray(prices)||prices.length!==length||!validUnit)return [];
+     return prices.map((base,index)=>{
+       // A stored null/omitted Feníe rate is no surcharge, including fixed
+       // remuneration; an old positive rate remains part of that old quote.
+       const fee=fenie?(power?0:input.commissionRate??0):rows[index]?.fee;
+       const original=Array.isArray(result[kind])?result[kind][index]:null;
+       const consistent=!original||((original.period===undefined||original.period===index+1)&&
+         (original.base===undefined||original.base===base)&&(original.fee===undefined||original.fee===fee));
+       const divisor=power?365:1000;
+       const rate=valid(base)&&valid(fee)&&consistent?(power&&unit==='EUR_KW_YEAR'?base/365:base)+fee/divisor:null;
+       return {label:(!power&&bands?'Franja ':'P')+(index+1),rate:valid(rate)?rate:null};
+     });
+   });
+ }
  function savedRow(record,node,current){
    const el=(tag,value)=>{const item=document.createElement(tag);if(value!==undefined)item.textContent=value;return item;};
    const s=record.input_snapshot||{},t=record.tariff_snapshot||{},r=record.result_snapshot||{};
@@ -1233,6 +1260,23 @@
        field(gain?.kind==='reference'?'Ganancia anual estimada (interna)':'Ganancia anual (interna)',range);
      }else field('Comisión interna del periodo',money(r.commission));
      details.append(list);
+     const rates=savedUnitPrices(s,t,r,fenie,savedOffer);
+     const section=el('section');section.className='sim-saved-rates';
+     section.append(el('h4','Precios para el cliente (sin impuestos)'));
+     const priceFormat=new Intl.NumberFormat('es-ES',{minimumFractionDigits:6,maximumFractionDigits:10});
+     for(const [i,label,unit] of [[0,'Potencia','€/kW/día'],[1,'Energía','€/kWh']]){
+       const block=el('div'),items=el('dl');
+       items.className='sim-saved-values';
+       block.append(el('h5',label+' · '+unit));
+       for(const entry of rates[i]){
+         const group=el('div');
+         group.append(el('dt',entry.label),el('dd',entry.rate===null?'—':priceFormat.format(entry.rate)));
+         items.append(group);
+       }
+       block.append(rates[i].length?items:el('p','Precio no disponible en la simulación guardada.'));
+       section.append(block);
+     }
+     details.append(section);
      for(const [values,label,unit] of [[s.power,'Potencia','kW'],[s.energy,'Consumo simulado','kWh']]){
        if(!Array.isArray(values)||!values.length)continue;
        const bands=fenie&&unit==='kWh'&&values.length===2;
