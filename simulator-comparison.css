@@ -194,6 +194,10 @@
 #simSavedList .sim-saved-values{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:8px;margin:6px 0}
 #simSavedList .sim-saved-values dt{font-size:.82rem}
 #simSavedList .sim-saved-values dd{margin:0;font-weight:600}
+#simSavedList .sim-saved-rates{margin:10px 0;padding:8px 10px;background:#f3f8f8;border-radius:8px}
+#simSavedList .sim-saved-rates h4,#simSavedList .sim-saved-rates h5{margin:4px 0}
+#simSavedList .sim-saved-rates .sim-saved-values{grid-template-columns:repeat(auto-fit,minmax(min(88px,100%),1fr))}
+
 #simulatorMount #simPdfHistoryResults{list-style:none;padding:0;margin:6px 0 0}
 #simulatorMount #simPdfHistoryResults li{display:flex;align-items:center;gap:4px 8px;flex-wrap:wrap;padding:4px 0;font-size:.78rem}
 #simulatorMount .sim-pdf-filename{font-weight:750;overflow-wrap:anywhere;min-width:0}
