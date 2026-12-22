@@ -5,14 +5,15 @@ const catalog=typeof module==='object'&&module.exports?require('./simulator-feni
 const number=n=>typeof n==='number'&&Number.isFinite(n)&&n>=0;
 const date=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
 const fixed20PricingModel='fixed20_reference_350_v1';
-const fixed20Default=3.5;
+const fixed20Default=3.5; // Included in the tariff; not the simulation starting rate.
+const fixed20Minimum=0.2,fixed20Maximum=8;
 const fixed20PriceRule=(product,entry)=>catalog.products.includes(product)&&product.access==='2.0TD'&&entry?.offer===product.id&&entry.pricingModel===fixed20PricingModel;
 const stored=entry=>({offer:entry.offer,until:entry.until,power:entry.power.slice(),energy:entry.energy.slice(),
  ...(entry.pricingModel===fixed20PricingModel?{pricingModel:fixed20PricingModel}:{})});
 function customerEnergyPrices(product,entry,commissionRate){
  if(!fixed20PriceRule(product,entry))return entry.energy;
  const rate=commissionRate??fixed20Default;
- if(!number(rate)||rate<0.2||rate>8||rate!==Number(rate.toFixed(8)))throw Error('Indica una comisión entre 0,20 y 8 €/MWh.');
+ if(!number(rate)||rate<fixed20Minimum||rate>fixed20Maximum||rate!==Number(rate.toFixed(8)))throw Error('Indica una comisión entre 0,20 y 8 €/MWh.');
  // Published reference includes the default; replace its effect, not the remuneration itself.
  const decimal8=n=>BigInt(n.toFixed(8).replace('.',''));
  const delta=(decimal8(rate)-decimal8(fixed20Default))*30457n;
@@ -78,6 +79,6 @@ function annualRemuneration(product,reference,kwh){
  const fixed=reference.monthly*12,consumption=kwh*reference.min/1000;
  return Number.isFinite(fixed+consumption)?{fixed,consumption,total:fixed+consumption}:null;
 }
-const api=Object.freeze({estimate,select,date,stored,annualRemuneration,fixed20PricingModel,fixed20Default,fixed20PriceRule,customerEnergyPrices,renewalLimit});
+const api=Object.freeze({estimate,select,date,stored,annualRemuneration,fixed20PricingModel,fixed20Default,fixed20Minimum,fixed20Maximum,fixed20PriceRule,customerEnergyPrices,renewalLimit});
 if(typeof module==='object'&&module.exports)module.exports=api;else root.EBTFenieScenario=api;
 })(globalThis);

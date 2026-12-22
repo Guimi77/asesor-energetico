@@ -711,6 +711,7 @@
   });
 
   const rankingPhrases=[
+    ["Feníe fijo 2.0: búsqueda con la comisión mínima de 0,20 €/MWh.", "Feníe fix 2.0: cerca amb la comissió mínima de 0,20 €/MWh.", "Feníe fixed 2.0: search with the minimum commission of €0.20/MWh."],
     ["Para el ahorro, consulta la comparación con el histórico.", "Per veure l’estalvi, consulta la comparació amb l’històric.", "For savings, see the historical comparison."],
     ["Ahorro estimado frente a lo facturado:", "Estalvi estimat respecte del que es va facturar:", "Estimated savings vs billed costs:"],
     ["Sobrecoste estimado frente a lo facturado:", "Sobrecost estimat respecte del que es va facturar:", "Estimated extra cost vs billed costs:"],
@@ -1011,6 +1012,11 @@
     "Sin comisión":{ca:"Sense comissió",en:"No commission"},
     "Estimación: referencia del producto; no sustituye la comisión de tu oferta.":{ca:"Estimació: referència del producte; no substitueix la comissió de la teva oferta.",en:"Estimate: product reference, not a substitute for the commission in your offer."},
     "Coste y ganancia Feníe":{ca:"Cost i guany Feníe",en:"Feníe cost and earnings"},
+    "Tarifario Feníe":{ca:"Tarifari Feníe",en:"Feníe tariffs"},
+    "Captación":{ca:"Captació",en:"Acquisition"},
+    "Renovación":{ca:"Renovació",en:"Renewal"},
+    "De 0,20 a 8 €/MWh":{ca:"De 0,20 a 8 €/MWh",en:"€0.20 to €8/MWh"},
+    "Introduce una comisión entre 0,20 y 8 €/MWh.":{ca:"Introdueix una comissió entre 0,20 i 8 €/MWh.",en:"Enter a commission between €0.20 and €8/MWh."},
     "Comisión variable Feníe (€/MWh)":{ca:"Comissió variable Feníe (€/MWh)",en:"Feníe variable commission (€/MWh)"},
     "Sin indicar":{ca:"Sense indicar",en:"Not entered"},
     "Se suma solo a la energía. La potencia no cambia.":{ca:"Només se suma a l’energia. La potència no canvia.",en:"Added to energy only. Power costs do not change."},

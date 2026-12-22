@@ -98,7 +98,7 @@ function rank({input,seaCatalog=[],fenieVersions=[],fenieEvidence={},historicalC
    const scenarios=commercial?(reviewed?consumption.energy:[]):energy;
    if(commercial&&!reviewed){skip('FENIE',p.id,p.name,'Falta el reparto anual acreditado en las dos franjas Feníe.');continue;}
    const pricingModel=fenie.fixed20PriceRule(p,entry)?entry.pricingModel:null;
-   const commissionRate=products.separateRemuneration(p)?null:(fenieEvidence.commissionByOffer?.[p.id]??(pricingModel?fenie.fixed20Default:null));
+   const commissionRate=products.separateRemuneration(p)?null:pricingModel?fenie.fixed20Minimum:(fenieEvidence.commissionByOffer?.[p.id]??null);
    const res=fenie.estimate(p,entry,{days,power,energy:scenarios,annualConsumption:total,
     p3Share:access==='2.0TD'&&total>0?energy[2]/total:null,publicCharging:fenieEvidence.publicCharging,
     commercialBreakdownVerified:reviewed,currentCost:baseline,commissionRate});
