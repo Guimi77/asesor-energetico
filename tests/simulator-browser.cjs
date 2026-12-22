@@ -7,7 +7,7 @@ const path = require('node:path');
 const { chromium } = require(process.env.EBT_PLAYWRIGHT_MODULE || 'playwright');
 const root = path.join(__dirname, '..');
 const scripts = ['simulator-core.js', 'simulator-invoice-adapter.js', 'simulator-tariff-ui.js',
-  'simulator-sips-parser.js', 'simulator-documents-ui.js', 'simulator-alta-estimate.js', 'simulator-ui.js', 'simulator-pdf-ui.js', 'simulator-candidate-ui.js'];
+  'simulator-sips-parser.js', 'simulator-documents-ui.js', 'simulator-alta-estimate.js', 'simulator-contract-pdf.js','simulator-ui.js', 'simulator-pdf-ui.js', 'simulator-candidate-ui.js'];
 const bootstrap = () => {
   window.ibtCurrentProfile = { id: 'synthetic-admin-a', role: 'admin', active: true };
   if (!crypto.randomUUID) crypto.randomUUID = () => '90000000-0000-4000-8000-000000000001';
@@ -42,6 +42,14 @@ const bootstrap = () => {
   };
   window.IBTInvoiceReader = { readOnly: () => new Promise(resolve => { window.qa.pdfResolve = resolve; }) };
   Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => { window.qa.clipboard = text; } } });
+  window.IBTHistoryPdfReport={ensurePdfLibrary:async()=>class {
+    constructor(){this.lines=[];this.internal={getNumberOfPages:()=>1};}
+    setProperties(value){this.properties=value;}
+    setFont(){} setFontSize(){} setTextColor(){} setDrawColor(){} line(){} setPage(){} addPage(){}
+    splitTextToSize(value){return [value];}
+    text(value){this.lines.push(value);}
+    save(filename){window.qa.contractPdf=this.lines.join('\n');window.qa.contractFile=filename;window.qa.contractTitle=this.properties.title;}
+  }};
   window.addEventListener('error', event => window.qa.errors.push(event.message));
   window.addEventListener('unhandledrejection', event => window.qa.errors.push(String(event.reason)));
 };
@@ -85,10 +93,14 @@ check('fixed offer calculates, copies and saves only after explicit action', asy
   assert.equal(await page.isVisible('#simWarning'), true);
   assert.equal(await page.evaluate(() => window.qa.calls.filter(c => c.name === 'save_ebt_simulation').length), 0);
   await page.click('#simCopy');
-  assert.match(await page.evaluate(() => window.qa.clipboard), /T\u00e9rminos propuestos 149.00 EUR/);
-  assert.match(await page.evaluate(() => window.qa.clipboard), /P1 anual: pendiente/);
-  assert.match(await page.evaluate(() => window.qa.clipboard), /consumo del periodo 100 kWh/);
-  assert.match(await page.evaluate(() => window.qa.clipboard), /Comisi\u00f3n del periodo simulado 39.00 EUR/);
+  const copied=await page.evaluate(() => window.qa.contractPdf);
+  assert.match(copied,/^DATOS SUMINISTRO:/m);
+  assert.equal(await page.evaluate(()=>window.qa.clipboard),'');
+  assert.equal(await page.evaluate(()=>window.qa.contractFile),'Cliente pendiente - Dirección pendiente - CUPS pendiente.pdf');
+  assert.doesNotMatch(copied,/Términos propuestos|Comisión del periodo|P1 anual:/);
+  assert.match(copied,/^IBAN:$/m);
+  assert.match(await page.evaluate(() => window.qa.contractPdf), /consumo del periodo 100 kWh/);
+  assert.equal(await page.textContent('#simCommission'), '39,00\u00a0\u20ac');
   await page.click('#simSave');
   await page.waitForFunction(() => document.getElementById('simMessage').textContent.includes('independiente'));
   const calls = await page.evaluate(() => window.qa.calls.filter(c => c.name === 'save_ebt_simulation'));
@@ -110,7 +122,9 @@ check('WOLF annual breakdown needs accredited full-year detail and unchanged mea
       for(const method of ['select','eq','is','order','in','limit'])chain[method]=()=>chain;
       return chain;
     };
-    window.IBTSimulator.openForSupply({cups:'ES0000000000000001AA0F',supplyId:'synthetic-supply',tariff:'2.0TD'});
+    window.IBTSimulator.openForSupply({cups:'ES0000000000000001AA0F',supplyId:'synthetic-supply',tariff:'2.0TD',address:'Calle de Prueba 1',iban:'IBAN-NO-COPIAR'});
+    window.EnergyMaster={find:()=>({cups:'ES0000000000000001AA0F',supplyId:'synthetic-supply',holder:'Titular Sintético',address:'Calle de Prueba 1',
+      holderTaxId:'00000001A',effectiveEmail:'test@example.com',effectivePhone:'000000000',effectiveBankAccount:'ZZ00SINTETICOFALSO0001'})};
   });
   await page.locator('#simInvoiceList').evaluate(el=>{el.closest('details').hidden=false;el.closest('details').open=true;});
   await page.locator('#simInvoiceList input').check();
@@ -122,13 +136,27 @@ check('WOLF annual breakdown needs accredited full-year detail and unchanged mea
   await page.click('#simCalculate');
   await page.waitForFunction(()=>!document.getElementById('simResults').hidden);
   await page.click('#simCopy');
-  assert.match(await page.evaluate(()=>window.qa.clipboard),/P1 anual: 100 kWh/);
-  assert.match(await page.evaluate(()=>window.qa.clipboard),/P3 anual: 300 kWh/);
+  assert.match(await page.evaluate(()=>window.qa.contractPdf),/P1: consumo anual acreditado 100 kWh/);
+  assert.match(await page.evaluate(()=>window.qa.contractPdf),/Dirección suministro: Calle de Prueba 1/);
+  assert.equal(await page.evaluate(()=>window.qa.contractTitle),'Titular Sintético - Calle de Prueba 1 - ES0000000000000001AA0F');
+  assert.doesNotMatch(await page.evaluate(()=>window.qa.contractPdf),/IBAN-NO-COPIAR/);
+  assert.match(await page.evaluate(()=>window.qa.contractPdf),/^IBAN: ZZ00SINTETICOFALSO0001$/m);
+  assert.match(await page.evaluate(()=>window.qa.contractPdf),/^NIF\/CIF: 00000001A$/m);
+  assert.match(await page.evaluate(()=>window.qa.contractPdf),/P3: consumo anual acreditado 300 kWh/);
   await page.fill('#sim-energy-0-quantity','101');
   await page.click('#simCalculate');
   await page.waitForFunction(()=>!document.getElementById('simResults').hidden);
   await page.click('#simCopy');
-  assert.match(await page.evaluate(()=>window.qa.clipboard),/P1 anual: pendiente/);
+  assert.match(await page.evaluate(()=>window.qa.contractPdf),/P1: consumo del periodo 101 kWh/);
+  assert.doesNotMatch(await page.evaluate(()=>window.qa.contractPdf),/consumo anual acreditado|IBAN-NO-COPIAR/);
+  await page.evaluate(()=>{window.ibtCurrentProfile={...window.ibtCurrentProfile,role:'staff'};});
+  await page.click('#simCopy');
+  assert.match(await page.evaluate(()=>window.qa.contractPdf),/^IBAN:$/m);
+  assert.doesNotMatch(await page.evaluate(()=>window.qa.contractPdf),/ZZ00SINTETICOFALSO0001/);
+  await page.evaluate(()=>{window.ibtCurrentProfile={...window.ibtCurrentProfile,role:'admin'};const previous=window.EnergyMaster.find;window.EnergyMaster.find=()=>({...previous(),supplyId:'different-supply'});});
+  await page.click('#simCopy');
+  assert.match(await page.evaluate(()=>window.qa.contractPdf),/^IBAN:$/m);
+  assert.doesNotMatch(await page.evaluate(()=>window.qa.contractPdf),/ZZ00SINTETICOFALSO0001/);
 });
 check('late tariff response never calculates over edited inputs', async page => {
   await fill(page);

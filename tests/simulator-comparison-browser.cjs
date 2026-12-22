@@ -8,7 +8,7 @@ const root=path.join(__dirname,'..'),source=f=>fs.readFileSync(path.join(root,f)
 const index=source('index.html');
 const styles=[...index.matchAll(/<link[^>]+href="([^"?]+)[^"]*"/g)].map(m=>m[1]).filter(f=>!/^https?:/.test(f)).map(source).join('\n');
 const html=index.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'').replace(/<link\b[^>]*>/gi,'').replace(/<img\b[^>]*>/gi,'')+'<style>'+styles+'</style><style>#authGate{display:none!important}</style>';
-const modules=['master-v2.js','simulator-core.js','simulator-invoice-adapter.js','simulator-tariff-ui.js','client-classification.js','simulator-ui.js','simulator-pdf-ui.js','simulator-candidate-ui.js','client-archive-integrated.js','drop-fix.js','ui-compact.js'];
+const modules=['master-v2.js','simulator-core.js','simulator-invoice-adapter.js','simulator-tariff-ui.js','client-classification.js','simulator-contract-pdf.js','simulator-ui.js','simulator-pdf-ui.js','simulator-candidate-ui.js','client-archive-integrated.js','drop-fix.js','ui-compact.js'];
 function bootstrap(){
  history.replaceState=()=>{};history.pushState=()=>{};
  document.body.classList.remove('auth-pending');document.body.classList.add('auth-signed-in');
@@ -34,6 +34,14 @@ function bootstrap(){
    for(const method of ['select','eq','is','order','limit','in','like'])chain[method]=()=>chain;return chain;
   }};
  Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.qa.clipboard=text;}}});
+  window.IBTHistoryPdfReport={ensurePdfLibrary:async()=>class {
+    constructor(){this.lines=[];this.internal={getNumberOfPages:()=>1};}
+    setProperties(value){this.properties=value;}
+    setFont(){} setFontSize(){} setTextColor(){} setDrawColor(){} line(){} setPage(){} addPage(){}
+    splitTextToSize(value){return [value];}
+    text(value){this.lines.push(value);}
+    save(filename){window.qa.contractPdf=this.lines.join('\n');window.qa.contractFile=filename;window.qa.contractTitle=this.properties.title;}
+  }};
  window.addEventListener('error',e=>window.qa.errors.push(e.message));window.addEventListener('unhandledrejection',e=>window.qa.errors.push(String(e.reason)));
 }
 const cases=[];const check=(name,run)=>cases.push({name,run});
@@ -115,9 +123,9 @@ check('relationship reads shared private classification, remains simulation-only
  assert.equal(await page.inputValue('#simRelationship'),'FAMILIAR');assert.deepEqual(await page.locator('#simRows input[id$="-fee"]').evaluateAll(es=>es.map(e=>e.value)),before);
  assert.equal(await page.evaluate(()=>window.qa.calls.some(x=>x.name==='set_internal_client_classification')),false);
 });
-check('annual WOLF copy declares manual origin and excludes relationship classification',async page=>{
+check('contract PDF marks annual quantities as declared and excludes private relationship classification',async page=>{
  await fillAnnual(page);await page.selectOption('#simRelationship','ENEMIGO');await calculate(page);await page.click('#simCopy');
- const text=await page.evaluate(()=>window.qa.clipboard);assert.match(text,/ANUAL DECLARADO/);assert.match(text,/P1 anual: 1200 kWh \(declarado\)/);assert.doesNotMatch(text,/ENEMIGO|Relaci/);
+ const text=await page.evaluate(()=>window.qa.contractPdf);assert.match(text,/^DATOS SUMINISTRO:/m);assert.match(text,/P1: consumo anual declarado 1200 kWh/);assert.match(text,/^IBAN:$/m);assert.doesNotMatch(text,/ENEMIGO|Relaci/);
 });
 check('manual calculation saves original business input and private metadata only after click',async page=>{
  await fillAnnual(page);await page.selectOption('#simRelationship','NEUTRAL');await calculate(page);
