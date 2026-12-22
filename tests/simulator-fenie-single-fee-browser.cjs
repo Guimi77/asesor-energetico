@@ -239,7 +239,9 @@ const annual=[1200,2400,3600];
   for(let i=0;i<annual.length;i++)await p.fill('#sim-energy-'+i+'-quantity',String(annual[i]));
   await p.fill('#sim-power-0-quantity','4');
   await p.fill('#sim-power-1-quantity','4');
-  assert.equal(await rate.inputValue(),'3,5');
+  assert.equal(Number((await rate.inputValue()).replace(',','.')),.20);
+  assert.match(await p.textContent('#sim-energy-0-proposedPrice'),/0,129949/);
+  await rate.fill('3,5'); // The published capture rate remains exact at its reference commission.
   assert.match(await p.textContent('#sim-energy-0-proposedPrice'),/0,140000/);
   const oldPower=await p.textContent('#sim-power-0-proposedPrice');
   await rate.fill('0,20');
@@ -250,11 +252,13 @@ const annual=[1200,2400,3600];
   await rate.fill('8,01');
   assert.equal(await rate.getAttribute('aria-invalid'),'true');
   await rate.fill('');
-  assert.match(await p.textContent('#sim-energy-0-proposedPrice'),/0,140000/);
+  assert.match(await p.textContent('#sim-energy-0-proposedPrice'),/0,129949/);
   assert.equal(await p.inputValue('#simFenieVariant'),'capture');
   await p.selectOption('#simFenieVariant','renewal');
   assert.match(await p.textContent('#simTariffSource'),/Renovación/);
-  assert.equal(await rate.inputValue(),'3,5');
+  assert.equal(Number((await rate.inputValue()).replace(',','.')),.20);
+  assert.match(await p.textContent('#sim-energy-0-proposedPrice'),/0,133949/);
+  await rate.fill('3,5'); // The published renewal rate remains exact at its reference commission.
   assert.match(await p.textContent('#sim-energy-0-proposedPrice'),/0,144000/);
   await rate.fill('0,20');
   assert.match(await p.textContent('#sim-energy-0-proposedPrice'),/0,133949/);
