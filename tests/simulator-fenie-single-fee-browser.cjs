@@ -58,7 +58,7 @@ const annual=[1200,2400,3600];
      if(table!=='fenie_fixed_tariff_versions')throw Error('unexpected table');
      return {select:()=>({order:async()=>{qa.reads.push(table);if(qa.fenieDown)return {error:{message:'Offline'}};return {data:[{
       id:'synthetic-fenie-version',state:'active',effective_from:'2027-01-01',offers:[
-       {offer:'2.0TD:Fijo Energético 1P',until:'2027-12-31',power:[.1,.1],energy:[.14,.14,.14]},
+       {offer:'2.0TD:Fijo Energético 1P',until:'2027-12-31',power:[.1,.1],energy:[.14,.14,.14],...(qa.fixed20?{pricingModel:'fixed20_reference_350_v1'}:{})},
        {offer:'2.0TD:Fijo 3P',until:'2026-12-31',power:[0,0],energy:[0,0,0]},
        ...qa.offerExtra
       ]
@@ -231,6 +231,26 @@ const annual=[1200,2400,3600];
   assert.equal(await p.isDisabled('#simSave'),true);
   assert.equal(await p.isVisible('#simClientDocuments'),false);
   assert.equal(await p.evaluate(()=>qa.saves.length),3);
+  // The new catalog marker opts in without rewriting older simulations.
+  await p.selectOption('#simMode','compare');
+  await p.evaluate(async()=>{qa.fixed20=true;await IBTFenieTariffs.refresh();});
+  await p.fill('#simDate',caseDate);
+  await p.selectOption('#simBasis','annual');
+  for(let i=0;i<annual.length;i++)await p.fill('#sim-energy-'+i+'-quantity',String(annual[i]));
+  await p.fill('#sim-power-0-quantity','4');
+  await p.fill('#sim-power-1-quantity','4');
+  assert.equal(await rate.inputValue(),'3,5');
+  assert.match(await p.textContent('#sim-energy-0-proposedPrice'),/0,140000/);
+  const oldPower=await p.textContent('#sim-power-0-proposedPrice');
+  await rate.fill('0,20');
+  assert.match(await p.textContent('#sim-energy-0-proposedPrice'),/0,129949/);
+  assert.equal(await p.textContent('#sim-power-0-proposedPrice'),oldPower);
+  const finalRate=await p.evaluate(()=>IBTSimulator.reportContext({forExport:true,kind:'prices'}).quote.tariff.energy[0]);
+  assert.equal(finalRate,.129949);
+  await rate.fill('8,01');
+  assert.equal(await rate.getAttribute('aria-invalid'),'true');
+  await rate.fill('');
+  assert.match(await p.textContent('#sim-energy-0-proposedPrice'),/0,140000/);
   assert.deepEqual(errors,[]);
   console.log('PASS single Feníe commission: mobile, live regular and two-band costs, unchanged power, blank equals explicit zero and protected save');
  }finally{await browser.close();}
