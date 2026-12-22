@@ -204,3 +204,5 @@
 #simulatorMount .sim-pdf-history-saved{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:#d4f3ed;color:#00675e;font-weight:900}
 #simulatorMount .sim-pdf-history-state{color:#425b5a}
 #simulatorMount #simPdfHistoryResults small{color:#87520c}
+
+@media(max-width:520px){#simSavedList .sim-saved-row:has(.sim-saved-accept){flex-wrap:wrap}#simSavedList .sim-saved-row:has(.sim-saved-accept) .sim-saved-details{flex-basis:100%}}

@@ -49,6 +49,11 @@ function bootstrap(){
   window.ibtSupabase={
     rpc:async(name,args)=>{
       window.qa.calls.push({name,args});
+      if(name==='get_ebt_accepted_simulation'){
+        const data=structuredClone(window.qa.acceptedSimulation??null);
+        if(window.qa.defer.simulations)await new Promise(done=>{(window.qa.pending.simulations||=[]).push(done);});
+        return {data,error:null};
+      }
       if(name==='get_ebt_simulations'){
         const data=structuredClone(window.qa.simulations||[]);
         if(window.qa.defer.simulations)await new Promise(done=>{(window.qa.pending.simulations||=[]).push(done);});
@@ -402,7 +407,7 @@ check('invalid detail replaces old success with a rejection, never invented amou
   assert.equal(await page.inputValue('#sim-energy-2-quantity'),'');
   assert.equal(await page.getAttribute('#simInvoiceStatus','aria-busy'),'false');
 });
-check('Clientes shows the latest saved gross annual gain only for the selected supply',async page=>{
+check('Clientes shows the accepted gross annual gain only for the selected supply',async page=>{
   await page.evaluate(()=>{
     const input={access:'2.0TD',offer:'ABF 3P 15',date:'2026-12-18',days:365,
       consumptionBasis:'annual',annualConsumption:3000,newSupply:true,
@@ -424,8 +429,11 @@ check('Clientes shows the latest saved gross annual gain only for the selected s
   const open=()=>page.locator('.supply-data-link').first().click();
   const close=()=>page.locator('#cancelClient').click();
   const status=page.locator('#simSupplyGainValue');
-  const show=async(rows,expected)=>{
-    await page.evaluate(keys=>{qa.simulations=keys.map(key=>qa.records[key]);},rows);
+  const show=async(accepted,expected)=>{
+    await page.evaluate(key=>{
+      qa.simulations=[qa.records.annual]; // The latest unaccepted simulation cannot feed this card.
+      qa.acceptedSimulation=key?{...qa.records[key],accepted_at:'2026-12-22T15:00:00Z'}:null;
+    },accepted);
     await open();
     await page.waitForFunction(text=>document.getElementById('simSupplyGainValue').textContent.includes(text),expected);
     assert.equal(await status.isVisible(),true);
@@ -433,17 +441,17 @@ check('Clientes shows the latest saved gross annual gain only for the selected s
     await close();
     assert.equal(await status.textContent(),'');
   };
-  await show([], 'Sin simulaciones guardadas');
-  await show(['annual'], '164,00'); // 146 power + 18 energy.
-  await show(['monthly','annual'], 'no tiene una base anual');
-  await show(['zero','annual'],'0,00');
-  await show(['supplement'],'164,40'); // The 366-day basis must stay intact.
-  await show(['wrong'],'No se ha podido consultar');
-  assert.deepEqual(await page.evaluate(()=>qa.calls.filter(c=>c.name==='get_ebt_simulations').map(c=>c.args)),
+  await show(null, 'Sin oferta aceptada');
+  await show('annual', '164,00'); // 146 power + 18 energy.
+  await show('monthly', 'no tiene una base anual');
+  await show('zero','0,00');
+  await show('supplement','164,40'); // The 366-day basis must stay intact.
+  await show('wrong','No se ha podido consultar');
+  assert.deepEqual(await page.evaluate(()=>qa.calls.filter(c=>c.name==='get_ebt_accepted_simulation').map(c=>c.args)),
     Array(6).fill({p_supply_id:'synthetic-supply'}));
 });
 check('pending gain is cleared on close and staff session change',async page=>{
-  await page.evaluate(()=>{qa.defer.simulations=true;qa.simulations=[];});
+  await page.evaluate(()=>{qa.defer.simulations=true;qa.acceptedSimulation=null;});
   await page.click('[data-view="clientes"]');
   const open=()=>page.locator('.supply-data-link').first().click();
   const status=page.locator('#simSupplyGainValue');

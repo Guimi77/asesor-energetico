@@ -37,6 +37,8 @@ const annual=[1200,2400,3600];
        return {data:{ok:true,id:'synthetic-saved',created:true}};
      }
      if(name==='get_ebt_simulations')return {data:qa.saved.filter(x=>x.supply_id===args.p_supply_id)};
+     if(name==='get_ebt_accepted_simulation')return {data:qa.acceptedSnapshot?.supply_id===args.p_supply_id?qa.acceptedSnapshot:null};
+ 
      if(name!=='get_sea_tariff_catalog')throw Error('unexpected RPC '+name);
      qa.reads.push(name);
      if(qa.seaDown)return {error:{message:'Offline'}};
@@ -121,6 +123,9 @@ const annual=[1200,2400,3600];
   assert.equal(await p.evaluate(()=>qa.saves.length),0,'PDF must not save a simulation');
 
   await p.click('#simSave');await p.waitForFunction(()=>qa.saves.length===1);
+  await p.evaluate(()=>IBTSimulatorSupplyGain.load('synthetic-linked'));
+  assert.match(await p.textContent('#simSupplyGainValue'),/Sin oferta aceptada/);
+  await p.evaluate(()=>{qa.acceptedSnapshot={...qa.saved[0],accepted_at:'2027-01-03T08:00:00Z'};});
   await p.evaluate(()=>IBTSimulatorSupplyGain.load('synthetic-linked'));
   close(await money('#simFenieFeeTrialAmount'),57.6);
   assert.match(await p.textContent('#simSupplyGainValue'),/^57,60.*Comisión introducida/);

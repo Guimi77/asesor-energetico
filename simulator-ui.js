@@ -597,7 +597,7 @@
        throw Error(reasons[data?.reason]||'El guardado ha sido rechazado. Revisa los datos de la simulación.');
      }
      feedback('Simulación Feníe '+(data.created?'guardada.':'ya guardada.')+
-       (request.args.p_supply_id?' Disponible en la ficha del suministro.':' No está vinculada a un suministro.'));
+       (request.args.p_supply_id?' Disponible en la ficha del suministro. Ganancia pendiente de aceptación.':' No está vinculada a un suministro.'));
    }catch(error){
      if(!current())return;
      button.disabled=false;
@@ -1264,7 +1264,7 @@
    const row=el('div');row.className='sim-saved-row';
    const details=el('details');details.className='sim-saved-details';
    const summary=el('summary');
-   summary.append(retailer+' · ',el('strong',offer),' · '+cups+' · '+date+(record.validation_state?' · '+record.validation_state:''));
+   summary.append(retailer+' · ',el('strong',offer),' · '+cups+' · '+date+' · ',el('span',record.accepted===true?'Aceptada':'Sin aceptar'));
    details.append(summary);
    details.addEventListener('toggle',()=>{
      if(!details.open||details.childElementCount>1)return;
@@ -1317,7 +1317,37 @@
      details.append(el('p','Datos de la simulación guardada. No modifican la simulación abierta.'));
    });
    row.append(details);
-   if(record.can_archive===true&&typeof record.id==='string'&&record.id){
+   if(record.can_accept===true&&record.supply_id&&record.id){
+     const accepted=record.accepted===true;
+     const action=el('button',accepted?'Desmarcar aceptación':'Marcar como aceptada');
+     action.type='button';action.className='secondary sim-saved-accept';
+     action.addEventListener('click',async()=>{
+       if(!current()||!row.isConnected||action.disabled)return;
+       const question=accepted?'¿Desmarcar la oferta? Dejará de imputar ganancia en la ficha.':
+         record.acceptance_decision?'¿Marcar esta oferta como aceptada? Sustituirá a la anterior en la ficha del suministro.':
+         '¿El cliente ha aceptado esta oferta? Su ganancia anual prevista se mostrará en la ficha.';
+       if(!window.confirm(question))return;
+       action.disabled=true;
+       try{
+         const {data,error}=await window.ibtSupabase.rpc('set_ebt_simulation_acceptance',{
+           p_supply_id:record.supply_id,p_id:record.id,p_provider:provider,p_accept:!accepted,
+           p_expected_decision:record.acceptance_decision??null
+         });
+         if(error||data?.ok!==true)throw Error(data?.reason||'acceptance_failed');
+         window.dispatchEvent(new CustomEvent('ibt-simulation-acceptance-changed',{detail:{supplyId:record.supply_id}}));
+         if(!current()||!row.isConnected)return;
+         msg(accepted?'Aceptación retirada.':'Oferta marcada como aceptada.');
+         await savedHistory();
+       }catch{
+         if(current()&&row.isConnected){
+           msg('No se pudo cambiar la aceptación. Consulta la lista actualizada y vuelve a intentarlo.');
+           await savedHistory();
+         }
+       }finally{if(current()&&row.isConnected)action.disabled=false;}
+     });
+     row.append(action);
+   }
+   if(record.accepted!==true&&record.can_archive===true&&typeof record.id==='string'&&record.id){
      const x=el('button','×');x.type='button';x.className='secondary sim-saved-remove';
      x.setAttribute('aria-label','Quitar simulación: '+title);
      x.title='Quitar de la lista';

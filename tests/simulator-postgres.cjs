@@ -43,7 +43,8 @@ const migrations = [
   'supabase/migrations/20261218131558_private_ebt_simulation_archive.sql',
   'supabase/migrations/20261221141500_fenie_fixed_remuneration.sql',
   'supabase/migrations/20261222132000_fenie_fixed_20_pricing_reference.sql',
-  'supabase/migrations/20261222141000_fenie_fixed_20_renewal_tariffs.sql'
+  'supabase/migrations/20261222141000_fenie_fixed_20_renewal_tariffs.sql',
+  'supabase/migrations/20261222150000_private_ebt_simulation_acceptance.sql'
 ];
 const db = new Client({ connectionString });
 let tariffId, savedId, failed = 0, passed = 0;
@@ -290,6 +291,51 @@ const register = (id = savedId, cups = '') => rpc('register_ebt_possible_client'
       assert.deepEqual(await rpc('get_ebt_simulations',[otherSupply]),[]);
       assert.ok((await rpc('get_ebt_simulations',[null])).some(o=>o.id===savedId&&o.provider===undefined));
       assert.ok(rows.every(o=>o.can_archive===true));
+      const accept=(id,provider='FENIE',value=true,expected=null,target=supply)=>
+        rpc('set_ebt_simulation_acceptance',[target,id,provider,value,expected]);
+      const accepted=(target=supply)=>rpc('get_ebt_accepted_simulation',[target]);
+      assert.equal(await accepted(),null,'a saved simulation is not an accepted offer');
+      assert.ok(rows.every(o=>!o.accepted));
+      for(const role of ['anon','client','inactive','missing']){
+        await actor(role);await denied(()=>accept(saved.id));await denied(()=>accepted());
+      }
+      await actor('staff');
+      assert.equal((await accept(saved.id,'FENIE',true,null,otherSupply)).ok,false);
+      assert.equal((await accept(noRemuneration.id)).ok,false,'unlinked simulation');
+      assert.deepEqual(await accept(saved.id),{ok:true});
+      const original=(await rpc('get_ebt_simulations',[supply])).find(o=>o.id===saved.id);
+      assert.equal(original.accepted,true);
+      assert.ok(original.acceptance_decision);
+      assert.deepEqual((await accepted()).result_snapshot.annualGain,{kind:'entered_rate',min:32,max:32});
+      assert.equal(await accepted(otherSupply),null);
+      await db.query('savepoint accepted_archive');
+      try{await assert.rejects(()=>rpc('archive_ebt_simulation',[saved.id,'FENIE',supply]),/accepted_simulation_must_be_unmarked/);}
+      finally{await db.query('rollback to savepoint accepted_archive');}
+      await actor('admin');
+      const seaOffer=await save(randomUUID(),cups,supply);
+      assert.equal(seaOffer.ok,true);
+      assert.deepEqual(await accept(seaOffer.id,'SEA',true,original.acceptance_decision),{ok:true});
+      const switched=await accepted();
+      assert.equal(switched.id,seaOffer.id);
+      assert.equal(switched.provider,'SEA');
+      assert.deepEqual(switched.result_snapshot,result);
+      assert.equal((await rpc('get_ebt_simulations',[supply])).filter(o=>o.accepted).length,1);
+      const seaDecision=(await rpc('get_ebt_simulations',[supply])).find(o=>o.accepted).acceptance_decision;
+      await actor('staff');
+      assert.equal((await accept(zero.id,'FENIE',true,seaDecision)).reason,'not_available');
+      await actor('admin');
+      assert.deepEqual(await accept(seaOffer.id,'SEA',false,seaDecision),{ok:true});
+      assert.deepEqual(await rpc('archive_ebt_simulation',[seaOffer.id,'SEA',supply]),{ok:true});
+      await actor('staff');
+      assert.deepEqual(await accept(saved.id),{ok:true});
+      const restoredDecision=(await rpc('get_ebt_simulations',[supply])).find(o=>o.accepted).acceptance_decision;
+      assert.deepEqual(await accept(zero.id),{ok:false,reason:'stale_decision'});
+      assert.deepEqual(await accept(zero.id,'FENIE',true,restoredDecision),{ok:true});
+      assert.equal((await accepted()).id,zero.id);
+      assert.equal((await accepted()).result_snapshot.annualGain.max,0);
+      const currentDecision=(await rpc('get_ebt_simulations',[supply])).find(o=>o.accepted).acceptance_decision;
+      assert.deepEqual(await accept(zero.id,'FENIE',false,currentDecision),{ok:true});
+      assert.equal(await accepted(),null);
       assert.equal((await rpc('archive_ebt_simulation',[saved.id,'FENIE',otherSupply])).ok,false);
       assert.equal((await rpc('archive_ebt_simulation',[saved.id,'SEA',supply])).ok,false);
       assert.deepEqual(await rpc('archive_ebt_simulation',[saved.id,'FENIE',supply]),{ok:true});

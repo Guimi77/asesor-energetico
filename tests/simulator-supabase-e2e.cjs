@@ -40,7 +40,8 @@ const migrations = [
   'supabase/migrations/20261217082118_private_fenie_variable_estimates.sql',
   'supabase/migrations/20261218085421_private_fenie_simulations.sql',
   'supabase/migrations/20261218131558_private_ebt_simulation_archive.sql',
-  'supabase/migrations/20261221141500_fenie_fixed_remuneration.sql'
+  'supabase/migrations/20261221141500_fenie_fixed_remuneration.sql',
+  'supabase/migrations/20261222150000_private_ebt_simulation_acceptance.sql'
 ];
 const scripts = ['simulator-sips-parser.js','simulator-client-report.js','simulator-documents-ui.js','simulator-core.js','simulator-offer-input.js','simulator-invoice-adapter.js','simulator-tariff-ui.js',
   'simulator-ui.js','simulator-supply-gain.js','simulator-pdf-ui.js','simulator-candidate-ui.js'];
@@ -243,7 +244,7 @@ async function snapshot() {
       p_input:s.input_snapshot,p_result:s.result_snapshot})).data,saved);
     assert.equal(replay.created,false);assert.equal(replay.id,saved.id);
     await page.click('#simSaved');
-    await page.waitForFunction(()=>document.getElementById('simSavedList').textContent.includes('pending_review'));
+    await page.waitForFunction(()=>document.getElementById('simSavedList').textContent.includes('Sin aceptar'));
     console.log('PASS real admin calculation, durable snapshot, idempotency and history retrieval');scenarios++;
     for(const suffix of ['', '0F']){
       await page.click('#simuladorNav');
@@ -384,12 +385,23 @@ async function snapshot() {
     await page.click('#simSave');
     await page.waitForFunction(()=>document.getElementById('simMessage').textContent.includes('independiente'));
     await page.evaluate(id=>window.IBTSimulatorSupplyGain.load(id),gainSupplyId);
-    assert.match(await page.textContent('#simSupplyGainValue'),/^44,00\s*€/);
+    assert.match(await page.textContent('#simSupplyGainValue'),/Sin oferta aceptada/);
     assert.equal(await page.isVisible('#simSupplyGain'),true);
-    console.log('PASS saved annual gain is read back through the protected supply RPC');scenarios++;
     const latest=(await db.query('select id,result_snapshot from private.ebt_simulations where supply_id=$1 order by created_at desc limit 1',[gainSupplyId])).rows[0];
     await page.click('#simSaved');
     const savedRow=page.locator('#simSavedList .sim-saved-row').first();
+    const acceptOffer=savedRow.getByRole('button',{name:'Marcar como aceptada'});
+    await acceptOffer.waitFor();
+    page.once('dialog',dialog=>dialog.dismiss());await acceptOffer.click();
+    assert.match(await page.textContent('#simSupplyGainValue'),/Sin oferta aceptada/);
+    page.once('dialog',dialog=>dialog.accept());await acceptOffer.click();
+    await page.waitForFunction(()=>/^44,00\s*€/.test(document.querySelector('#simSupplyGainValue').textContent));
+    const unaccept=savedRow.getByRole('button',{name:'Desmarcar aceptación'});
+    await unaccept.waitFor();
+    assert.equal(await savedRow.getByRole('button',{name:/Quitar simulación/}).count(),0);
+    page.once('dialog',dialog=>dialog.accept());await unaccept.click();
+    await page.getByText('Sin oferta aceptada. No se imputa ganancia.',{exact:true}).waitFor();
+    console.log('PASS only the accepted offer imputes its annual gain; acceptance is reversible');scenarios++;
     await savedRow.locator('summary').click();
     assert.match(await savedRow.textContent(),/Comisión interna del periodo/);
     const remove=savedRow.getByRole('button',{name:/Quitar simulación/});

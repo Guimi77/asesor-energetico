@@ -29,6 +29,8 @@ const annual=[1200,2400,3600];
        return {data:{ok:true,id:'synthetic-saved',created:true}};
      }
      if(name==='get_ebt_simulations')return {data:qa.saved.filter(x=>x.supply_id===args.p_supply_id)};
+     if(name==='get_ebt_accepted_simulation')return {data:qa.acceptedSnapshot?.supply_id===args.p_supply_id?qa.acceptedSnapshot:null};
+ 
      if(name!=='get_sea_tariff_catalog')throw Error('unexpected RPC '+name);
      qa.reads.push(name);
      if(qa.seaDown)return {error:{message:'Offline'}};
@@ -283,6 +285,9 @@ const annual=[1200,2400,3600];
   await recalculate();
   await saveResult();
   await p.evaluate(()=>IBTSimulatorSupplyGain.load('synthetic-linked'));
+  assert.match(await p.textContent('#simSupplyGainValue'),/Sin oferta aceptada/);
+  await p.evaluate(()=>{qa.acceptedSnapshot={...qa.saved[0],accepted_at:'2027-01-03T08:00:00Z'};});
+  await p.evaluate(()=>IBTSimulatorSupplyGain.load('synthetic-linked'));
   assert.match(await p.textContent('#simSupplyGainValue'),/^0,00.*Sin comisión/);
   await p.fill('#simFenieFeeTrialRate','8');
   assert.equal(await p.isDisabled('#simSave'),true,'editing invalidates the previously validated save');
@@ -295,9 +300,12 @@ const annual=[1200,2400,3600];
   assert.equal(write.p_input.commissionRate,8);
   assert.equal('powerFee' in write.p_input,false);
   await p.evaluate(()=>IBTSimulatorSupplyGain.load('synthetic-linked'));
+  assert.match(await p.textContent('#simSupplyGainValue'),/^0,00.*Sin comisión/,'a newer saved offer does not override the accepted one');
+  await p.evaluate(()=>{qa.acceptedSnapshot={...qa.saved[0],accepted_at:'2027-01-03T08:00:00Z'};});
+  await p.evaluate(()=>IBTSimulatorSupplyGain.load('synthetic-linked'));
   assert.match(await p.textContent('#simSupplyGainValue'),/^57,60.*Comisión introducida/);
   await p.evaluate(()=>IBTSimulatorSupplyGain.load('synthetic-other'));
-  assert.match(await p.textContent('#simSupplyGainValue'),/Sin simulaciones/);
+  assert.match(await p.textContent('#simSupplyGainValue'),/Sin oferta aceptada/);
 
   await p.evaluate(()=>qa.offerExtra=[{offer:'3.0TD:Energético Comercial',until:'2027-01-31',power:Array(6).fill(.1),energy:[.12,.14]}]);
   await p.selectOption('#simAccess','3.0TD');
