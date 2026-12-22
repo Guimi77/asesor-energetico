@@ -13,7 +13,7 @@
  let reportInvoice=null,altaApplied=null,altaPdfValidation=null;
  let cupsLookupTimer=0,cupsLookupToken=0,typedCupsKey='',preloadRequest=0;
  let relationshipEdited=false,calculationBusy=false,feedbackRequested=false,validationInterrupted=false;
- let workingOffers=new Map(),referenceOffers=[],referenceToken=0,referenceDigest='',readyQuote=null;
+ let workingOffers=new Map(),referenceOffers=[],referenceToken=0,referenceDigest='',readyQuote=null,contractQuote=null;
  const decimal=n=>n===null||n===undefined?'—':Number(n).toLocaleString('es-ES',{minimumFractionDigits:6,maximumFractionDigits:6});
  const showMoney=n=>n===null||n===undefined?'—':eur(n);
  const annualMode=()=>$('simBasis')?.value==='annual';
@@ -132,7 +132,7 @@
  }
  function invalidate({render=true,keepRanking=false}={}){
    if(!keepRanking)clearRanking();
-   calcRevision++;fenieRequest=null;altaPdfValidation=null;
+   calcRevision++;fenieRequest=null;altaPdfValidation=null;contractQuote=null;
    if(calculationBusy)validationInterrupted=true;
    calculationBusy=false;
    if($('simCalculate')){$('simCalculate').disabled=false;$('simCalculate').removeAttribute('aria-busy');}
@@ -509,8 +509,8 @@
      const notices=[...invalid,...fields.map(i=>i.message)];
      if(draft.issues.some(i=>i.field.startsWith('tariff')))notices.push(declaredPrices()?'Completa el precio base sin FEE de cada periodo.':'Elige precios de catálogo, introduce precios base o carga tu HTML local.');
      const shown=notices.slice(0,3),more=notices.length-shown.length;
-     if(proposalMode()&&complete){readyQuote={input:structuredClone(data),tariff:structuredClone(draft.tariff),result:core().calculate(data,draft.tariff)};$('simCopy').disabled=false;}
-     else readyQuote=null;
+     readyQuote=proposalMode()&&complete?buildContractQuote(data,draft.tariff,core().calculate(data,draft.tariff)):null;
+     syncContractButton();
      const message=complete?(estimateActive()?'Vista previa con consumo estimado. '+altaGuardText:proposalMode()?'Propuesta actualizada. Puedes descargar los datos de contratación; no se ha guardado ni contratado nada.':'Vista previa actualizada al editar. Calcular valida antes de guardar o descargar.'):
        'Resultados parciales. '+shown.join(' ')+(more>0?' ('+more+' comprobaciones adicionales pendientes.)':'');
      text('simValidationStatus',message);
@@ -607,6 +607,9 @@
    $('simValidationStatus').dataset.state=complete?'ready':'pending';
    $('simulatorMount').dataset.calculationState=complete?(validate?'validated':'preview'):'partial';
    if(validate){
+     // Prior invoice costs are not needed for a contract sheet; other issues must block it.
+     if(complete&&draft.issues.every(issue=>issue.field.endsWith('.currentCost')))
+       setContractQuote(buildContractQuote(data,draft.tariff,draft.result));
      msg(message);
      const annual=complete?fenieAnnualForGain(data):null;
      if(complete&&annual&&(trial===null||trial<=10000)){
@@ -622,7 +625,7 @@
    return draft;
  }
  async function calculateFenie(){
-   fenieRequest=null;altaPdfValidation=null;signalAltaPdf();$('simSave').disabled=true;
+   fenieRequest=null;altaPdfValidation=null;setContractQuote(null);signalAltaPdf();$('simSave').disabled=true;
    if(hasPdf){text('simValidationStatus','Revisa y aplica los PDF seleccionados antes de comparar.');return;}
    if(fenieProduct()?.mode==='commercial'){if(estimateActive())msg('Para esta oferta hacen falta las dos franjas reales de Feníe.');else window.IBTFenieTariffs?.openScenario(fenieProduct()?.id);return;}
    const rev=calcRevision;
@@ -1052,7 +1055,7 @@
      if($('simDraftDownload'))$('simDraftDownload').disabled=estimateActive();
      text('simVersionUsed',chosenTariff.sourceType==='declared'?'Propuesta calculada con precios declarados. Pendiente de revisión comercial.':'Tarifario '+calculation.version+' (vigente desde '+chosenTariff.from+').');
      renderComparison(data,chosenTariff,calculation);
-     $('simCopy').disabled=estimateActive();
+     setContractQuote(buildContractQuote(data,chosenTariff,calculation));
      $('simulatorMount').dataset.calculationState=estimateActive()?'preview':'validated';
      if(estimateActive()){
        text('simValidationStatus','Coste previsto para el consumo anual estimado. '+altaGuardText);
@@ -1075,18 +1078,41 @@
      }
    }
  }
- function copySnapshot(){if(fenieMode()||estimateActive())return null;return calculation&&chosenTariff&&lastInput?{input:lastInput,result:calculation,tariff:chosenTariff}:proposalMode()?readyQuote:null;}
+ function buildContractQuote(input,tariff,result,energyBands=null){
+   return {input,tariff,result,energyBands,retailer:$('simProvider')?.selectedOptions[0]?.textContent,
+     offerName:$('simOffer')?.selectedOptions[0]?.textContent};
+ }
+ function copySnapshot(){return hasPdf||estimateActive()?null:contractQuote||readyQuote;}
+ function syncContractButton(){
+   const button=$('simCopy');
+   if(button)button.disabled=!roleOK()||!copySnapshot()||button.dataset.exporting==='true';
+ }
+ function setContractQuote(quote){contractQuote=quote;syncContractButton();}
+ function setFenieBandContract(p,entry,data){
+   if(!roleOK()||!mounted||!fenieMode()||estimateActive()||hasPdf||fenieProduct()?.mode!=='commercial')return;
+   if(!p||p.id!==fenieProduct().id||data?.date!==$('simDate').value){setContractQuote(null);return;}
+   // The scenario validates these exact two commercial bands, not the regulated P1–P6.
+   const tariff={...entry,powerUnit:'EUR_KW_DAY'};
+   const fee=window.EBTFenieCatalog.separateRemuneration(p)?0:(data.commissionRate??0);
+   const result=Object.fromEntries(['power','energy'].map(kind=>[kind,data[kind].map((quantity,i)=>{
+     const base=entry[kind][i],power=kind==='power';
+     return {period:i+1,quantity,base,fee:power?0:fee,proposed:power?quantity*base*data.days:quantity*base+quantity*fee/1000};
+   })]));
+   const input={access:p.access,offer:p.id,days:data.days,annualConsumption:data.annualConsumption};
+   setContractQuote(buildContractQuote(input,tariff,result,[365,366].includes(data.days)?'anual':'del periodo'));
+ }
  async function downloadContractData(){
-   const quote=copySnapshot(),button=$('simCopy');if(!roleOK()||!quote)return;
+   const quote=copySnapshot(),button=$('simCopy');if(!roleOK()||!quote||button?.disabled)return;
    try{
      if(!supply?.cups&&$('simCups')?.value.trim()&&!enteredCups()){
        msg('Elige un suministro de la búsqueda o deja el campo vacío antes de descargar los datos de contratación.');
        return;
      }
      const revision=calcRevision,owner=sessionKey,actorId=window.ibtCurrentProfile?.id,actorRole=window.ibtCurrentProfile?.role;
-     const current=()=>roleOK()&&sessionKey===owner&&revision===calcRevision&&button?.isConnected&&
+     const sameActor=()=>roleOK()&&sessionKey===owner&&button?.isConnected&&
        window.ibtCurrentProfile?.id===actorId&&window.ibtCurrentProfile?.role===actorRole;
-     const {input:data,result:calculation,tariff:chosenTariff}=structuredClone(quote),proof=data.sourceProvenance?.annualBreakdown;
+     const current=()=>sameActor()&&revision===calcRevision&&copySnapshot()===quote;
+     const {input:data,result:calculation,tariff:chosenTariff,retailer,offerName,energyBands}=structuredClone(quote),proof=data.sourceProvenance?.annualBreakdown;
      // WOLF asks for annual consumption by period, not the simulated billing kWh.
      // Preserve accredited annual detail only while the measured inputs still match.
      const annualDeclared=data.consumptionBasis==='annual'&&core().annualEvidence(data)?.kind==='declared';
@@ -1104,20 +1130,21 @@
        'CUPS: '+cups,
        'Dirección suministro:'+ (address?' '+address:''),
        'Tarifa de acceso: '+data.access,
-       'Oferta: '+data.offer,
+       'Comercializadora: '+(retailer||'pendiente'),
+       'Oferta: '+(offerName||data.offer),
        'Consumo anual total indicado: '+(data.annualConsumption===null?'pendiente':data.annualConsumption+' kWh')];
      for(const kind of ['power','energy']){
        lines.push(kind==='power'?'POTENCIA':'ENERGÍA');
        calculation[kind].forEach(r=>{
          const quantity=kind==='power'?'potencia '+r.quantity+' kW':
-           (annualDeclared?'consumo anual declarado ':annualKnown?'consumo anual acreditado ':'consumo del periodo ')+r.quantity+' kWh';
+           (energyBands?'consumo '+energyBands+' ':annualDeclared?'consumo anual declarado ':annualKnown?'consumo anual acreditado ':'consumo del periodo ')+r.quantity+' kWh';
          const base=kind==='power'&&(chosenTariff.powerUnit||'EUR_KW_YEAR')==='EUR_KW_YEAR'?r.base/365:r.base;
-         lines.push('P'+r.period+': '+quantity+', base '+base+', fee '+r.fee+', coste del periodo '+r.proposed.toFixed(5));
+         lines.push((kind==='energy'&&energyBands?'Franja ':'P')+r.period+': '+quantity+', base '+base+', fee '+r.fee+', coste del periodo '+r.proposed.toFixed(5));
        });
      }
      const pdf=window.EBTContractDataPdf,provider=window.IBTHistoryPdfReport;
      if(!pdf||!provider?.ensurePdfLibrary)throw Error('Generador PDF no disponible.');
-     button.disabled=true;
+     button.dataset.exporting='true';syncContractButton();
      try{
        const jsPDF=await provider.ensurePdfLibrary();
        if(!current())return;
@@ -1131,11 +1158,11 @@
        lines.push('','DATOS CLIENTE:',line('Nombre',identity.name),line('NIF/CIF',clean(master?.holderTaxId)),
          'Dirección Fiscal:',line('Correo electrónico',clean(master?.effectiveEmail)),line('Teléfono',clean(master?.effectivePhone)),line('IBAN',iban));
        pdf.render(jsPDF,{identity,lines}).save(pdf.filename(identity));
-       const notice=calculation.authorizationRequired?' Consumo superior a '+core().annualLimit(data.access,chosenTariff).toLocaleString('es-ES')+' kWh/año. Solicitar autorización a SEA.':
+       const notice=calculation.authorizationRequired&&$('simProvider')?.value==='SEA'?' Consumo superior a '+core().annualLimit(data.access,chosenTariff).toLocaleString('es-ES')+' kWh/año. Solicitar autorización a SEA.':
          data.access==='3.0TD'&&data.annualConsumption===null?' Revisa el consumo anual para comprobar si se puede aplicar la oferta.':'';
        msg('PDF de datos de contratación descargado.'+notice);
      }catch(error){if(current())msg('No se pudo descargar el PDF: '+error.message);}
-     finally{if(current())button.disabled=!copySnapshot();}
+     finally{if(button.isConnected){delete button.dataset.exporting;syncContractButton();}}
    }catch(error){if(button?.isConnected&&roleOK())msg('No se pudo preparar el PDF: '+error.message);}
  }
  async function saveSimulation(){
@@ -1900,7 +1927,7 @@
  // server-side simulations are deliberately outside this lifecycle.
  function discardDraft(){
    feedbackRequested=false;calculationBusy=false;validationInterrupted=false;
-   receivedSeaDraft=false;workingOffers.clear();referenceOffers=[];referenceDigest='';readyQuote=null;referenceToken++;
+   receivedSeaDraft=false;workingOffers.clear();referenceOffers=[];referenceDigest='';readyQuote=null;contractQuote=null;referenceToken++;
    cancelCupsLookup();typedCupsKey='';
    relationshipEdited=false;calcRevision++;historyRequest++;preloadRequest++;rankingRequest++;
    supply=null;reportInvoice=null;invoices=[];selected=[];calculation=null;chosenTariff=null;lastInput=null;saveKey=null;fenieRequest=null;dataOrigin=null;hasPdf=false;invoiceToken++;
@@ -1975,7 +2002,7 @@
      power:data.power.map(row=>row.quantity),energy:data.energy.map(row=>row.quantity),
      currentCost:!annualMode()&&!data.newSupply&&costs.every(x=>Number.isFinite(x)&&x>=0)?costs.reduce((a,b)=>a+b,0):null};
  }
- window.IBTSimulator=Object.freeze({openForSupply,context,applyPdfDraft,reportContext,altaPdfState:()=>({visible:roleOK()&&mounted&&estimateActive()&&altaVisible(),ready:altaPdfReady()}),applyAnnualEvidence,setManualAnnual,fenieInputs,fenieTrialFor,prepareFenieSave,saveFenie,paintFenieComparison,syncFenieScenarioDate,open:()=>{if(roleOK())$('simuladorNav')?.click()}});
+ window.IBTSimulator=Object.freeze({openForSupply,context,applyPdfDraft,reportContext,altaPdfState:()=>({visible:roleOK()&&mounted&&estimateActive()&&altaVisible(),ready:altaPdfReady()}),applyAnnualEvidence,setManualAnnual,fenieInputs,fenieTrialFor,prepareFenieSave,saveFenie,paintFenieComparison,setFenieBandContract,syncFenieScenarioDate,open:()=>{if(roleOK())$('simuladorNav')?.click()}});
  window.addEventListener('energy-master-ready',()=>{
    const field=$('simCups');
    if(mounted&&field===document.activeElement&&!enteredCups())suggestSupplies();
@@ -2000,7 +2027,7 @@
  window.addEventListener('ibt-sea-tariffs-changed',()=>{syncSeaCatalog();signalAltaPdf();});
 
  window.addEventListener('ibt-fenie-tariffs-changed',()=>{
-   if(roleOK()&&mounted&&fenieMode()){paintRates();if(!calculationBusy)preview();signalAltaPdf();}
+   if(roleOK()&&mounted&&fenieMode()){paintRates();if(!calculationBusy){setContractQuote(null);preview();}signalAltaPdf();}
  });
  window.addEventListener('ibt-fenie-variable-estimates-changed',()=>{
    if(!mounted||!roleOK()||!fenieMode())return;

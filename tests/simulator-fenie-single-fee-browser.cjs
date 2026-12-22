@@ -17,6 +17,14 @@ const annual=[1200,2400,3600];
   await p.setContent('<!doctype html><meta charset="utf-8"><style>'+source('simulator-comparison.css')+'</style><button id="simuladorNav">Simulador</button><button id="settingsNav">Ajustes</button><div id="simuladorView"><div id="simulatorMount"></div></div><div id="settingsView"></div><div id="simSupplyGain" hidden><span id="simSupplyGainValue"></span></div>');
   await p.evaluate(()=>{
    window.ibtCurrentProfile={id:'synthetic-admin',role:'admin',active:true};window.qa={reads:[],defer:false,seaDown:false,fenieDown:false,saves:[],saved:[],offerExtra:[]};
+   window.IBTHistoryPdfReport={ensurePdfLibrary:async()=>class {
+    constructor(){this.lines=[];this.internal={getNumberOfPages:()=>1};}
+    setProperties(p){this.title=p.title;}
+    setFont(){} setFontSize(){} setTextColor(){} setDrawColor(){} setPage(){} line(){}
+    splitTextToSize(s){return [s];}
+    text(s){this.lines.push(s);}
+    save(){qa.contractText=this.lines.join('\n');qa.contractTitle=this.title;}
+   }};
    if(!crypto.randomUUID){let seq=0;crypto.randomUUID=()=>'90000000-0000-4000-8000-'+String(++seq).padStart(12,'0');}
    window.ibtSupabase={
     rpc:async(name,args)=>{
@@ -58,7 +66,7 @@ const annual=[1200,2400,3600];
     }
    };
   });
-  for(const name of ['i18n','simulator-core','simulator-invoice-adapter','simulator-tariff-ui','simulator-sips-parser','simulator-documents-ui','simulator-fenie-catalog','simulator-fenie-scenario','simulator-best-offer','simulator-supply-gain','simulator-alta-estimate','simulator-ui','simulator-fenie-ui'])await p.addScriptTag({content:source(name+'.js')});
+  for(const name of ['i18n','simulator-core','simulator-invoice-adapter','simulator-tariff-ui','simulator-sips-parser','simulator-documents-ui','simulator-fenie-catalog','simulator-fenie-scenario','simulator-best-offer','simulator-supply-gain','simulator-alta-estimate','simulator-contract-pdf','simulator-ui','simulator-fenie-ui'])await p.addScriptTag({content:source(name+'.js')});
   await p.click('#simuladorNav');
   const rate=p.locator('#simFenieFeeTrialRate'),money=async id=>Number((await p.textContent(id)).replace(/[€\s.]/g,'').replace(',','.'));
   const close=(a,b)=>assert.ok(Math.abs(a-b)<0.001,a+' vs '+b);
@@ -101,12 +109,23 @@ const annual=[1200,2400,3600];
   close(await money('#simFeniePowerCost'),power);
   assert.equal(await p.isDisabled('#simSave'),true);
   assert.equal(await p.evaluate(()=>qa.saves.length),0);
+  assert.equal(await p.isDisabled('#simCopy'),true,'a preview cannot produce a contract PDF');
   await p.click('#simCalculate');await p.waitForFunction(()=>!document.getElementById('simSave').disabled);
+  await p.click('#simCopy');
+  const contract=await p.evaluate(()=>qa.contractText);
+  assert.match(contract,/Comercializadora: Feníe Energía/);
+  assert.match(contract,/Oferta: Fijo Energético 1P/);
+  assert.match(contract,/P1: potencia 4 kW, base 0.1, fee 0, coste del periodo 146.00000/);
+  assert.match(contract,/P1: consumo anual declarado 1200 kWh, base 0.14, fee 8, coste del periodo 177.60000/);
+  assert.match(contract,/^IBAN:$/m);
+  assert.equal(await p.evaluate(()=>qa.saves.length),0,'PDF must not save a simulation');
+
   await p.click('#simSave');await p.waitForFunction(()=>qa.saves.length===1);
   await p.evaluate(()=>IBTSimulatorSupplyGain.load('synthetic-linked'));
   close(await money('#simFenieFeeTrialAmount'),57.6);
   assert.match(await p.textContent('#simSupplyGainValue'),/^57,60.*Comisión introducida/);
   await p.fill('#simFenieFeeTrialRate','-1');
+  assert.equal(await p.isDisabled('#simCopy'),true,'editing withdraws the validated contract');
   assert.equal(await rate.getAttribute('aria-invalid'),'true');
   assert.equal(await p.textContent('#simFenieFeeTrialAmount'),'—');
   assert.equal(await p.textContent('#simFenieEnergyCost'),'—');
@@ -139,12 +158,19 @@ const annual=[1200,2400,3600];
   await p.evaluate(()=>{const input=document.querySelector('#simFenieFeeTrialRate');input.value='8';input.dispatchEvent(new Event('input',{bubbles:true}));});
   close(await money('#simFenieFeeTrialAmount'),27);
   close(await money('#simFenieEnergyCost'),484);
+  await p.click('#simCopy');
+  const bandContract=await p.evaluate(()=>qa.contractText);
+  assert.match(bandContract,/Oferta: Energético Comercial/);
+  assert.match(bandContract,/Franja 1: consumo anual 1000 kWh, base 0.12, fee 0, coste del periodo 120.00000/);
+  assert.match(bandContract,/Franja 2: consumo anual 2600 kWh, base 0.14, fee 0, coste del periodo 364.00000/);
+  assert.doesNotMatch(bandContract,/P[12]: consumo/);
   assert.deepEqual(await p.evaluate(()=>[document.getElementById('fenieEnergy0').value,document.getElementById('fenieEnergy1').value]),['1000','2600']);
   assert.equal(await p.evaluate(()=>qa.saves.length),1);
   await p.click('#fenieSaveScenario');await p.waitForFunction(()=>qa.saves.length===2);
   const fresh=await p.evaluate(()=>qa.saves.at(-1).p_input);
   assert.equal(fresh.commissionRate,null);assert.equal(fresh.date,'2027-01-04');
   await p.fill('#fenieEnergy1','2900');
+  assert.equal(await p.isDisabled('#simCopy'),true);
   assert.equal(await p.isDisabled('#fenieSaveScenario'),true);
   await p.click('#fenieCalculate');
   assert.match(await p.textContent('#fenieResult'),/no coincide con el consumo anual/);
