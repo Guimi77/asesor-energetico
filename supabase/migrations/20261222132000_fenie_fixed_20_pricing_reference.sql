@@ -52,6 +52,25 @@ set offers=(select jsonb_agg(case when o.value->>'offer' like '2.0TD:%'
   from jsonb_array_elements(v.offers) with ordinality o)
 where state='active' and effective_from=date '2026-12-16';
 
+-- Keep imported drafts byte-for-byte unchanged. Apply the reference
+-- policy only on an explicit activation, without accepting extra client inputs.
+create or replace function private.fenie_fixed20_mark_on_activation()
+returns trigger language plpgsql set search_path = ''
+as $fn$
+begin
+ if new.state='active' and (tg_op='INSERT' or old.state is distinct from new.state) then
+   new.offers:=(select jsonb_agg(case when o.value->>'offer' like '2.0TD:%'
+     then o.value||jsonb_build_object('pricingModel','fixed20_reference_350_v1') else o.value end order by o.ordinality)
+     from jsonb_array_elements(new.offers) with ordinality o);
+ end if;
+ return new;
+end;
+$fn$;
+revoke all on function private.fenie_fixed20_mark_on_activation() from public, anon, authenticated;
+create trigger fenie_fixed20_mark_on_activation
+ before insert or update of state on public.fenie_fixed_tariff_versions
+ for each row execute function private.fenie_fixed20_mark_on_activation();
+
 create or replace function public.save_fenie_simulation(p_request_id uuid,p_supply_id uuid,p_cups text,
  p_tariff_id uuid,p_input jsonb)
 returns jsonb language plpgsql security definer set search_path = ''

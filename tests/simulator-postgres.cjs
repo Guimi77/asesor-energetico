@@ -173,14 +173,13 @@ const register = (id = savedId, cups = '') => rpc('register_ebt_possible_client'
     });
     await check('Feníe fixed 2.0 saves the rounded calculated customer prices and keeps legacy requests distinct', async () => {
       const product=fenieCatalog.products[0],model=fenieScenario.fixed20PricingModel;
-      const offers=fenieCatalog.products.map(p=>{
-        const entry=fenieScenario.stored(fenieParser.parsePage(fenieFixture({product:p})));
-        if(p.access==='2.0TD')entry.pricingModel=model;
-        return entry;
-      });
+      const offers=fenieCatalog.products.map(p=>fenieScenario.stored(fenieParser.parsePage(fenieFixture({product:p}))));
       await actor('admin');
-      const id=(await db.query("insert into public.fenie_fixed_tariff_versions(effective_from,offers) values ('2027-01-01',$1) returning id",[JSON.stringify(offers)])).rows[0].id;
-      await db.query("update public.fenie_fixed_tariff_versions set state='active' where id=$1",[id]);
+      const draft=(await db.query("insert into public.fenie_fixed_tariff_versions(effective_from,offers) values ('2027-01-01',$1) returning id,offers",[JSON.stringify(offers)])).rows[0];
+      const id=draft.id;
+      assert.deepEqual(draft.offers,offers);
+      const activated=(await db.query("update public.fenie_fixed_tariff_versions set state='active' where id=$1 returning offers",[id])).rows[0].offers;
+      assert.deepEqual(activated,offers.map(o=>o.offer.startsWith('2.0TD:')?{...o,pricingModel:model}:o));
       await actor('staff');
       const input={product:product.id,date:'2027-01-02',days:30,power:[4,4],energy:[100,200,300],current:200,
         commissionRate:.2,annualKwh:4000,annualBasis:'manual',eligibleAnnualKwh:4000,p3Share:.5,publicCharging:false,commercialBreakdownVerified:false};
@@ -196,8 +195,8 @@ const register = (id = savedId, cups = '') => rpc('register_ebt_possible_client'
       const a=await snapshot(current.id),b=await snapshot(legacy.id);
       assert.equal(a.tariff_snapshot.pricingModel,model);
       const base=offers[0].energy;
-      assert.deepEqual(a.tariff_snapshot.energy,fenieScenario.customerEnergyPrices(product,offers[0],.2));
-      assert.ok(Math.abs(a.result_snapshot.energyCost-fenieScenario.estimate(product,offers[0],
+      assert.deepEqual(a.tariff_snapshot.energy,fenieScenario.customerEnergyPrices(product,activated[0],.2));
+      assert.ok(Math.abs(a.result_snapshot.energyCost-fenieScenario.estimate(product,activated[0],
         {...input,annualConsumption:4000}).energyCost)<1e-8);
       assert.equal(a.result_snapshot.annualGain.min,.8);
       assert.equal(b.tariff_snapshot.pricingModel,undefined);
