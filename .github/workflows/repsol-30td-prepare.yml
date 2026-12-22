@@ -1,0 +1,40 @@
+name: Prepare reviewed Repsol 3.0TD patch
+on:
+  push:
+    branches: ['fix/repsol-30td-six-periods']
+    paths: ['scripts/apply-repsol-30td.py', 'scripts/repsol-30td.fragment.txt', '.github/workflows/repsol-30td-prepare.yml']
+permissions:
+  contents: write
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/fix/repsol-30td-six-periods'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Apply exact hash-guarded patch
+        run: |
+          python scripts/apply-repsol-30td.py
+          node --check repsol-parser.js
+          node --check xtra-history.js
+          git diff --check
+      - name: Repsol regression and integration
+        run: node --test tests/repsol-parser.test.cjs tests/repsol-30td.test.cjs tests/repsol-integration.test.cjs
+      - name: Store tested code blobs without moving any branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'PY'
+          import os,json,subprocess
+          from pathlib import Path
+          files=['repsol-parser.js','xtra-history.js','index.html','.github/workflows/parser-regression.yml']
+          for name in files:
+              payload=json.dumps({'content':Path(name).read_text(encoding='utf-8'),'encoding':'utf-8'})
+              result=subprocess.run(['gh','api','--method','POST','repos/'+os.environ['GITHUB_REPOSITORY']+'/git/blobs','--input','-'],input=payload,text=True,capture_output=True,check=True)
+              print('REVIEWED_BLOB',name,json.loads(result.stdout)['sha'],flush=True)
+          PY
