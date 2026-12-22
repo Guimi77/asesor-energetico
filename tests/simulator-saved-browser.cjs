@@ -8,13 +8,13 @@ const source=file=>fs.readFileSync(path.join(__dirname,'..',file),'utf8');
  try{
   const c=await browser.newContext({viewport:{width:320,height:820}});await c.route('**/*',r=>r.abort());
   const p=await c.newPage();p.setDefaultTimeout(5000);const errors=[];p.on('pageerror',e=>errors.push(e.message));
-  await p.setContent('<!doctype html><meta charset="utf-8"><style>'+source('simulator-comparison.css')+'</style><button id="simuladorNav">Simulador</button><div id="simuladorView"><div id="simulatorMount"></div></div>');
+  await p.setContent('<!doctype html><meta charset="utf-8"><style>'+source('simulator-comparison.css')+'</style><button id="simuladorNav">Simulador</button><div id="simuladorView"><div id="simulatorMount"></div></div><div id="simSupplyGain" hidden><span id="simSupplyGainValue"></span></div>');
   await p.evaluate(()=>{
    window.ibtCurrentProfile={id:'synthetic-admin',role:'admin',active:true};
-   window.qa={archives:[],reject:false};
+   window.qa={archives:[],decisions:[],reject:false};
    let rows=[
      {id:'private-fenie',provider:'FENIE',supply_id:'synthetic-supply',cups_hint:'ES0000000000000001AA0F',
-      can_archive:true,created_at:'2026-12-18T10:00:00Z',validation_state:'pending_review',
+      can_archive:true,can_accept:true,accepted:false,created_at:'2026-12-18T10:00:00Z',validation_state:'pending_review',
       tariff_snapshot:{offer:'2.0TD:Fijo Ficticio',version:'Versión ficticia'},
       input_snapshot:{date:'2026-12-18',days:30,power:[4,4],energy:[100,200,300],annualKwh:7200,commissionRate:0},
       result_snapshot:{current:150,proposed:132,difference:18,annualGain:{kind:'entered_rate',min:0,max:0}}},
@@ -43,6 +43,15 @@ const source=file=>fs.readFileSync(path.join(__dirname,'..',file),'utf8');
    window.ibtSupabase={rpc:async(name,args)=>{
     if(name==='get_sea_tariff_catalog')return {data:[]};
     if(name==='get_ebt_simulations')return {data:structuredClone(rows.filter(r=>!args.p_supply_id||r.supply_id===args.p_supply_id))};
+    if(name==='get_ebt_accepted_simulation')return {data:structuredClone(rows.find(r=>r.supply_id===args.p_supply_id&&r.accepted)||null)};
+    if(name==='set_ebt_simulation_acceptance'){
+     qa.decisions.push(structuredClone(args));
+     const r=rows.find(r=>r.id===args.p_id&&r.supply_id===args.p_supply_id);
+     if(!r||!r.can_accept||args.p_expected_decision!==(r.acceptance_decision??null))return {data:{ok:false}};
+     r.accepted=args.p_accept;r.accepted_at=r.accepted?'2026-12-22T15:00:00Z':null;
+     r.acceptance_decision=r.accepted?'decision-1':null;
+     return {data:{ok:true}};
+    }
     if(name==='archive_ebt_simulation'){
      qa.archives.push(args);
      if(qa.reject)return {data:{ok:false,reason:'not_available'}};
@@ -51,7 +60,7 @@ const source=file=>fs.readFileSync(path.join(__dirname,'..',file),'utf8');
     throw Error('Unexpected RPC '+name);
    }};
   });
-  for(const name of ['simulator-core','simulator-ui'])await p.addScriptTag({content:source(name+'.js')});
+  for(const name of ['simulator-core','simulator-ui','simulator-supply-gain'])await p.addScriptTag({content:source(name+'.js')});
   await p.click('#simuladorNav');
   await p.fill('#simDays','29');
   await p.click('#simSaved');
@@ -89,6 +98,21 @@ const source=file=>fs.readFileSync(path.join(__dirname,'..',file),'utf8');
   const missing=await rates('Oferta sin identificar');
   assert.equal(await missing.getByText('Precio no disponible en la simulación guardada.').count(),2);
   assert.equal(await list.evaluate(e=>e.scrollWidth<=e.clientWidth),true);
+  await p.evaluate(()=>IBTSimulatorSupplyGain.load('synthetic-supply'));
+  assert.match(await p.textContent('#simSupplyGainValue'),/Sin oferta aceptada/);
+  const mark=fenie.getByRole('button',{name:'Marcar como aceptada'});
+  p.once('dialog',d=>d.dismiss());await mark.click();
+  assert.equal(await p.evaluate(()=>qa.decisions.length),0);
+  p.once('dialog',d=>d.accept());await mark.click();
+  await p.waitForFunction(()=>/^0,00/.test(document.querySelector('#simSupplyGainValue').textContent));
+  const undo=fenie.getByRole('button',{name:'Desmarcar aceptación'});
+  await undo.waitFor();
+  assert.equal(await fenie.getByRole('button',{name:/Quitar simulación/}).count(),0);
+  assert.match(await fenie.locator('summary').textContent(),/Aceptada/);
+  p.once('dialog',d=>d.accept());await undo.click();
+  await p.waitForFunction(()=>document.querySelector('#simSupplyGainValue').textContent.includes('Sin oferta aceptada'));
+  assert.deepEqual(await p.evaluate(()=>qa.decisions.map(x=>[x.p_accept,x.p_expected_decision])),[[true,null],[false,'decision-1']]);
+  assert.equal(await p.inputValue('#simDays'),'29');
   const x=fenie.getByRole('button',{name:/Quitar simulación/});
   p.once('dialog',d=>d.dismiss());await x.click();
   assert.deepEqual(await p.evaluate(()=>qa.archives),[]);
