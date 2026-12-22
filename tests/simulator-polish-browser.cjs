@@ -415,7 +415,7 @@ check('Clientes shows the accepted gross annual gain only for the selected suppl
       energy:[{quantity:1000,fee:6},{quantity:1000,fee:6},{quantity:1000,fee:6}]};
     const tariff={access:'2.0TD',offer:input.offer,version:'synthetic',from:'2026-01-01',
       powerUnit:'EUR_KW_DAY',power:[.1,.2],energy:[.1,.1,.1],active:true,verified:true,state:'active'};
-    const row=(input,overrides={})=>({supply_id:'synthetic-supply',created_at:'2026-12-18T07:00:00Z',
+    const row=(input,overrides={})=>({provider:'SEA',supply_id:'synthetic-supply',created_at:'2026-12-18T07:00:00Z',
       tariff_snapshot:tariff,input_snapshot:input,result_snapshot:EBTSimulatorCore.calculate(input,tariff),...overrides});
     const monthly={...input,days:30,consumptionBasis:undefined};
     const noFee={...input,power:input.power.map(r=>({...r,fee:0})),energy:input.energy.map(r=>({...r,fee:0}))};
