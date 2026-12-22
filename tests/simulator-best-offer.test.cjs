@@ -173,3 +173,21 @@ test('SEA exposes the actual catalogue cap only for offers excluded by annual co
  assert.equal(above.excluded.find(x=>x.offer===rates.offer).annualKwhMax,100000);
  assert.ok(rank({input,seaCatalog:[]}).excluded.every(x=>x.annualKwhMax===undefined));
 });
+
+test('fixed 2.0 ranking uses the minimum for both tariff variants, even with a manual trial',()=>{
+ const input=base2();
+ input.power.forEach(r=>r.fee=0);
+ input.energy.forEach(r=>r.fee=0);
+ const product='2.0TD:Fijo Energético 1P';
+ const offer={...fenieRate(product,[.1,.1],[.2,.2,.2]),pricingModel:'fixed20_reference_350_v1',
+  renewal:{from:'2028-01-01',until:'2028-12-31',power:[.1,.1],energy:[.202,.202,.202]}};
+ const sea=active(input.access,'ABF 3P 15',[.1,.1],[.195,.195,.195]);
+ for(const [tariffVariant,net] of [['capture',.189949],['renewal',.191949]]){
+   const result=rank({input,seaCatalog:[sea],fenieVersions:[fenieBook([offer])],
+    fenieEvidence:{tariffVariant,commissionByOffer:{[product]:8}}});
+   assert.equal(result.best.provider,'FENIE');
+   assert.equal(result.best.commissionRate,.2);
+   assert.equal(result.best.entry.tariffVariant??'capture',tariffVariant);
+   eq(result.best.energyCost,4000*net);
+ }
+});

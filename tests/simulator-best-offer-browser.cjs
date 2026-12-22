@@ -375,6 +375,55 @@ const annual=[1200,2400,3600];
   await p.selectOption('#simOffer','ABF 6P P0');
   await p.selectOption('#simPriceSource','manual');
   assert.equal(await p.inputValue('#sim-energy-0-baseInput'),'');
+  // Modeled fixed 2.0: the same rate and renewal price survive global search and selection.
+  await p.evaluate(()=>{qa.offerExtra=[{offer:'2.0TD:Fijo Uniprecio',until:'2027-01-31',
+    pricingModel:'fixed20_reference_350_v1',power:[.1,.1],energy:[.202,.202,.202],
+    renewal:{from:'2027-01-01',until:'2027-01-31',power:[.1,.1],energy:[.204,.204,.204]}}];});
+  await p.evaluate(()=>IBTSimulator.openForSupply({cups:'ES0000000000000001AA0F',supplyId:'synthetic-linked',tariff:'2.0TD',p1:4,p2:4}));
+  await p.waitForFunction(()=>document.getElementById('simInvoiceStatus').dataset.state==='empty');
+  await p.selectOption('#simMode','compare');
+  await p.selectOption('#simProvider','FENIE');
+  await p.selectOption('#simOffer','2.0TD:Fijo Uniprecio');
+  await p.fill('#simDate',caseDate);
+  await p.evaluate(()=>IBTFenieTariffs.refresh());
+  await p.selectOption('#simFenieVariant','renewal');
+  await p.selectOption('#simBasis','annual');
+  for(let i=0;i<2;i++)await p.fill('#sim-power-'+i+'-quantity','4');
+  for(let i=0;i<3;i++)await p.fill('#sim-energy-'+i+'-quantity',String(annual[i]));
+  assert.equal(await p.inputValue('#simFenieFeeTrialRate'),'0,2');
+  await p.fill('#simFenieFeeTrialRate','8');
+  assert.equal(await p.locator('#simFenieFeeTrialRate').evaluate(el=>el.checkValidity()),true);
+  for(const rejected of ['0','0,19','8,01']){
+    await p.fill('#simFenieFeeTrialRate',rejected);
+    assert.equal(await p.locator('#simFenieFeeTrialRate').evaluate(el=>el.checkValidity()),false);
+    assert.match(await p.textContent('#simFenieFeeTrialDetail'),/0,20 y 8/);
+    assert.equal(await p.isDisabled('#simSave'),true);
+  }
+  await p.fill('#simFenieFeeTrialRate','');
+  assert.equal(await p.locator('#simFenieFeeTrialRate').evaluate(el=>el.checkValidity()),true);
+  assert.match(await p.textContent('#sim-energy-0-proposedPrice'),/0,193949/);
+  await p.fill('#simFenieFeeTrialRate','8');
+  await p.selectOption('#simProvider','SEA');
+  assert.equal(await p.inputValue('#simFenieVariant'),'renewal');
+  await p.click('#simBestOffer');
+  const renewal=p.locator('#simBestResults tbody tr').filter({hasText:'Fijo Uniprecio · Renovación'});
+  await renewal.waitFor();
+  assert.match(await renewal.locator('td').nth(3).textContent(),/1[.\s]?396,43/);
+  await renewal.getByRole('button',{name:'Usar oferta'}).click();
+  assert.equal(await p.inputValue('#simFenieVariant'),'renewal');
+  assert.equal(await p.inputValue('#simFenieFeeTrialRate'),'0,2');
+  assert.match(await p.textContent('#sim-energy-0-proposedPrice'),/0,193949/);
+  await recalculate();
+  const exportQuote=await p.evaluate(()=>IBTSimulator.reportContext({forExport:true}).quote);
+  assert.deepEqual(exportQuote.tariff.energy,[.193949,.193949,.193949]);
+  assert.deepEqual(exportQuote.tariff.power,[.1,.1]);
+  await saveResult();
+  const savedRenewal=await p.evaluate(()=>qa.saves.at(-1).p_input);
+  assert.equal(savedRenewal.commissionRate,.2);
+  assert.equal(savedRenewal.tariffVariant,'renewal');
+  await p.selectOption('#simMode','new');
+  assert.equal(await p.inputValue('#simFenieVariant'),'capture');
+  assert.equal(await p.isVisible('#simFenieVariant'),false);
   assert.deepEqual(errors,[]);
   console.log('PASS Feníe selection, annual SEA/Feníe ranking, invoice unit prices, and stale-result isolation.');
  }finally{await browser.close();}

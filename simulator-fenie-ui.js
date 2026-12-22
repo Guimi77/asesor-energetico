@@ -308,7 +308,7 @@ function commercialEvidence(){
 window.IBTFenieTariffs=Object.freeze({
  refresh,getVersions:()=>internal()?structuredClone(versions):[],
  variableEstimate,
- select:(p,date)=>internal()?domain.select(versions,p,date):null,openScenario,commercialEvidence,
+ select:(p,date,variant)=>internal()?domain.select(versions,p,date,variant):null,openScenario,commercialEvidence,
  hideScenario:()=>{const panel=$('fenieScenario');if(panel){panel.hidden=true;panel.open=false;scenarioReviewed=false;scenarioDisplay=null;}}
 });
 window.addEventListener('ibt-fenie-trial-changed',()=>{

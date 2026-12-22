@@ -35,3 +35,24 @@ test('all fixed 2.0 products replace the reference effect, never changing power'
   close(scenario.estimate(p,old,{...args,commissionRate:6}).energyCost,350.2);
   assert.equal(scenario.fixed20PriceRule(catalog.products[4],stub(catalog.products[4])),false);
 });
+
+test('capture and renewal are independent; renewal validity never falls back to capture',()=>{
+ const p=catalog.products[0], e=stub(p);
+ e.renewal={from:'2027-01-03',until:'2027-01-27',power:[.1,.2],energy:[.204,.204,.204]};
+ const vs=[{state:'active',effective_from:'2027-01-01',offers:[e]}];
+ assert.equal(scenario.select(vs,p,'2027-01-02','renewal'),null);
+ assert.equal(scenario.select(vs,p,'2027-01-28','renewal'),null);
+ const capture=scenario.select(vs,p,'2027-01-03');
+ const renewal=scenario.select(vs,p,'2027-01-03','renewal');
+ assert.equal(renewal.catalogFrom,'2027-01-01');
+ assert.equal(renewal.from,'2027-01-03');
+ assert.equal(renewal.tariffVariant,'renewal');
+ assert.deepEqual(scenario.customerEnergyPrices(p,capture),[.2,.2,.2]);
+ assert.deepEqual(scenario.customerEnergyPrices(p,renewal),[.204,.204,.204]);
+ assert.deepEqual(scenario.customerEnergyPrices(p,renewal,.2),[.193949,.193949,.193949]);
+ assert.equal(scenario.renewalLimit(p,10000),false);
+ assert.equal(scenario.renewalLimit(catalog.products[2],1000),false);
+ assert.equal(scenario.renewalLimit(catalog.products[2],24999),true);
+ assert.equal(scenario.renewalLimit(catalog.products[2],25000),false);
+ assert.equal(scenario.select([...vs,{state:'active',effective_from:'2027-01-10',offers:[stub(p)]}],p,'2027-01-11','renewal'),null);
+});

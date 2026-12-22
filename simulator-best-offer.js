@@ -89,15 +89,16 @@ function rank({input,seaCatalog=[],fenieVersions=[],fenieEvidence={},historicalC
  }
  for(const p of products.products.filter(p=>p.access===access)){
   try{
-   const entry=fenie.select(fenieVersions,p,input.date);
-   if(!entry){skip('FENIE',p.id,p.name,'Sin una versión fija activa y vigente.');continue;}
+   const variant=access==='2.0TD'&&fenieEvidence.tariffVariant==='renewal'?'renewal':'capture';
+   const entry=fenie.select(fenieVersions,p,input.date,variant);
+   if(!entry){skip('FENIE',p.id,p.name,variant==='renewal'?'Sin precios de renovación vigentes.':'Sin una versión fija activa y vigente.');continue;}
    const consumption=fenieEvidence.commercialEnergyByOffer?.[p.id];
    const commercial=p.mode==='commercial';
    const reviewed=commercial&&consumption?.verified===true&&vector(consumption.energy,2)&&sameTotal(sum(consumption.energy),total);
    const scenarios=commercial?(reviewed?consumption.energy:[]):energy;
    if(commercial&&!reviewed){skip('FENIE',p.id,p.name,'Falta el reparto anual acreditado en las dos franjas Feníe.');continue;}
    const pricingModel=fenie.fixed20PriceRule(p,entry)?entry.pricingModel:null;
-   const commissionRate=products.separateRemuneration(p)?null:(fenieEvidence.commissionByOffer?.[p.id]??(pricingModel?fenie.fixed20Default:null));
+   const commissionRate=products.separateRemuneration(p)?null:pricingModel?fenie.fixed20Minimum:(fenieEvidence.commissionByOffer?.[p.id]??null);
    const res=fenie.estimate(p,entry,{days,power,energy:scenarios,annualConsumption:total,
     p3Share:access==='2.0TD'&&total>0?energy[2]/total:null,publicCharging:fenieEvidence.publicCharging,
     commercialBreakdownVerified:reviewed,currentCost:baseline,commissionRate});
