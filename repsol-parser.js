@@ -5,7 +5,7 @@
 })(typeof globalThis!=='undefined'?globalThis:this,function(){
   'use strict';
 
-  const REVISION='repsol-2026.12.09.2';
+  const REVISION='repsol-2026.12.22.1';
   const RETAILER='Repsol Comercializadora de Electricidad y Gas, S.L.U.';
   const clean=v=>String(v??'').replace(/\s+/g,' ').trim();
   const round2=n=>Math.round((Number(n)||0)*100)/100;
@@ -44,6 +44,7 @@
   function variant(value){
     const text=value?.text||String(value||'');
     if(/EL\s+DESGLOSE\s+DE\s+TU\s+FACTURA/i.test(text)||/Esta\s+es\s+tu\s+factura\s+de\s+luz/i.test(text))return'modern';
+    if(tariffOf(text)==='3.0TD'&&/RESUMEN\s+FACTURA/i.test(text)&&/DETALLE\s+FACTURA/i.test(text)&&/DATOS\s+DEL\s+CLIENTE\s+Y\s+DEL\s+PUNTO\s+DE\s+SUMINISTRO/i.test(text))return'legacy-30td';
     if(/FACTURACI[ÓO]N\s+TOTAL\s+DEL\s+PERIODO/i.test(text)||/DATOS\s+DEL\s+CLIENTE\s+Y\s+DEL\s+PUNTO\s+DE\s+SUMINISTRO/i.test(text))return'legacy';
     return'unknown';
   }
@@ -257,23 +258,150 @@
     const out={};for(const [key,value] of Object.entries(periods||{}))out[key]={...value,price:rate};return out;
   }
 
+  // Isolated two-page 3.0TD layout. Never reuse the three-period legacy reader.
+  function parseLegacy30(pages,billing){
+    const issues=[],p1=textOf(pages[0]||[]),all=textOf(flat(pages));
+    const number='-?(?:\\d{1,3}(?:\\.\\d{3})+|\\d+)(?:,\\d+)?';
+    const money='-?(?:\\d{1,3}(?:\\.\\d{3})+|\\d+),\\d{2}';
+    const matches=(text,pattern)=>[...text.matchAll(new RegExp(pattern,'gmi'))];
+    const near=(a,b,tolerance=.011)=>a!=null&&b!=null&&Math.abs(a-b)<=tolerance;
+    const sum=entries=>round2(entries.reduce((s,e)=>s+e.amount,0));
+    const section=(text,start,end,label)=>{
+      const a=text.search(start),tail=a<0?'':text.slice(a),b=tail.search(end);
+      if(a<0||b<0){issues.push(`${label}: bloque incompleto`);return'';}
+      return tail.slice(0,b);
+    };
+    if(matches(all,'^DATOS\\s+DEL\\s+CLIENTE\\s+Y\\s+DEL\\s+PUNTO\\s+DE\\s+SUMINISTRO').length!==1)issues.push('Documento: varias facturas o cabecera incompleta');
+    const validIso=value=>{const d=new Date(value+'T00:00:00Z');return Number.isFinite(+d)&&d.toISOString().slice(0,10)===value;};
+    if(!validIso(billing.start)||!validIso(billing.end)||!(billing.days>0))issues.push('Periodo: fechas no validas');
+    const summary=section(p1,/^RESUMEN\s+FACTURA/im,/^INFORMACI[ÓO]N\s+T[ÉE]CNICA/im,'Resumen');
+    const detail=section(all,/^DETALLE\s+FACTURA/im,/^IMPORTES\s+CORRESPONDIENTES\s+A\s+PEAJES/im,'Detalle');
+    const table=section(p1,/^INFORMACI[ÓO]N\s+DE\s+CONSUMO\s+EL[ÉE]CTRICO/im,/^(?:Repsol\s+Comercializadora|INFORMACI[ÓO]N\s+AL\s+CLIENTE|P[aá]gina)/im,'Consumos');
+    const amount=(text,label,where,optional=false,withEuro=false)=>{
+      const rows=matches(text,'^'+label+'\\s+([^\\n]*)');
+      if(!rows.length&&optional)return null;
+      if(rows.length!==1){issues.push(`${where}: falta concepto o está repetido`);return null;}
+      const re=withEuro?new RegExp('('+money+')\\s*€'):new RegExp('(?:^|\\s)('+money+')\\s*€?\\s*$');
+      const m=rows[0][1].match(re);
+      if(!m){issues.push(`${where}: importe no legible`);return null;}
+      return num(m[1]);
+    };
+    const labels={power:'T[eé]rmino\\s+fijo',energy:'Consumo',excess:'Excesos\\s+de\\s+potencia',social:'Financiaci[oó]n\\s+Bono\\s+Social',tax:'Impuesto\\s+El[eé]ctrico',rental:'Alquiler\\s+de\\s+contador',vat:'IVA\\s*\\([^\\n)]*%\\)\\s+de',total:'TOTAL'};
+    const fin={};
+    for(const [key,label] of Object.entries(labels))fin[key]=amount(summary,label,`Resumen ${key}`,key==='excess',true);
+    const summaryLabel=new RegExp('^(?:'+Object.values(labels).join('|')+')(?:\\s|$)','i');
+    for(const line of summary.split('\n'))if(new RegExp(money+'\\s*€').test(line)&&!summaryLabel.test(line))issues.push('Resumen: concepto no soportado');
+    const headerTotal=amount(p1,'TOTAL\\s+FACTURA','Total cabecera',false,true);
+    if(!near(headerTotal,fin.total))issues.push('Total: cabecera y resumen no coinciden');
+    for(const key of ['social','tax','rental','vat','total']){
+      const v=amount(detail,labels[key],`Detalle ${key}`);
+      if(!near(v,fin[key]))issues.push(`Detalle ${key}: no coincide con resumen`);
+    }
+    // Table order is evidence: do not infer missing columns from seasonal schedules.
+    const headers=matches(table,'^Periodo\\s*([1-6])(?:[^\\n]*)');
+    const columns=headers.length===1?[...headers[0][0].matchAll(/Periodo\s*([1-6])/gi)].map(m=>Number(m[1])):[];
+    if(columns.join(',')!=='1,2,3,4,5,6')issues.push('Consumos: cabecera P1-P6 incompleta o desordenada');
+    function tableValues(label,unit,where){
+      const rows=matches(table,'^'+label+'[ \\t]+([^\\n]+)');
+      if(rows.length!==1){issues.push(`${where}: fila ausente o repetida`);return[];}
+      const vals=matches(rows[0][1],'('+number+')\\s*'+unit+'\\b').map(m=>num(m[1]));
+      if(vals.length!==6||vals.some(v=>v==null||v<0))issues.push(`${where}: deben constar seis valores no negativos`);
+      return vals.length===6?vals:[];
+    }
+    const active=tableValues('Activa\\s*[-:]\\s*Consumo\\s+del\\s+periodo','kWh','Consumo activo');
+    const reactive=tableValues('Reactiva\\s*[-:]\\s*Consumo\\s+del\\s+periodo','kVArh','Consumo reactivo');
+    const registered=tableValues('Potencia\\s+Registrada','W','Potencia registrada');
+    const suffix='\\s*€?[ \\t]*(?=\\n|$)';
+    const energyRows=matches(detail,'^Consumo\\s*\\(P([1-6])\\)\\s+('+number+')\\s*kWh\\s*[x×]\\s*('+number+')\\s*€\\s*\\/\\s*kWh\\s+('+money+')'+suffix);
+    const powerRows=matches(detail,'^T[eé]rmino\\s+fijo\\s*\\(P([1-6])\\)\\s+('+number+')\\s*kW\\s*[x×]\\s*(\\d+)\\s*d[ií]as?\\s*[x×]\\s*('+number+')\\s*€\\s*\\/\\s*kW\\s*a[nñ]o\\s+('+money+')'+suffix);
+    const excessRows=matches(detail,'^Excesos\\s+de\\s+potencia\\s*\\(P([1-6])\\)\\s+('+number+')\\s*kW\\s*[x×]\\s*('+number+')\\s*€\\s*\\/\\s*kW\\s*d[ií]a\\s*[x×]\\s*(\\d+)\\s*d[ií]as?\\s+('+money+')'+suffix);
+    const energyEntries=energyRows.map(m=>({period:Number(m[1]),consumption:num(m[2]),price:num(m[3]),amount:num(m[4])}));
+    const powerEntries=powerRows.map(m=>({period:Number(m[1]),contractedKw:num(m[2]),days:Number(m[3]),price:null,priceAnnual:num(m[4]),sourcePriceUnit:'EUR/kW/year',amount:num(m[5])}));
+    const excessEntries=excessRows.map(m=>({period:Number(m[1]),excessKw:num(m[2]),price:num(m[3]),days:Number(m[4]),amount:num(m[5])}));
+    for(const [label,entries] of [[labels.energy,energyEntries],[labels.power,powerEntries],[labels.excess,excessEntries]]){
+      const count=matches(detail,'^'+label+'\\s*\\(P').length;
+      if(count!==entries.length)issues.push(`${label}: detalle no soportado o incompleto`);
+      if(new Set(entries.map(e=>e.period)).size!==entries.length)issues.push(`${label}: periodo duplicado`);
+    }
+    const periods={},contracted={},maximeters={},reactivePeriods={};
+    const contractBlock=section(p1,/^Potencias?\s+Contratadas?\s*:/im,/^N[º°o.]?\s+de\s+contador/im,'Potencia contratada');
+    const contracts=matches(contractBlock,'\\bP([1-6])\\s*=\\s*('+number+')\\s*kW\\b');
+    contracts.forEach(m=>{contracted[`P${m[1]}`]=num(m[2]);});
+    if(contracts.length!==6||Object.keys(contracted).length!==6)issues.push('Potencia contratada: faltan periodos o hay duplicados');
+    let consumptionReliable=active.length===6&&columns.join(',')==='1,2,3,4,5,6';
+    let energyReliable=energyEntries.length>0&&near(sum(energyEntries),fin.energy);
+    for(let i=1;i<=6;i++){
+      const key=`P${i}`,consumption=active[i-1]??null,entries=energyEntries.filter(e=>e.period===i),e=entries[0];
+      const cost=e?.amount??(consumption===0?0:null);
+      periods[key]={consumption,cost,price:e?.price??null};
+      if(e){
+        if(entries.length!==1||!near(e.consumption,consumption,.000001))consumptionReliable=false;
+        if(e.price<0||e.consumption<0||!near(round2(e.consumption*e.price),e.amount))energyReliable=false;
+      }else if(consumption!==0){consumptionReliable=false;energyReliable=false;}
+      if(registered.length===6)maximeters[key]=registered[i-1]/1000;
+      if(reactive.length===6)reactivePeriods[key]=reactive[i-1];
+    }
+    if(registered.length===6){maximeters._reliable=registered.every(v=>v>=0);maximeters._source='billing_period_registered_power';}
+    let powerReliable=powerEntries.length===6&&new Set(powerEntries.map(e=>e.period)).size===6&&near(sum(powerEntries),fin.power,.03);
+    // Preserve the printed annual rate; expose a daily rate only when the divisor
+    // is unambiguously corroborated by every billed line (including leap years).
+    const divisors=[365,366].filter(n=>powerEntries.length===6&&powerEntries.every(e=>near(round2(e.contractedKw*e.days*e.priceAnnual/n),e.amount)));
+    if(!divisors.length)powerReliable=false;
+    for(const e of powerEntries){
+      if(e.days!==billing.days||e.days<=0||e.contractedKw<0||e.priceAnnual<0||!near(e.contractedKw,contracted[`P${e.period}`],.000001))powerReliable=false;
+      if(divisors.length===1){e.annualDivisor=divisors[0];e.price=e.priceAnnual/divisors[0];}
+    }
+    const excessPresent=matches(summary,'^'+labels.excess+'\\b').length>0;
+    let excessReliable=excessPresent?fin.excess!=null&&excessEntries.length>0&&near(sum(excessEntries),fin.excess):excessEntries.length===0;
+    for(const e of excessEntries){
+      if(e.excessKw<0||e.price<0||e.days!==billing.days||!near(round2(e.excessKw*e.price*e.days),e.amount))excessReliable=false;
+    }
+    if(new Set(excessEntries.map(e=>e.period)).size!==excessEntries.length)excessReliable=false;
+    if(!excessPresent)fin.excess=0; // No billed charge in the complete, reconciled statement; not a measured zero.
+    if(!excessReliable)issues.push('Excesos: detalle y resumen no coherentes');
+    const subtotal=amount(detail,'Subtotal','Subtotal'),base=amount(detail,'Base\\s+Imponible','Base imponible');
+    if(!near(subtotal,round2(fin.power+fin.energy+fin.excess+fin.social)))issues.push('Subtotal no cuadra');
+    if(!near(base,round2(subtotal+fin.tax+fin.rental)))issues.push('Base imponible no cuadra');
+    const electricFormula=matches(detail,'^'+labels.tax+'\\s+('+money+')\\s*[x×]\\s*('+number+')\\s*%\\s+('+money+')'+suffix);
+    const vatFormula=matches(detail,'^IVA\\s*\\(\\s*('+number+')\\s*%\\)\\s+de\\s+('+money+')\\s+('+money+')'+suffix);
+    if(electricFormula.length!==1||!near(num(electricFormula[0]?.[1]),subtotal)||!near(round2(num(electricFormula[0]?.[1])*num(electricFormula[0]?.[2])/100),fin.tax))issues.push('Impuesto electrico: base o porcentaje no coherente');
+    if(vatFormula.length!==1||!near(num(vatFormula[0]?.[2]),base)||!near(round2(num(vatFormula[0]?.[2])*num(vatFormula[0]?.[1])/100),fin.vat))issues.push('IVA: base o porcentaje no coherente');
+    // Refuse unknown charged concepts, even if a compensating credit hides them.
+    const known=/^(?:DETALLE\s+FACTURA|CONCEPTO\b|T[eé]rmino\s+fijo\s*\(P|Excesos\s+de\s+potencia\s*\(P|Consumo\s*\(P|Financiaci[oó]n\s+Bono\s+Social\b|Subtotal\b|Impuesto\s+El[eé]ctrico\b|Alquiler\s+de\s+contador\b|Base\s+Imponible\b|IVA\b|TOTAL\b)/i;
+    for(const line of detail.split('\n').filter(Boolean))if(!known.test(line))issues.push('Detalle: linea no soportada');
+    const kwh=energyEntries.length?round2(energyEntries.reduce((s,e)=>s+e.consumption,0)):null;
+    if(kwh==null||!near(kwh,round2(active.reduce((s,v)=>s+v,0)),.05))consumptionReliable=false;
+    Object.assign(fin,{kwh,other:fin.social==null||fin.rental==null?null:round2(fin.social+fin.rental),discounts:0,service:0,benefitCredit:0,paymentTotal:fin.total,rate:null});
+    return{fin,periods,contracted,maximeters,reactivePeriods,energyReliable,issues:[...new Set(issues)],
+      consumption:{periods,sum:active.length===6?round2(active.reduce((s,v)=>s+v,0)):null,reliable:consumptionReliable},
+      powerDetail:{value:fin.power,entries:powerEntries,contracted,reliable:powerReliable,message:powerReliable?'':'Potencia: detalle P1-P6 no coherente'},
+      excessDetail:{value:fin.excess,entries:excessEntries,reliable:excessReliable,status:excessPresent?'billed':'not_billed'},
+      energyDetail:{entries:energyEntries,reliable:energyReliable,totalConsumptionSource:'sum_billed_energy_periods'}};
+  }
+
   function parse(d,file,options={}){
     const pages=pagesOf(d),all=flat(pages),text=textOf(all);if(!detect({pages,text}))return null;
-    const mode=variant({text}),identity=parseIdentity(pages,mode),meta=parseContractMeta(pages,mode),period=parsePeriod(text),fin=mode==='legacy'?parseLegacyFinancials(pages):parseModernFinancials(pages);
-    const consumption=parseConsumption(pages,mode,fin.kwh),powerDetail=parsePower(pages,mode,fin.power,meta.tariff),contracted=parseContracted(pages,mode,powerDetail.contracted),maximeters=parseMaximeters(pages);
-    const periods=applyEnergyRate(consumption.periods,fin.rate);
+    const mode=variant({text}),identityMode=mode==='legacy-30td'?'legacy':mode;
+    const identity=parseIdentity(pages,identityMode),meta=parseContractMeta(pages,identityMode),period=parsePeriod(text);
+    const six=mode==='legacy-30td'?parseLegacy30(pages,period):null;
+    const fin=six?six.fin:mode==='legacy'?parseLegacyFinancials(pages):parseModernFinancials(pages);
+    const consumption=six?six.consumption:parseConsumption(pages,mode,fin.kwh),powerDetail=six?six.powerDetail:parsePower(pages,mode,fin.power,meta.tariff);
+    const contracted=six?six.contracted:parseContracted(pages,mode,powerDetail.contracted),maximeters=six?six.maximeters:parseMaximeters(pages);
+    const periods=six?six.periods:applyEnergyRate(consumption.periods,fin.rate);
     const expectedEnergy=expectedEnergyPeriods(meta.tariff),energyPeriodsComplete=expectedEnergy?Object.keys(periods).filter(k=>/^P[1-6]$/.test(k)).length===expectedEnergy:Object.keys(periods).length>0;
-    const energyCostReliable=fin.energy!=null&&(mode==='legacy'||fin.rate==null||fin.kwh==null||Math.abs(round2(fin.kwh*fin.rate)-fin.energy)<=.02);
-    const accounted=round2((fin.power||0)+(fin.energy||0)+(fin.other||0)+(fin.tax||0)+(fin.vat||0)),diff=fin.total==null?null:round2(fin.total-accounted),balanced=fin.total!=null&&Math.abs(diff)<=.05;
-    const missing=[];
+    const energyCostReliable=six?six.energyReliable:fin.energy!=null&&(mode==='legacy'||fin.rate==null||fin.kwh==null||Math.abs(round2(fin.kwh*fin.rate)-fin.energy)<=.02);
+    const accounted=round2((fin.power||0)+(fin.energy||0)+(fin.excess||0)+(fin.other||0)+(fin.tax||0)+(fin.vat||0)),diff=fin.total==null?null:round2(fin.total-accounted),balanced=fin.total!=null&&Math.abs(diff)<=.05;
+    const missing=six?[...six.issues]:[];
+    if(mode==='unknown')missing.push('formato Repsol no soportado');
     if(!identity.holder)missing.push('titular');if(!identity.cups)missing.push('CUPS');if(identity.invoiceNumber==='Por identificar')missing.push('nº factura');if(period.label==='Por identificar')missing.push('periodo');if(meta.tariff==='—')missing.push('tarifa');if(fin.total==null)missing.push('total');if(fin.kwh==null)missing.push('consumo total');
-    if(!consumption.reliable)missing.push('consumo P1-P3 no cuadra con el total');if(!energyPeriodsComplete)missing.push('faltan periodos de consumo');if(!energyCostReliable)missing.push('coste de energía no cuadra con el precio');if(!powerDetail.reliable)missing.push(powerDetail.message||'potencia');if(!balanced)missing.push('cuadre económico');
+    if(!consumption.reliable)missing.push(six?'consumo P1-P6 no cuadra con el detalle':'consumo P1-P3 no cuadra con el total');if(!energyPeriodsComplete)missing.push('faltan periodos de consumo');if(!energyCostReliable)missing.push('coste de energía no cuadra con el precio');if(!powerDetail.reliable)missing.push(powerDetail.message||'potencia');if(!balanced)missing.push('cuadre económico');
     const readOk=!missing.length;
     const reading=/\(Real\)/i.test(text)||/Lectura\s+actual\s*\(Real\)/i.test(text)?{status:'actual',sourceLabel:'Lectura real indicada por Repsol'}:(options.readingClassifier?.(text)||{status:'unknown',sourceLabel:''});
-    const opportunity=[];const mxKeys=Object.keys(maximeters).filter(k=>/^P\d$/.test(k)&&contracted[k]!=null);if(mxKeys.length){const maxContracted=Math.max(...mxKeys.map(k=>Number(contracted[k])||0)),maxDemand=Math.max(...mxKeys.map(k=>Number(maximeters[k])||0));if(maxContracted>=10&&maxDemand>0&&maxDemand/maxContracted<=.5)opportunity.push('Posible potencia sobredimensionada: revisar máximas demandadas del último año');}
+    const opportunity=[];const mxKeys=Object.keys(maximeters).filter(k=>/^P\d$/.test(k)&&contracted[k]!=null);if(mxKeys.length&&(!six||maximeters._source==='annual_max_demand')){const maxContracted=Math.max(...mxKeys.map(k=>Number(contracted[k])||0)),maxDemand=Math.max(...mxKeys.map(k=>Number(maximeters[k])||0));if(maxContracted>=10&&maxDemand>0&&maxDemand/maxContracted<=.5)opportunity.push('Posible potencia sobredimensionada: revisar máximas demandadas del último año');}
     const adjustments=[];if(fin.discounts)adjustments.push({concept:'Descuento comercial',amount_eur:fin.discounts,category:'discount'});if(fin.benefitCredit)adjustments.push({concept:'Cupón saldo Waylet',amount_eur:fin.benefitCredit,category:'payment_benefit'});
     return{
-      file:file?.name||'',invoiceNumber:identity.invoiceNumber,company:identity.holder||'Por identificar',taxId:identity.taxId,cups:identity.cups,period:period.label,tariff:meta.tariff,kwh:fin.kwh,energy:fin.energy,power:fin.power,excess:0,reactive:0,compensation:0,social:fin.social,rental:fin.rental,integratorAdjustment:0,regularizationReactive:0,other:fin.other,tax:fin.tax,vat:fin.vat,igic:0,distributorCharges:0,total:fin.total,accounted,diff,balanced,readOk,readMessage:readOk?'Lectura correcta':`Falta o revisar: ${missing.join(', ')}`,readingStatus:reading.status||'unknown',readingSourceLabel:reading.sourceLabel||'',avg:fin.kwh&&fin.total?fin.total/fin.kwh:0,opportunity:opportunity.length?opportunity.join(' · '):'Sin alertas',periods,contracted,maximeters,parserVersion:options.parserVersion||'',parserRevision:REVISION,powerDetail,energyPricingMode:fin.rate!=null?'single_rate':'source_total',sourceFormat:'repsol',sourceVariant:mode,supplier:RETAILER,retailer:RETAILER,commercializer:RETAILER,supplyAddress:identity.supplyAddress,supplyCity:identity.supplyCity,supplyProvince:identity.supplyProvince,contract:identity.contract,contractNumber:identity.contract,accessContract:meta.accessContract,distributor:meta.distributor,contractType:meta.contractType,renewalDate:meta.renewalDate,meterNumber:meta.meterNumber,issueDate:identity.issueDate,billingStart:period.start,billingEnd:period.end,billingDays:period.days,discounts:fin.discounts,serviceTotal:fin.service||0,paymentTotal:fin.paymentTotal,benefitCredit:fin.benefitCredit,adjustments,validation:{consumptionPeriods:consumption.reliable,energyCost:energyCostReliable,power:powerDetail.reliable,economicBalance:balanced}
+      file:file?.name||'',invoiceNumber:identity.invoiceNumber,company:identity.holder||'Por identificar',taxId:identity.taxId,cups:identity.cups,period:period.label,tariff:meta.tariff,kwh:fin.kwh,energy:fin.energy,power:fin.power,excess:six?fin.excess:0,reactive:0,compensation:0,social:fin.social,rental:fin.rental,integratorAdjustment:0,regularizationReactive:0,other:fin.other,tax:fin.tax,vat:fin.vat,igic:0,distributorCharges:0,total:fin.total,accounted,diff,balanced,readOk,readMessage:readOk?'Lectura correcta':`Falta o revisar: ${missing.join(', ')}`,readingStatus:reading.status||'unknown',readingSourceLabel:reading.sourceLabel||'',avg:fin.kwh&&fin.total?fin.total/fin.kwh:0,opportunity:opportunity.length?opportunity.join(' · '):'Sin alertas',periods,contracted,maximeters,parserVersion:options.parserVersion||'',parserRevision:REVISION,powerDetail,energyPricingMode:six?'per_period':fin.rate!=null?'single_rate':'source_total',sourceFormat:'repsol',sourceVariant:mode,supplier:RETAILER,retailer:RETAILER,commercializer:RETAILER,supplyAddress:identity.supplyAddress,supplyCity:identity.supplyCity,supplyProvince:identity.supplyProvince,contract:identity.contract,contractNumber:identity.contract,accessContract:meta.accessContract,distributor:meta.distributor,contractType:meta.contractType,renewalDate:meta.renewalDate,meterNumber:meta.meterNumber,issueDate:identity.issueDate,billingStart:period.start,billingEnd:period.end,billingDays:period.days,discounts:fin.discounts,serviceTotal:fin.service||0,paymentTotal:fin.paymentTotal,benefitCredit:fin.benefitCredit,adjustments,validation:{consumptionPeriods:consumption.reliable,energyCost:energyCostReliable,power:powerDetail.reliable,economicBalance:balanced,...(six?{excess:six.excessDetail.reliable,sourceComplete:six.issues.length===0}:{})},
+      ...(six?{energyDetail:six.energyDetail,excessDetail:six.excessDetail,reactivePeriods:six.reactivePeriods,reactiveUnit:'kVArh',issues:six.issues}: {})
     };
   }
 
