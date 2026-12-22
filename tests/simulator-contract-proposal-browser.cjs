@@ -25,6 +25,14 @@ function bootstrap(){
   if(name==='save_ebt_simulation')return {data:{ok:true,id:'synthetic-quote',created:true},error:null};
   throw Error('Unexpected RPC '+name);
  }};
+  window.IBTHistoryPdfReport={ensurePdfLibrary:async()=>class {
+    constructor(){this.lines=[];this.internal={getNumberOfPages:()=>1};}
+    setProperties(value){this.properties=value;}
+    setFont(){} setFontSize(){} setTextColor(){} setDrawColor(){} line(){} setPage(){} addPage(){}
+    splitTextToSize(value){return [value];}
+    text(value){this.lines.push(value);}
+    save(filename){window.qa.contractPdf=this.lines.join('\n');window.qa.contractFile=filename;window.qa.contractTitle=this.properties.title;}
+  }};
  window.addEventListener('error',e=>window.qa.errors.push(e.message));
  window.addEventListener('unhandledrejection',e=>window.qa.errors.push(String(e.reason)));
 }
@@ -59,10 +67,10 @@ check('calculate completes offline for declared prices without any database call
  await manual(p);const before=await p.evaluate(()=>qa.calls.length);await p.evaluate(()=>qa.offline=true);
  await p.click('#simCalculate');assert.equal(await p.isDisabled('#simCopy'),false);assert.equal(await p.isDisabled('#simSave'),true);
  assert.equal(await p.isDisabled('#simDraftDownload'),false);assert.equal(await p.evaluate(()=>qa.calls.length),before);
- await p.click('#simCopy');const text=await p.evaluate(()=>qa.clipboard);
- assert.equal(await p.textContent('#simCopy'),'Copiar datos al portapapeles');
- assert.match(text,/^DATOS SUMINISTRO:/);assert.match(text,/P1: consumo anual declarado 1000 kWh, base 0.15, fee 10, coste del periodo 160.00000/);
- assert.match(text,/DATOS CLIENTE:\nNombre:\nNIF\/CIF:\nDirección Fiscal:\nCorreo electrónico:\nTeléfono:\nIBAN:$/);
+ await p.click('#simCopy');const text=await p.evaluate(()=>qa.contractPdf);
+ assert.equal(await p.textContent('#simCopy'),'Datos Contratación');
+ assert.match(text,/^DATOS SUMINISTRO:/m);assert.match(text,/P1: consumo anual declarado 1000 kWh, base 0.15, fee 10, coste del periodo 160.00000/);
+ assert.match(text,/DATOS CLIENTE:\nNombre:\nNIF\/CIF:\nDirección Fiscal:\nCorreo electrónico:\nTeléfono:\nIBAN:$/m);
  assert.doesNotMatch(text,/Ingreso bruto|Pago previsto cliente|Términos propuestos/);
  assert.equal(await p.textContent('#simClientMonthly'),'95,27\u00a0\u20ac');
  assert.equal(await p.textContent('#simIncomeMonthly'),'5,67\u00a0\u20ac');
@@ -124,8 +132,8 @@ check('local proposal snapshot is explicitly downloaded, never written to invoic
 });
 check('copy uses the live complete proposal without requiring calculate and never copies a previous fee',async p=>{
  await manual(p);assert.equal(await p.isDisabled('#simCopy'),false);assert.equal(await p.isDisabled('#simSave'),true);
- await p.click('#simCopy');assert.match(await p.evaluate(()=>qa.clipboard),/base 0.15, fee 10, coste del periodo 160.00000/);
- await p.fill('#sim-energy-0-fee','15');await p.click('#simCopy');const text=await p.evaluate(()=>qa.clipboard);
+ await p.click('#simCopy');assert.match(await p.evaluate(()=>qa.contractPdf),/base 0.15, fee 10, coste del periodo 160.00000/);
+ await p.fill('#sim-energy-0-fee','15');await p.click('#simCopy');const text=await p.evaluate(()=>qa.contractPdf);
  assert.match(text,/base 0.15, fee 15, coste del periodo 165.00000/);assert.doesNotMatch(text,/fee 10,/);assert.equal(await p.textContent('#simClientMonthly'),'97,77\u00a0\u20ac');
  await p.fill('#sim-energy-0-quantity','');assert.equal(await p.isDisabled('#simCopy'),true);
 });
@@ -149,6 +157,6 @@ check('all seven screen widths remain usable for the contract proposal',async p=
 });
 (async()=>{const browser=await chromium.launch({headless:true,executablePath:process.env.EBT_CHROMIUM_PATH||undefined});let failed=0;
 try{for(const t of cases){const c=await browser.newContext({viewport:{width:1440,height:1300}});await c.route('**/*',r=>r.abort());const p=await c.newPage();p.setDefaultTimeout(4000);
- try{await p.setContent(html);await p.evaluate(bootstrap);for(const f of ['simulator-core.js','simulator-offer-input.js','simulator-tariff-ui.js','simulator-ui.js'])await p.addScriptTag({content:source(f)});await p.click('#simuladorNav');await t.fn(p);assert.deepEqual(await p.evaluate(()=>qa.errors),[]);console.log('PASS '+t.name);}
+ try{await p.setContent(html);await p.evaluate(bootstrap);for(const f of ['simulator-core.js','simulator-offer-input.js','simulator-tariff-ui.js','simulator-contract-pdf.js','simulator-ui.js'])await p.addScriptTag({content:source(f)});await p.click('#simuladorNav');await t.fn(p);assert.deepEqual(await p.evaluate(()=>qa.errors),[]);console.log('PASS '+t.name);}
  catch(e){failed++;console.error('FAIL '+t.name+'\n'+e.stack);}finally{await c.close();}
 }}finally{await browser.close();}console.log(JSON.stringify({scenarios:cases.length,passed:cases.length-failed,failed,synthetic:true}));if(failed)process.exitCode=1;})();
