@@ -131,7 +131,7 @@ async function save(event){
  if(!domain.date(from)||review.offers.some(o=>o.until<from))return status('fenieAdminStatus','Indica una fecha inicial válida dentro de la vigencia del documento.');
  const rev=revision,k=key(),id=readId;pending=true;paintReview();
  try{
-  const {error}=await table().insert({effective_from:from,offers:review.offers.map(domain.stored)});
+  const {error}=await table().insert({effective_from:from,offers:review.offers.map(o=>domain.stored(o.offer.startsWith('2.0TD:')?{...o,pricingModel:domain.fixed20PricingModel}:o))});
   if(!same(rev,k)||!admin())return;
   if(error)throw Error();
   if(id===readId){review=null;$('fenieFile').value='';}

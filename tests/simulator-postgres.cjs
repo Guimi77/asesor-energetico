@@ -41,7 +41,8 @@ const migrations = [
   'supabase/migrations/20261217082118_private_fenie_variable_estimates.sql',
   'supabase/migrations/20261218085421_private_fenie_simulations.sql',
   'supabase/migrations/20261218131558_private_ebt_simulation_archive.sql',
-  'supabase/migrations/20261221141500_fenie_fixed_remuneration.sql'
+  'supabase/migrations/20261221141500_fenie_fixed_remuneration.sql',
+  'supabase/migrations/20261222132000_fenie_fixed_20_pricing_reference.sql'
 ];
 const db = new Client({ connectionString });
 let tariffId, savedId, failed = 0, passed = 0;
@@ -169,6 +170,38 @@ const register = (id = savedId, cups = '') => rpc('register_ebt_possible_client'
       assert.deepEqual((await read()).rows.map(v=>v.state),['active']);
       for(const role of ['client','inactive','missing']){await actor(role);assert.equal((await read()).rowCount,0);}
       await actor('anon');await denied(read);
+    });
+    await check('Feníe fixed 2.0 saves the rounded calculated customer prices and keeps legacy requests distinct', async () => {
+      const product=fenieCatalog.products[0],model=fenieScenario.fixed20PricingModel;
+      const offers=fenieCatalog.products.map(p=>{
+        const entry=fenieScenario.stored(fenieParser.parsePage(fenieFixture({product:p})));
+        if(p.access==='2.0TD')entry.pricingModel=model;
+        return entry;
+      });
+      await actor('admin');
+      const id=(await db.query("insert into public.fenie_fixed_tariff_versions(effective_from,offers) values ('2027-01-01',$1) returning id",[JSON.stringify(offers)])).rows[0].id;
+      await db.query("update public.fenie_fixed_tariff_versions set state='active' where id=$1",[id]);
+      await actor('staff');
+      const input={product:product.id,date:'2027-01-02',days:30,power:[4,4],energy:[100,200,300],current:200,
+        commissionRate:.2,annualKwh:4000,annualBasis:'manual',eligibleAnnualKwh:4000,p3Share:.5,publicCharging:false,commercialBreakdownVerified:false};
+      const save=(params,key=randomUUID())=>rpc('save_fenie_simulation',[key,null,null,id,params]);
+      assert.equal((await save({...input,pricingModel:model,commissionRate:8.1})).reason,'invalid_numeric_input');
+      assert.equal((await save({...input,pricingModel:'unknown'})).reason,'tariff_changed');
+      const legacy=await save(input);
+      const key=randomUUID(),current=await save({...input,pricingModel:model},key);
+      assert.equal(legacy.ok,true);assert.equal(current.ok,true);
+      assert.deepEqual(await save({...input,pricingModel:model},key),{ok:true,created:false,id:current.id});
+      await db.query('reset role');
+      const snapshot=async id=>(await db.query('select tariff_snapshot,result_snapshot from private.fenie_simulations where id=$1',[id])).rows[0];
+      const a=await snapshot(current.id),b=await snapshot(legacy.id);
+      assert.equal(a.tariff_snapshot.pricingModel,model);
+      const base=offers[0].energy;
+      assert.deepEqual(a.tariff_snapshot.energy,fenieScenario.customerEnergyPrices(product,offers[0],.2));
+      assert.ok(Math.abs(a.result_snapshot.energyCost-fenieScenario.estimate(product,offers[0],
+        {...input,annualConsumption:4000}).energyCost)<1e-8);
+      assert.equal(a.result_snapshot.annualGain.min,.8);
+      assert.equal(b.tariff_snapshot.pricingModel,undefined);
+      assert.deepEqual(b.tariff_snapshot.energy,base);
     });
     await check('Feníe saves verified versions and commission separately, with linked internal history', async () => {
       const offerList=fenieCatalog.products.map(product=>({...fenieScenario.stored(fenieParser.parsePage(fenieFixture({product}))),until:'2027-01-31'}));

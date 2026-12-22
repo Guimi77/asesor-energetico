@@ -4,7 +4,27 @@
 const catalog=typeof module==='object'&&module.exports?require('./simulator-fenie-catalog.js'):root.EBTFenieCatalog;
 const number=n=>typeof n==='number'&&Number.isFinite(n)&&n>=0;
 const date=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
-const stored=entry=>({offer:entry.offer,until:entry.until,power:entry.power.slice(),energy:entry.energy.slice()});
+const fixed20PricingModel='fixed20_reference_350_v1';
+const fixed20Default=3.5;
+const fixed20PriceRule=(product,entry)=>catalog.products.includes(product)&&product.access==='2.0TD'&&entry?.offer===product.id&&entry.pricingModel===fixed20PricingModel;
+const stored=entry=>({offer:entry.offer,until:entry.until,power:entry.power.slice(),energy:entry.energy.slice(),
+ ...(entry.pricingModel===fixed20PricingModel?{pricingModel:fixed20PricingModel}:{})});
+function customerEnergyPrices(product,entry,commissionRate){
+ if(!fixed20PriceRule(product,entry))return entry.energy;
+ const rate=commissionRate??fixed20Default;
+ if(!number(rate)||rate<0.2||rate>8||rate!==Number(rate.toFixed(8)))throw Error('Indica una comisión entre 0,20 y 8 €/MWh.');
+ // Published reference includes the default; replace its effect, not the remuneration itself.
+ const decimal8=n=>BigInt(n.toFixed(8).replace('.',''));
+ const delta=(decimal8(rate)-decimal8(fixed20Default))*30457n;
+ // Integer decimals match PostgreSQL round(numeric, 6), including half units.
+ const prices=entry.energy.map(price=>{
+   const net=decimal8(price)*10000000n+delta;
+   const rounded=net>=0n?(net+500000000n)/1000000000n:-((-net+500000000n)/1000000000n);
+   return Number(rounded)/1000000;
+ });
+ if(!prices.every(number))throw Error('El precio calculado no es válido.');
+ return prices;
+}
 function select(versions,product,when){
  if(!catalog.products.includes(product)||!date(when))return null;
  const eligible=versions.filter(v=>v.state==='active'&&date(v.effective_from)&&when>=v.effective_from)
@@ -33,8 +53,9 @@ function estimate(product,entry,input){
  const sum=(q,r)=>q.reduce((total,x,i)=>total+x*r[i],0);
  const commissionRate=catalog.separateRemuneration(product)?0:(input.commissionRate??0);
  if(!number(commissionRate))throw Error('Introduce una comisión variable válida en €/MWh.');
- const commission=energy.reduce((total,x)=>total+x,0)*commissionRate/1000;
- const powerCost=sum(power,entry.power)*days,energyCost=sum(energy,entry.energy)+commission,total=powerCost+energyCost;
+ const adjusted=fixed20PriceRule(product,entry);
+ const commission=adjusted?0:energy.reduce((total,x)=>total+x,0)*commissionRate/1000;
+ const powerCost=sum(power,entry.power)*days,energyCost=sum(energy,customerEnergyPrices(product,entry,input.commissionRate))+commission,total=powerCost+energyCost;
  if(!Number.isFinite(total))throw Error('El importe supera el rango admitido.');
  return {powerCost,energyCost,total,difference:number(currentCost)?currentCost-total:null};
 }
@@ -44,6 +65,6 @@ function annualRemuneration(product,reference,kwh){
  const fixed=reference.monthly*12,consumption=kwh*reference.min/1000;
  return Number.isFinite(fixed+consumption)?{fixed,consumption,total:fixed+consumption}:null;
 }
-const api=Object.freeze({estimate,select,date,stored,annualRemuneration});
+const api=Object.freeze({estimate,select,date,stored,annualRemuneration,fixed20PricingModel,fixed20Default,fixed20PriceRule,customerEnergyPrices});
 if(typeof module==='object'&&module.exports)module.exports=api;else root.EBTFenieScenario=api;
 })(globalThis);
