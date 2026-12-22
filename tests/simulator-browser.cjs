@@ -122,9 +122,9 @@ check('WOLF annual breakdown needs accredited full-year detail and unchanged mea
       for(const method of ['select','eq','is','order','in','limit'])chain[method]=()=>chain;
       return chain;
     };
-    window.IBTSimulator.openForSupply({cups:'ES0000000000000001AA0F',supplyId:'synthetic-supply',tariff:'2.0TD',address:'Calle Sintética 1',iban:'IBAN-NO-COPIAR'});
-    window.EnergyMaster={find:()=>({cups:'ES0000000000000001AA0F',supplyId:'synthetic-supply',holder:'Titular Sintético',address:'Calle Sintética 1',
-      holderTaxId:'NIF-SINTETICO',effectiveEmail:'test@example.invalid',effectivePhone:'000000000',effectiveBankAccount:'ZZ00SINTETICOFALSO0001'})};
+    window.IBTSimulator.openForSupply({cups:'ES0000000000000001AA0F',supplyId:'synthetic-supply',tariff:'2.0TD',address:'Calle de Prueba 1',iban:'IBAN-NO-COPIAR'});
+    window.EnergyMaster={find:()=>({cups:'ES0000000000000001AA0F',supplyId:'synthetic-supply',holder:'Titular Sintético',address:'Calle de Prueba 1',
+      holderTaxId:'00000001A',effectiveEmail:'test@example.com',effectivePhone:'000000000',effectiveBankAccount:'ZZ00SINTETICOFALSO0001'})};
   });
   await page.locator('#simInvoiceList').evaluate(el=>{el.closest('details').hidden=false;el.closest('details').open=true;});
   await page.locator('#simInvoiceList input').check();
@@ -137,11 +137,11 @@ check('WOLF annual breakdown needs accredited full-year detail and unchanged mea
   await page.waitForFunction(()=>!document.getElementById('simResults').hidden);
   await page.click('#simCopy');
   assert.match(await page.evaluate(()=>window.qa.contractPdf),/P1: consumo anual acreditado 100 kWh/);
-  assert.match(await page.evaluate(()=>window.qa.contractPdf),/Dirección suministro: Calle Sintética 1/);
-  assert.equal(await page.evaluate(()=>window.qa.contractTitle),'Titular Sintético - Calle Sintética 1 - ES0000000000000001AA0F');
+  assert.match(await page.evaluate(()=>window.qa.contractPdf),/Dirección suministro: Calle de Prueba 1/);
+  assert.equal(await page.evaluate(()=>window.qa.contractTitle),'Titular Sintético - Calle de Prueba 1 - ES0000000000000001AA0F');
   assert.doesNotMatch(await page.evaluate(()=>window.qa.contractPdf),/IBAN-NO-COPIAR/);
   assert.match(await page.evaluate(()=>window.qa.contractPdf),/^IBAN: ZZ00SINTETICOFALSO0001$/m);
-  assert.match(await page.evaluate(()=>window.qa.contractPdf),/^NIF\/CIF: NIF-SINTETICO$/m);
+  assert.match(await page.evaluate(()=>window.qa.contractPdf),/^NIF\/CIF: 00000001A$/m);
   assert.match(await page.evaluate(()=>window.qa.contractPdf),/P3: consumo anual acreditado 300 kWh/);
   await page.fill('#sim-energy-0-quantity','101');
   await page.click('#simCalculate');
