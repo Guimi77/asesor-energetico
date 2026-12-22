@@ -25,13 +25,25 @@ function customerEnergyPrices(product,entry,commissionRate){
  if(!prices.every(number))throw Error('El precio calculado no es válido.');
  return prices;
 }
-function select(versions,product,when){
- if(!catalog.products.includes(product)||!date(when))return null;
+function select(versions,product,when,variant='capture'){
+ if(!catalog.products.includes(product)||!date(when)||!['capture','renewal'].includes(variant))return null;
+ if(variant==='renewal'&&product.access!=='2.0TD')return null;
  const eligible=versions.filter(v=>v.state==='active'&&date(v.effective_from)&&when>=v.effective_from)
   .sort((a,b)=>b.effective_from.localeCompare(a.effective_from));
  // Never revive an older tariff if the newest applicable publication has expired.
  const found=eligible[0]?.offers?.find(e=>e.offer===product.id);
- return found&&date(found.until)&&when<=found.until?{...stored(found),from:eligible[0].effective_from}:null;
+ if(!found||!date(found.until)||when>found.until)return null;
+ if(variant==='capture')return {...stored(found),from:eligible[0].effective_from};
+ const quote=found.renewal,validRates=(a,n)=>Array.isArray(a)&&a.length===n&&a.every(number);
+ if(found.pricingModel!==fixed20PricingModel||!date(quote?.from)||!date(quote?.until)||
+    quote.from<eligible[0].effective_from||quote.until>found.until||when<quote.from||when>quote.until||
+    !validRates(quote.power,2)||!validRates(quote.energy,3)||
+    (product.mode==='single'&&!quote.energy.every(x=>x===quote.energy[0])))return null;
+ return {...stored({...found,...quote}),from:quote.from,catalogFrom:eligible[0].effective_from,tariffVariant:'renewal'};
+}
+function renewalLimit(product,kwh){
+ if(product.access!=='2.0TD'||!number(kwh))return false;
+ return product.min===null?kwh<10000:kwh>1000&&kwh<25000;
 }
 function estimate(product,entry,input){
  if(!catalog.products.includes(product)||!entry||entry.offer!==product.id)throw Error('Tarifa fija vigente no disponible.');
@@ -49,6 +61,7 @@ function estimate(product,entry,input){
    commercialBreakdownVerified:input.commercialBreakdownVerified===true
  });
  if(product.access==='2.0TD'&&Math.max(...power)>15)issues.push('La potencia supera el máximo aplicable en 2.0TD.');
+ if(entry.tariffVariant==='renewal'&&!renewalLimit(product,annualConsumption))issues.push('Consumo fuera del tarifario de renovación.');
  if(issues.length)throw Error(issues.join('. '));
  const sum=(q,r)=>q.reduce((total,x,i)=>total+x*r[i],0);
  const commissionRate=catalog.separateRemuneration(product)?0:(input.commissionRate??0);
@@ -65,6 +78,6 @@ function annualRemuneration(product,reference,kwh){
  const fixed=reference.monthly*12,consumption=kwh*reference.min/1000;
  return Number.isFinite(fixed+consumption)?{fixed,consumption,total:fixed+consumption}:null;
 }
-const api=Object.freeze({estimate,select,date,stored,annualRemuneration,fixed20PricingModel,fixed20Default,fixed20PriceRule,customerEnergyPrices});
+const api=Object.freeze({estimate,select,date,stored,annualRemuneration,fixed20PricingModel,fixed20Default,fixed20PriceRule,customerEnergyPrices,renewalLimit});
 if(typeof module==='object'&&module.exports)module.exports=api;else root.EBTFenieScenario=api;
 })(globalThis);

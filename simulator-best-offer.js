@@ -89,8 +89,9 @@ function rank({input,seaCatalog=[],fenieVersions=[],fenieEvidence={},historicalC
  }
  for(const p of products.products.filter(p=>p.access===access)){
   try{
-   const entry=fenie.select(fenieVersions,p,input.date);
-   if(!entry){skip('FENIE',p.id,p.name,'Sin una versión fija activa y vigente.');continue;}
+   const variant=access==='2.0TD'&&fenieEvidence.tariffVariant==='renewal'?'renewal':'capture';
+   const entry=fenie.select(fenieVersions,p,input.date,variant);
+   if(!entry){skip('FENIE',p.id,p.name,variant==='renewal'?'Sin precios de renovación vigentes.':'Sin una versión fija activa y vigente.');continue;}
    const consumption=fenieEvidence.commercialEnergyByOffer?.[p.id];
    const commercial=p.mode==='commercial';
    const reviewed=commercial&&consumption?.verified===true&&vector(consumption.energy,2)&&sameTotal(sum(consumption.energy),total);

@@ -42,7 +42,8 @@ const migrations = [
   'supabase/migrations/20261218085421_private_fenie_simulations.sql',
   'supabase/migrations/20261218131558_private_ebt_simulation_archive.sql',
   'supabase/migrations/20261221141500_fenie_fixed_remuneration.sql',
-  'supabase/migrations/20261222132000_fenie_fixed_20_pricing_reference.sql'
+  'supabase/migrations/20261222132000_fenie_fixed_20_pricing_reference.sql',
+  'supabase/migrations/20261222141000_fenie_fixed_20_renewal_tariffs.sql'
 ];
 const db = new Client({ connectionString });
 let tariffId, savedId, failed = 0, passed = 0;
@@ -201,6 +202,23 @@ const register = (id = savedId, cups = '') => rpc('register_ebt_possible_client'
       assert.equal(a.result_snapshot.annualGain.min,.8);
       assert.equal(b.tariff_snapshot.pricingModel,undefined);
       assert.deepEqual(b.tariff_snapshot.energy,base);
+      assert.equal((await save({...input,pricingModel:model,tariffVariant:'renewal'})).reason,'tariff_not_in_force');
+      const changed=structuredClone(activated);
+      changed[0].renewal={from:'2027-01-03',until:'2027-01-20',power:[.1,.2],energy:[.204,.204,.204]};
+      await db.query("update public.fenie_fixed_tariff_versions set offers=$2 where id=$1",[id,JSON.stringify(changed)]);
+      await actor('staff');
+      for(const date of ['2027-01-02','2027-01-21']){
+        assert.equal((await save({...input,date,pricingModel:model,tariffVariant:'renewal'})).reason,'tariff_not_in_force');
+      }
+      const renewed=await save({...input,date:'2027-01-03',pricingModel:model,tariffVariant:'renewal'});
+      assert.equal(renewed.ok,true);
+      assert.equal((await save({...input,date:'2027-01-03',pricingModel:model,tariffVariant:'renewal',eligibleAnnualKwh:10000})).reason,'offer_not_applicable');
+      await db.query('reset role');
+      const kept=await snapshot(renewed.id);
+      assert.equal(kept.tariff_snapshot.tariffVariant,'renewal');
+      assert.equal(kept.tariff_snapshot.from,'2027-01-03');
+      assert.deepEqual(kept.tariff_snapshot.energy,[.193949,.193949,.193949]);
+      assert.deepEqual((await snapshot(legacy.id)).tariff_snapshot,b.tariff_snapshot);
     });
     await check('Feníe saves verified versions and commission separately, with linked internal history', async () => {
       const offerList=fenieCatalog.products.map(product=>({...fenieScenario.stored(fenieParser.parsePage(fenieFixture({product}))),until:'2027-01-31'}));
