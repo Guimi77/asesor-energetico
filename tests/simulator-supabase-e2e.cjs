@@ -244,7 +244,7 @@ async function snapshot() {
       p_input:s.input_snapshot,p_result:s.result_snapshot})).data,saved);
     assert.equal(replay.created,false);assert.equal(replay.id,saved.id);
     await page.click('#simSaved');
-    await page.waitForFunction(()=>document.getElementById('simSavedList').textContent.includes('pending_review'));
+    await page.waitForFunction(()=>document.getElementById('simSavedList').textContent.includes('Sin aceptar'));
     console.log('PASS real admin calculation, durable snapshot, idempotency and history retrieval');scenarios++;
     for(const suffix of ['', '0F']){
       await page.click('#simuladorNav');
