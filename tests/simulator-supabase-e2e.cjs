@@ -396,8 +396,9 @@ async function snapshot() {
     assert.match(await page.textContent('#simSupplyGainValue'),/Sin oferta aceptada/);
     page.once('dialog',dialog=>dialog.accept());await acceptOffer.click();
     await page.waitForFunction(()=>/^44,00\s*€/.test(document.querySelector('#simSupplyGainValue').textContent));
-    assert.equal(await savedRow.getByRole('button',{name:/Quitar simulación/}).count(),0);
     const unaccept=savedRow.getByRole('button',{name:'Desmarcar aceptación'});
+    await unaccept.waitFor();
+    assert.equal(await savedRow.getByRole('button',{name:/Quitar simulación/}).count(),0);
     page.once('dialog',dialog=>dialog.accept());await unaccept.click();
     await page.getByText('Sin oferta aceptada. No se imputa ganancia.',{exact:true}).waitFor();
     console.log('PASS only the accepted offer imputes its annual gain; acceptance is reversible');scenarios++;
