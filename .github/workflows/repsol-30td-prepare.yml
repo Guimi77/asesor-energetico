@@ -22,9 +22,10 @@ jobs:
           python scripts/apply-repsol-30td.py
           node --check repsol-parser.js
           node --check xtra-history.js
+          node --check auth-bootstrap.js
           git diff --check
-      - name: Repsol regression and integration
-        run: node --test tests/repsol-parser.test.cjs tests/repsol-30td.test.cjs tests/repsol-integration.test.cjs
+      - name: Repsol regression, integration and cache
+        run: node --test tests/repsol-parser.test.cjs tests/repsol-30td.test.cjs tests/repsol-integration.test.cjs tests/runtime-cache-bust.test.cjs
       - name: Store tested code blobs without moving any branch
         env:
           GH_TOKEN: ${{ github.token }}
@@ -32,7 +33,7 @@ jobs:
           python - <<'PY'
           import os,json,subprocess
           from pathlib import Path
-          files=['repsol-parser.js','xtra-history.js','index.html','.github/workflows/parser-regression.yml']
+          files=['repsol-parser.js','xtra-history.js','auth-bootstrap.js','index.html','.github/workflows/parser-regression.yml']
           for name in files:
               payload=json.dumps({'content':Path(name).read_text(encoding='utf-8'),'encoding':'utf-8'})
               result=subprocess.run(['gh','api','--method','POST','repos/'+os.environ['GITHUB_REPOSITORY']+'/git/blobs','--input','-'],input=payload,text=True,capture_output=True,check=True)
