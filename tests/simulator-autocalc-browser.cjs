@@ -114,7 +114,7 @@ const annual=[1200,2400,3600];
   await p.waitForFunction(()=>!document.getElementById('simSave').disabled);await ready();
   await p.fill('#simFenieFeeTrialRate','8');await ready();
   close(await money('simClientMonthly'),(8*.1*365+7200*.148)/12);
-  close(await money('simIncomeMonthly'),57.6/12);
+  close(await money('simIncomeMonthly'),57.6/12);close(await money('simFenieGainMonthly'),57.6/12);assert.match(await p.textContent('#simFenieGainMonthlyNote'),/Media mensual/);
   assert.equal(await p.isVisible('#simQuoteHighlights'),true);
   await p.fill('#simFenieFeeTrialRate','-1');await blocked();
   await p.fill('#simFenieFeeTrialRate','2');await ready();close(await money('simIncomeMonthly'),14.4/12);
@@ -150,7 +150,7 @@ const annual=[1200,2400,3600];
   await p.waitForFunction(()=>!document.getElementById('simSave').disabled);await ready();
   assert.equal(await p.isVisible('#simFenieFeeTrialRate'),false);
   close(await money('simClientMonthly'),(20*.1*6*365+6000*.15)/12);
-  close(await money('simIncomeMonthly'),(2*12+6*1.75)/12);
+  close(await money('simIncomeMonthly'),(2*12+6*1.75)/12);close(await money('simFenieGainMonthly'),(2*12+6*1.75)/12);
   await p.locator('#simPdf').setInputFiles({name:'synthetic.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-synthetic')});await blocked();
   console.log('PASS Feníe 3.0 fixed remuneration and pending PDF block');
 

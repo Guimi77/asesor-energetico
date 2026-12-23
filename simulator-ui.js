@@ -114,10 +114,13 @@
      text('simIncomeCaption','Retribución interna Feníe');
      text('simClientCaption','Potencia + energía');
    }else{
-     const gain=$('simFenieFeeTrialAmount').textContent;
+     const gain=fenieGain(annualKwh,total);
      for(const prefix of ['sim','simLive']){
-       $(prefix+'FenieGainRow').hidden=gain==='—';
-       text(prefix+'FenieGainAnnual',gain);
+       $(prefix+'FenieGainRow').hidden=gain===null;
+       text(prefix+'FenieGainAnnual',showMoney(gain));
+       // This is the annual forecast divided by 12, not an invoice amount.
+       text(prefix+'FenieGainMonthly',gain===null?'—':eur(gain/12));
+       $(prefix+'FenieGainMonthlyNote').hidden=gain===null;
      }
    }
  }
@@ -556,7 +559,7 @@
        // Only local state changes here: persistence remains an explicit click.
        validateSea(data);
      }
-     const message=complete?(estimateActive()?'Vista previa con consumo estimado. '+altaGuardText:proposalMode()?'Propuesta actualizada. Puedes descargar los datos de contratación; no se ha guardado ni contratado nada.':'Comparación actualizada automáticamente.'):
+     const message=complete?(estimateActive()?'Vista previa con consumo estimado. '+altaGuardText:declaredPrices()?'Cálculo completo con precios declarados. Revisa las condiciones comerciales antes de contratar.':'Comparación actualizada automáticamente.'):
        'Resultados parciales. '+shown.join(' ')+(more>0?' ('+more+' comprobaciones adicionales pendientes.)':'');
      text('simValidationStatus',message);
      $('simValidationStatus').dataset.state=complete?'ready':'pending';
@@ -1928,7 +1931,7 @@
        <section><div class="sim-heading"><h3>Resultado económico</h3></div><table><thead><tr><th>Potencia + energía</th><th data-primary-heading>Periodo</th><th>Anual</th></tr></thead><tbody>
        <tr id="simCurrentRow"><th scope="row">Coste Comercializadora Actual</th><td id="simCurrent"></td><td id="simCurrentAnnual"></td></tr>
        <tr><th id="simProposedLabel" scope="row">Coste ENERGÍA BT</th><td id="simProposed" class="sim-after"></td><td id="simProposedAnnual" class="sim-after"></td></tr>
-       <tr id="simFenieGainRow" hidden><th scope="row">Ganancia bruta anual (interna)</th><td>—</td><td id="simFenieGainAnnual">—</td></tr></tbody>
+       <tr id="simFenieGainRow" hidden><th scope="row">Ganancia bruta (interna)</th><td><span id="simFenieGainMonthly">—</span><small id="simFenieGainMonthlyNote" hidden> · Media mensual</small></td><td id="simFenieGainAnnual">—</td></tr></tbody>
        <tfoot><tr id="simDifferenceRow"><th scope="row">Diferencia total</th><td id="simDifference"></td><td><span id="simDifferenceAnnual"></span><small id="simDifferenceRatio"></small></td></tr></tfoot></table></section>
        <section id="simCommissionSection"><div class="sim-heading"><h3>Comisiones ENERGÍA BT</h3><span>Ingresos brutos</span></div><table><thead><tr><th>Concepto</th><th data-primary-heading>Periodo</th><th>Anual</th></tr></thead><tbody>
        <tr><th scope="row">Potencia</th><td id="simPowerCommission"></td><td id="simPowerCommissionAnnual"></td></tr>
