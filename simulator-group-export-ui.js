@@ -38,13 +38,24 @@ async function pageRows(make,current,label){
  }
  throw Error('Demasiados registros; divide el grupo y vuelve a intentar.');
 }
+function currentRetailer(supply,bills){
+ if(domain().retailerKind(supply.currentRetailer))return supply.currentRetailer;
+ const isDate=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
+ const valid=bills.filter(b=>b.validation_status==='valid'&&!b.superseded_by&&isDate(b.billing_start)&&isDate(b.billing_end)&&b.billing_start<=b.billing_end)
+   .sort((a,b)=>b.billing_end.localeCompare(a.billing_end)||b.billing_start.localeCompare(a.billing_start));
+ const latest=valid[0];
+ if(!latest)return supply.currentRetailer||'';
+ const kind=domain().retailerKind(latest.retailer);
+ const samePeriod=valid.filter(b=>b.billing_start===latest.billing_start&&b.billing_end===latest.billing_end);
+ return kind&&samePeriod.every(b=>domain().retailerKind(b.retailer)===kind)?String(latest.retailer).trim():supply.currentRetailer||'';
+}
 async function fetchEvidence(db,supplies,current,onProgress=()=>{}){
  const ids=supplies.map(x=>x.id),idSet=new Set(ids);
  if(idSet.size!==ids.length||ids.some(x=>!x))throw Error('Suministros del grupo no identificados.');
  let completed=0;
  const head=await mapBatches(chunk(ids,40),async(batch)=>{
    const rows=await pageRows((a,b)=>db.from('invoices')
-     .select('id,supply_id,invoice_number,billing_start,billing_end,billing_days,tariff,validation_status,superseded_by,consumption_kwh,energy_cost_eur,power_cost_eur')
+     .select('id,supply_id,invoice_number,billing_start,billing_end,billing_days,tariff,retailer,validation_status,superseded_by,consumption_kwh,energy_cost_eur,power_cost_eur')
      .in('supply_id',batch).eq('validation_status','valid').is('superseded_by',null).order('id').range(a,b),current,'facturas del grupo');
    if(rows.some(x=>!batch.includes(x.supply_id)||!x.id))throw Error('El histórico devolvió una factura ajena al lote.');
    completed+=batch.length;onProgress('Consultando histórico · '+completed+'/'+ids.length+' CUPS');
@@ -53,7 +64,10 @@ async function fetchEvidence(db,supplies,current,onProgress=()=>{}){
  const invoiceIds=new Set(head.map(x=>x.id));
  if(invoiceIds.size!==head.length||head.some(x=>!idSet.has(x.supply_id)))throw Error('Facturas duplicadas o ajenas al grupo.');
  const bySupply=new Map();for(const bill of head){if(!bySupply.has(bill.supply_id))bySupply.set(bill.supply_id,[]);bySupply.get(bill.supply_id).push(bill);}
- const selected=supplies.flatMap(s=>domain().yearWindow(bySupply.get(s.id)||[],s.access).bills||[]);
+ const selected=[...new Map(supplies.flatMap(s=>{
+   const bills=bySupply.get(s.id)||[],latest=domain().latestInvoice(bills).bill;
+   return [...(domain().yearWindow(bills,s.access).bills||[]),...(latest?[latest]:[])];
+ }).map(b=>[b.id,b])).values()];
  const selectedIds=selected.map(x=>x.id),selectedSet=new Set(selectedIds);
  onProgress('Leyendo periodos de '+selectedIds.length+' facturas comprobables…');
  const periodRead=(table,fields)=>mapBatches(chunk(selectedIds,80),async(batch)=>{
@@ -67,7 +81,10 @@ async function fetchEvidence(db,supplies,current,onProgress=()=>{}){
  const billSupply=new Map(selected.map(b=>[b.id,b.supply_id]));
  function groupDetails(rows){const out=new Map();for(const row of rows){if(!selectedSet.has(row.invoice_id))throw Error('Periodo no solicitado.');const id=billSupply.get(row.invoice_id);if(!out.has(id))out.set(id,[]);out.get(id).push(row);}return out;}
  const en=groupDetails(energy),pw=groupDetails(power);
- return supplies.map(s=>({...s,evidence:domain().evidence(s,bySupply.get(s.id)||[],en.get(s.id)||[],pw.get(s.id)||[])}));
+ return supplies.map(s=>{
+   const bills=bySupply.get(s.id)||[],energyRows=en.get(s.id)||[],powerRows=pw.get(s.id)||[];
+   return {...s,currentRetailer:currentRetailer(s,bills),period:domain().periodEvidence(s,bills,energyRows,powerRows),annualEligibility:domain().annualEvidence(s,bills,energyRows,powerRows)};
+ });
 }
 function membership(groupId,master,remote){
  if(remote?.ok!==true||!Array.isArray(remote.groups)||!remote.members||typeof remote.members!=='object')throw Error('No se pudo verificar el grupo comercial central.');
@@ -76,12 +93,12 @@ function membership(groupId,master,remote){
  const remoteIds=Object.entries(remote.members).filter(([,id])=>id===groupId).map(([id])=>id).sort();
  const local=master.filter(s=>s.portfolioId===groupId),localIds=local.map(s=>s.supplyId).sort();
  if(!remoteIds.length||localIds.length!==remoteIds.length||localIds.some((id,i)=>id!==remoteIds[i]))throw Error('El maestro y el grupo central no coinciden. Recarga Clientes antes de exportar.');
- const supplies=local.map(s=>({id:s.supplyId,cups:s.cups,access:String(s.tariff||'').trim(),name:String(s.alias||s.supplyName||s.address||s.holder||s.cups),power:[1,2,3,4,5,6].map(i=>num(s['p'+i]))}));
+ const supplies=local.map(s=>({id:s.supplyId,cups:s.cups,access:String(s.tariff||'').trim(),name:String(s.alias||s.supplyName||s.address||s.holder||s.cups),currentRetailer:String(domain().retailerKind(s.manualRetailer)?s.manualRetailer:s.retailer||'').trim(),power:[1,2,3,4,5,6].map(i=>num(s['p'+i]))}));
  if(supplies.some(s=>!adapt().cupsKey(s.cups))||new Set(supplies.map(s=>adapt().cupsKey(s.cups))).size!==supplies.length)throw Error('El grupo contiene CUPS inválidos o duplicados.');
  return {group:String(group.alias||group.name||'Grupo comercial'),supplies};
 }
 function membershipSignature(supplies){
- return JSON.stringify(supplies.map(s=>[s.id,s.cups,s.access,s.power]).sort((a,b)=>a[0].localeCompare(b[0])));
+ return JSON.stringify(supplies.map(s=>[s.id,s.cups,s.access,s.power,s.currentRetailer]).sort((a,b)=>a[0].localeCompare(b[0])));
 }
 function referenceMap(rows,date){
  const out=Object.create(null),seen=new Set();
@@ -94,7 +111,7 @@ function referenceMap(rows,date){
  }
  return out;
 }
-if(common){module.exports={fetchEvidence,membership,membershipSignature,referenceMap};return;}
+if(common){module.exports={fetchEvidence,membership,membershipSignature,referenceMap,currentRetailer};return;}
 const allowed=()=>['admin','staff'].includes(root.ibtCurrentProfile?.role)&&root.ibtCurrentProfile?.active!==false&&Boolean(root.ibtCurrentProfile?.id);
 const session=()=>JSON.stringify([root.ibtCurrentProfile?.id,root.ibtCurrentProfile?.role,root.ibtCurrentProfile?.active]);
 let generation=0,active=false;
