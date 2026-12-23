@@ -19,7 +19,7 @@
  const annualMode=()=>$('simBasis')?.value==='annual';
  const proposalMode=()=>$('simMode')?.value==='contract';
  const noPrevious=()=>['new','contract'].includes($('simMode')?.value);
- let rankingRequest=0;
+ let rankingRequest=0,generalRequest=0;
  const fenieMode=()=>$('simProvider')?.value==='FENIE';
  const fenieProducts=()=>window.EBTFenieCatalog?.products||[];
  const fenieProduct=()=>fenieProducts().find(p=>p.id===$('simOffer')?.value);
@@ -167,7 +167,9 @@
    $('sim-power-0-baseInput')?.focus();
  }
  function clearRanking(){
-   rankingRequest++;
+   rankingRequest++;generalRequest++;
+   if($('simGeneral')){$('simGeneral').disabled=false;$('simGeneral').removeAttribute('aria-busy');}
+   text('simGeneralStatus','');
    if($('simBestOffer')){$('simBestOffer').disabled=false;$('simBestOffer').removeAttribute('aria-busy');}
    $('simBestResults')?.replaceChildren();
    text('simBestStatus','');
@@ -940,6 +942,64 @@
    }finally{
      if(request===rankingRequest&&roleOK()&&button.isConnected){button.disabled=false;button.removeAttribute('aria-busy');}
    }
+ }
+ async function downloadGeneral(){
+   const button=$('simGeneral');
+   if(!roleOK()||!mounted||!button||button.disabled)return;
+   const request=++generalRequest,rankRequest=rankingRequest,actor=sessionKey;
+   const current=()=>roleOK()&&mounted&&request===generalRequest&&actor===sessionKey&&rankRequest===rankingRequest&&button.isConnected&&!hasPdf;
+   button.disabled=true;button.setAttribute('aria-busy','true');
+   const status=t=>{if(button.isConnected&&request===generalRequest&&roleOK())text('simGeneralStatus',t);};
+   try{
+     if(hasPdf)throw Error('Revisa y aplica las facturas seleccionadas antes de generar la simulación general.');
+     const {data,invalid}=collectDraft();
+     // The general report deliberately ignores every entered fee; malformed measured quantities still prevent it.
+     if(invalid.some(x=>!x.includes(' fee ')))throw Error(invalid.find(x=>!x.includes(' fee ')));
+     if($('simCups').value.trim()&&!supply?.cups&&!enteredCups())throw Error('Selecciona el suministro o deja el campo vacío.');
+     const identity=reportIdentity(supply?.cups||enteredCups()||'');
+     const fenieEvidence={tariffVariant:fenieVariant(),publicCharging:$('simFeniePublicCharge')?.checked===true,
+       commercialEnergyByOffer:estimateActive()?{}:window.IBTFenieTariffs?.commercialEvidence()};
+     status('Consultando todas las ofertas vigentes…');
+     // Independently read the same role-gated catalogs without refreshing the form
+     // or invalidating a reviewed two-band Feníe scenario during this export.
+     const fetchCatalog=read=>withCatalogTimeout(Promise.resolve().then(read).then(({data,error})=>{
+       if(error||!Array.isArray(data))throw Error('No se pudo consultar un catálogo. No se generará un informe incompleto.');return data;
+     }));
+     const db=window.ibtSupabase;
+     const [sea,fenie]=await Promise.all([
+       data.access==='3.0TDVE'?Promise.resolve([]):fetchCatalog(()=>db.rpc('get_sea_tariff_catalog')),
+       data.access==='6.1TD'?Promise.resolve([]):fetchCatalog(()=>db.from('fenie_fixed_tariff_versions').select('id,effective_from,state,offers').order('effective_from',{ascending:false}))
+     ]);
+     if(!current())return;
+     let input=data,historicalCurrent=null;
+     const annual=core().annualEvidence(input)||core().annualSupplementEvidence(input);
+     if(!annual&&data.access==='3.0TD'&&!data.newSupply&&!estimateActive()&&data.consumptionBasis!=='annual'&&data.annualConsumption===null){
+       const historical=await withCatalogTimeout(historicalRankingBasis(data,rankRequest));
+       if(!current())return;
+       if(historical){
+         input={...data,days:historical.days,consumptionBasis:'annual',annualConsumption:historical.total,
+           power:historical.power,energy:historical.energy};historicalCurrent=historical.current;
+         fenieEvidence.commercialEnergyByOffer={};
+       }
+     }
+     if(historicalCurrent===null&&data.access==='3.0TD'&&annual&&!estimateActive()){
+       // For seasonal tariffs, use verified previous current prices only when the ordinary ranking does.
+       try{
+         const refs=await withCatalogTimeout(seasonalRankingReferences(data,rankRequest));
+         if(!current())return;
+         const rates=new Map(refs.map(ref=>[ref.period,ref.rate]));
+         if(rates.size)input={...input,energy:input.energy.map((r,i)=>rates.has(i+1)?{...r,currentPrice:rates.get(i+1)}:r)};
+       }catch{/* costs stay valid independently of incomplete current rates; savings remain unavailable */}
+     }
+     if(!current())return;
+     const model=window.EBTGeneralSimulationPdf.build({input,seaCatalog:sea,fenieVersions:fenie,fenieEvidence,identity,historicalCurrent});
+     status('Generando PDF de '+model.offers.length+' ofertas…');
+     const doc=await window.EBTGeneralSimulationPdf.generate(model,{stillCurrent:current});
+     if(!current())return;
+     doc.save('Simulación general'+(identity.cups?' '+identity.cups.replace(/[^A-Z0-9]/gi,''):'')+'.pdf');
+     status('PDF generado con '+model.offers.length+' ofertas comparables. Los datos de la simulación no se han modificado.');
+   }catch(error){status('No generado: '+error.message);}
+   finally{if(button.isConnected&&request===generalRequest){button.disabled=false;button.removeAttribute('aria-busy');}}
  }
  function selectedPrices(){
    if(!roleOK()||!$('simPriceSource'))return null;
@@ -1866,7 +1926,7 @@
 
    $('simulatorMount').innerHTML=`
    <header class="sim-banner"><div class="sim-brand">ENERGÍA <strong>BT</strong></div><h2>SIMULADOR COMPARATIVA</h2></header>
-   <div class="sim-proposal-start"><button id="simPrepareContract" type="button" class="primary">Preparar contrato sin factura</button><button id="simReset" type="button" class="secondary">Reiniciar simulación</button><span>Precio final del cliente e ingreso bruto EBT al ajustar el FEE.</span></div>
+   <div class="sim-proposal-start"><button id="simPrepareContract" type="button" class="primary">Preparar contrato sin factura</button><button id="simReset" type="button" class="secondary">Reiniciar simulación</button><button id="simGeneral" type="button" class="secondary">Simulación general</button><span>Precio final del cliente e ingreso bruto EBT al ajustar el FEE.</span></div><p id="simGeneralStatus" class="sim-note" role="status" aria-live="polite"></p>
    <div class="sim-toolbar">
      <label>Modo<select id="simMode"><option value="compare">Comparativa</option><option value="new">Alta nueva</option><option value="contract">Preparar contrato</option></select></label>
      <label>Tarifa de acceso<select id="simAccess"><option>2.0TD</option><option>3.0TD</option><option>6.1TD</option><option>3.0TDVE</option></select></label>
@@ -2024,6 +2084,7 @@
    $('simSaved').addEventListener('click',()=>void savedHistory());
    $('simPrepareContract').addEventListener('click',prepareContract);
    $('simReset').addEventListener('click',resetSimulation);
+   $('simGeneral').addEventListener('click',()=>void downloadGeneral());
    $('simPriceSource').addEventListener('change',()=>{if($('simPriceSource').value!=='manual')receivedSeaDraft=false;referenceToken++;syncBaseInputs();markEdited();invalidate();});
    $('simLoadReference').addEventListener('click',()=>$('simReferenceFile').click());
    $('simReferenceFile').addEventListener('change',()=>void loadReference($('simReferenceFile').files?.[0]));
@@ -2054,7 +2115,7 @@
    feedbackRequested=true;
    receivedSeaDraft=false;workingOffers.clear();referenceOffers=[];referenceDigest='';contractQuote=null;referenceToken++;
    cancelCupsLookup();typedCupsKey='';
-   relationshipEdited=false;calcRevision++;historyRequest++;preloadRequest++;rankingRequest++;
+   relationshipEdited=false;calcRevision++;historyRequest++;preloadRequest++;rankingRequest++;generalRequest++;
    supply=null;reportInvoice=null;invoices=[];selected=[];calculation=null;chosenTariff=null;lastInput=null;displayInput=null;saveKey=null;fenieRequest=null;dataOrigin=null;hasPdf=false;invoiceToken++;
    fenieFeeScope='';fenieCostPreference=null;costViewBeforeFenie=null;fenieCatalogSelection=null;
    window.dispatchEvent(new Event('ibt-simulation-invalidated'));

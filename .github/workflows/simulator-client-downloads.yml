@@ -19,6 +19,7 @@ jobs:
       - run: npm install --no-save --package-lock=false playwright@1.51.1 jspdf@2.5.2
       - run: npx playwright install --with-deps chromium
       - run: node tests/simulator-client-downloads-browser.cjs
+      - run: node tests/simulator-general-pdf-browser.cjs
       - name: Download both real PDFs without OCR or customer data
         run: node tests/simulator-client-downloads-real-pdf.cjs
         env:
