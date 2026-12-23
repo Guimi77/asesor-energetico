@@ -10,10 +10,10 @@
  const parse=el=>{const s=String(el?.value??'').trim().replace(',','.');if(!s)return null;if(!/^(?:\d+(?:\.\d{1,8})?|\.\d{1,8})$/.test(s)||Number(s)>1e9)throw Error('Valor no válido en '+el.getAttribute('aria-label'));return Number(s)};
  const eur=n=>Number(n).toLocaleString('es-ES',{style:'currency',currency:'EUR'});
  let supply=null,invoices=[],selected=[],calculation=null,chosenTariff=null,hasPdf=false,previewUrl=null,mounted=false,invoiceToken=0,lastInput=null,saveKey=null,navigatingFromSupply=false,dataOrigin=null,calcRevision=0,historyRequest=0;
- let reportInvoice=null,altaApplied=null,altaPdfValidation=null;
+ let reportInvoice=null,altaApplied=null,altaPdfValidation=null,displayInput=null;
  let cupsLookupTimer=0,cupsLookupToken=0,typedCupsKey='',preloadRequest=0;
- let relationshipEdited=false,calculationBusy=false,feedbackRequested=false,validationInterrupted=false;
- let workingOffers=new Map(),referenceOffers=[],referenceToken=0,referenceDigest='',readyQuote=null,contractQuote=null;
+ let relationshipEdited=false,feedbackRequested=true;
+ let workingOffers=new Map(),referenceOffers=[],referenceToken=0,referenceDigest='',contractQuote=null;
  const decimal=n=>n===null||n===undefined?'—':Number(n).toLocaleString('es-ES',{minimumFractionDigits:6,maximumFractionDigits:6});
  const showMoney=n=>n===null||n===undefined?'—':eur(n);
  const annualMode=()=>$('simBasis')?.value==='annual';
@@ -42,7 +42,7 @@
  const text=(id,v)=>{if($(id))$(id).textContent=v};
  const fixed20RangeMessage='Introduce una comisión entre 0,20 y 8 €/MWh.';
  const fenieRateDisplay=rate=>String(rate).replace('.',',');
- let fenieFeeScope='',fenieRequest=null,fenieCostPreference=null,costViewBeforeFenie=null;
+ let fenieFeeScope='',fenieRequest=null,fenieCostPreference=null,costViewBeforeFenie=null,fenieCatalogSelection=null;
  // Apply a default only to the matching selection and catalog price model.
  function fenieTrialFor(offer,date){
    const field=$('simFenieFeeTrialRate');
@@ -81,6 +81,15 @@
    text('simFenieFeeTrialDetail',invalid?(model?fixed20RangeMessage:'Introduce una comisión válida en €/MWh.'):'');text('simFenieCostCadence','Costes de la simulación');
    paintFenieComparison({});
  }
+ function fenieGain(annualKwh,total){
+   if(!Number.isFinite(annualKwh))return null;
+   const product=fenieProduct(),trial=currentFenieTrial();
+   if(separateFenie()){
+     const reference=window.IBTFenieTariffs?.variableEstimate(product.id,$('simDate').value);
+     return Number.isFinite(total)?window.EBTFenieScenario.annualRemuneration(product,reference,annualKwh)?.total??null:null;
+   }
+   return Number.isFinite(trial)?annualKwh/1000*trial:null;
+ }
  function paintFenieComparison({annualKwh=null,annualCosts=false,monthlyCosts=false,power=null,energy=null,total=null,days=null}={}){
    if(!roleOK()||!fenieMode()||!fenieProduct()||hasPdf)return;
    const trial=currentFenieTrial(),valid=Number.isFinite,annual=valid(annualKwh);
@@ -91,19 +100,31 @@
    const separate=separateFenie(), product=fenieProduct();
    const reference=separate?window.IBTFenieTariffs?.variableEstimate(product.id,$('simDate').value):null;
    const remuneration=separate&&valid(total)?window.EBTFenieScenario.annualRemuneration(product,reference,annualKwh):null;
-   text('simFenieFeeTrialAmount',separate?(remuneration?eur(remuneration.total):'—'):valid(trial)&&annual?eur(annualKwh/1000*trial):'—');
+   text('simFenieFeeTrialAmount',showMoney(fenieGain(annualKwh,total)));
    text('simFenieFeeTrialDetail',separate?(remuneration?'Previsión a 12 meses: '+eur(remuneration.fixed)+' por contrato + '+eur(remuneration.consumption)+' por consumo.':
      !annual?'Sin consumo anual: no se extrapola una factura.':
      'Retribución no calculada: faltan precios o una referencia de comisión vigente para esta oferta.') : Number.isNaN(trial)?(fixed20UsesRule()?fixed20RangeMessage:'Introduce una comisión válida en €/MWh.'):
      !annual?'Sin consumo anual: no se extrapola una factura.':
      trial===0?'Sin comisión: se aplica el precio base.':trial!==null?'Con la comisión indicada.':'');
-   if(fenieProduct().mode!=='commercial'){
+   if(fenieProduct().mode==='commercial'){
+     $('simQuoteHighlights').hidden=!annualCosts||!valid(total);
+     text('simClientMonthly',annualCosts&&valid(total)?showMoney(total/12):'—');
+     const gain=fenieGain(annualKwh,total);
+     text('simIncomeMonthly',annualCosts&&gain!==null?showMoney(gain/12):'—');
+     text('simIncomeCaption','Retribución interna Feníe');
+     text('simClientCaption','Potencia + energía');
+   }else{
      const gain=$('simFenieFeeTrialAmount').textContent;
      for(const prefix of ['sim','simLive']){
        $(prefix+'FenieGainRow').hidden=gain==='—';
        text(prefix+'FenieGainAnnual',gain);
      }
    }
+ }
+ function renderFenieGainOnly(){
+   if(!fenieMode()||!fenieProduct()||hasPdf)return;
+   if(lastInput&&calculation&&chosenTariff)renderComparison(lastInput,chosenTariff,calculation);
+   else previewFenie(false);
  }
  function showFenieProjection(data,view){
    const basis=view.display;
@@ -150,11 +171,8 @@
  }
  function invalidate({render=true,keepRanking=false}={}){
    if(!keepRanking)clearRanking();
-   calcRevision++;fenieRequest=null;altaPdfValidation=null;contractQuote=null;
-   if(calculationBusy)validationInterrupted=true;
-   calculationBusy=false;
-   if($('simCalculate')){$('simCalculate').disabled=false;$('simCalculate').removeAttribute('aria-busy');}
-   calculation=null;chosenTariff=null;lastInput=null;saveKey=null;readyQuote=null;
+   calcRevision++;$('simulatorMount').dataset.calculationState='partial';text('simVersionUsed','');fenieRequest=null;fenieCatalogSelection=null;altaPdfValidation=null;contractQuote=null;
+   calculation=null;chosenTariff=null;lastInput=null;displayInput=null;saveKey=null;
    window.dispatchEvent(new Event('ibt-simulation-invalidated'));
    if($('simSave'))$('simSave').disabled=true;
    if($('simDraftDownload'))$('simDraftDownload').disabled=true;
@@ -270,7 +288,7 @@
  }
  function basisChange(){
    resetAlta();
-   feedbackRequested=false;fenieCostPreference=null;costViewBeforeFenie=null;
+   feedbackRequested=true;fenieCostPreference=null;costViewBeforeFenie=null;
    // Do not annualize billed amounts or quantities. The source unit prices
    // of a reviewed invoice are valid inputs for an explicitly labelled projection.
    const keepRates=annualMode()&&reportInvoice?.validationState==='reviewed'&&reportInvoice.access===$('simAccess').value;
@@ -395,13 +413,13 @@
    const shownDifference=regularFenie?view.difference[display]:result.difference;
    $(prefix+'DifferenceRow').classList.toggle('sim-negative',shownDifference!==null&&shownDifference<0);
    $(prefix+'DifferenceRow').classList.toggle('sim-positive',shownDifference!==null&&shownDifference>=0);
-   if(!fenieMode())updateProposalHighlights(view,data);
+   updateProposalHighlights(view,data);
    text(prefix+'ProposedLabel','Coste '+providerName());
    if($(prefix+'CommissionSection'))$(prefix+'CommissionSection').hidden=fenieMode();
    $(prefix+'DifferenceRow').hidden=data.newSupply;$(prefix+'CurrentRow').hidden=data.newSupply;
    document.querySelectorAll('#'+prefix+'Results [data-primary-heading]').forEach(el=>el.textContent=primary==='monthly'?'Media mensual':'Periodo ('+data.days+' días)');
    text(prefix+'CoverageNote',view.annualAvailable?(view.evidence.kind==='supplement'?'Previsión anual con consumos introducidos y precios actuales disponibles. ':view.evidence.kind==='declared'?'Consumos anuales declarados, pendientes de revisión. ':'Consumo anual acreditado por el histórico. ')+'Media mensual = anual ÷ 12.':'Comparación de '+data.days+' días. Sin reparto anual acreditado: no se extrapolan consumos ni ahorros mensuales/anuales.');
-   text(prefix+'PreviewNote',provisional?(fenieMode()?'Vista previa de Feníe. Pulsa Calcular para revisar el escenario.':'Vista previa actualizada. Pulsa Calcular para validar antes de guardar o descargar.'):tariff?.sourceType==='declared'?'Cálculo con precios declarados, pendiente de revisión comercial.':'Cálculo revisado con el tarifario indicado.');
+   text(prefix+'PreviewNote',provisional?'Resultados actualizados automáticamente.':tariff?.sourceType==='declared'?'Cálculo con precios declarados, pendiente de revisión comercial.':'Cálculo revisado con el tarifario indicado.');
    $('simResults').hidden=partial;$('simResultPlaceholder').hidden=!partial;
    $('simLiveResults').hidden=!partial;
    if(partial)text(prefix+'PreviewNote','Resultados disponibles. Los valores pendientes se muestran con una raya, nunca como cero.');
@@ -412,7 +430,7 @@
  const estimateActive=()=>altaApplied!==null;
  const altaVisible=()=>Boolean(window.EBTAltaEstimate&&$('simMode')?.value==='new'&&
    ['2.0TD','3.0TD','6.1TD'].includes($('simAccess')?.value));
- const altaGuardText='Consumo orientativo: no acredita elegibilidad. Puedes descargar un PDF orientativo al calcular, pero no guardar ni preparar el contrato desde esta estimación.';
+ const altaGuardText='Consumo orientativo: no acredita elegibilidad. Puedes descargar un PDF orientativo cuando los datos estén completos, pero no guardar ni preparar el contrato desde esta estimación.';
  const altaPdfKey=tariff=>JSON.stringify([calcRevision,$('simCups')?.value,currentFenieTrial(),tariff]);
  function altaPdfReady(){
    return roleOK()&&mounted&&estimateActive()&&altaVisible()&&!hasPdf&&altaPdfValidation!==null&&altaPdfValidation===altaPdfKey(selectedPrices());
@@ -516,13 +534,15 @@
  }
  function preview(){
    if(!mounted||!$('simRows')||!roleOK())return null;
-   if(hasPdf){text('simValidationStatus','Revisa y aplica los PDF seleccionados antes de comparar.');return null;}
-   if(fenieMode())return previewFenie(false);
+   if(hasPdf){text('simValidationStatus','Revisa y aplica los PDF seleccionados antes de comparar.');$('simulatorMount').dataset.calculationState='partial';return null;}
+   if(fenieMode()){
+     try{return previewFenie(true);}catch(error){invalidate({render:false,keepRanking:true});text('simValidationStatus','No se pudo actualizar la vista: '+error.message);return null;}
+   }
    try{
      const {data,invalid}=collectDraft();
      const tariff=selectedPrices();
      const draft=core().preview(data,tariff),complete=draft.complete&&!invalid.length;
-     renderComparison(data,draft.tariff,draft.result,{provisional:true,partial:!complete||validationInterrupted});
+     if(!complete)renderComparison(data,draft.tariff,draft.result,{provisional:true,partial:true});
      const fields=draft.issues.filter(i=>!i.field.startsWith('tariff'));
      if(feedbackRequested)for(const issue of fields){
        const id=issue.field==='days'?'simDays':/^((power)|(energy))\.\d+\./.test(issue.field)?'sim-'+issue.field.replaceAll('.','-'):null;
@@ -531,15 +551,19 @@
      const notices=[...invalid,...fields.map(i=>i.message)];
      if(draft.issues.some(i=>i.field.startsWith('tariff')))notices.push(declaredPrices()?'Completa el precio base sin FEE de cada periodo.':'Elige precios de catálogo, introduce precios base o carga tu HTML local.');
      const shown=notices.slice(0,3),more=notices.length-shown.length;
-     readyQuote=proposalMode()&&complete?buildContractQuote(data,draft.tariff,core().calculate(data,draft.tariff)):null;
-     syncContractButton();
-     const message=complete?(estimateActive()?'Vista previa con consumo estimado. '+altaGuardText:proposalMode()?'Propuesta actualizada. Puedes descargar los datos de contratación; no se ha guardado ni contratado nada.':'Vista previa actualizada al editar. Calcular valida antes de guardar o descargar.'):
+     if(complete){
+       // Use the very same strict calculation that the former Calcular button used.
+       // Only local state changes here: persistence remains an explicit click.
+       validateSea(data);
+     }
+     const message=complete?(estimateActive()?'Vista previa con consumo estimado. '+altaGuardText:proposalMode()?'Propuesta actualizada. Puedes descargar los datos de contratación; no se ha guardado ni contratado nada.':'Comparación actualizada automáticamente.'):
        'Resultados parciales. '+shown.join(' ')+(more>0?' ('+more+' comprobaciones adicionales pendientes.)':'');
      text('simValidationStatus',message);
      $('simValidationStatus').dataset.state=complete?'ready':'pending';
-     $('simulatorMount').dataset.calculationState=complete?'preview':'partial';
+     $('simulatorMount').dataset.calculationState=complete&&!estimateActive()?'validated':complete?'preview':'partial';
      return {...draft,complete,invalid,message};
    }catch(error){
+     invalidate({render:false,keepRanking:true});
      text('simValidationStatus','No se pudo actualizar la vista: '+error.message);
      return null;
    }
@@ -588,7 +612,7 @@
      if(error)throw error;
      if(data?.ok!==true){
        const reasons={
-         tariff_changed:'El tarifario ha cambiado. Vuelve a calcular antes de guardar.',
+         tariff_changed:'El tarifario ha cambiado. Revisa los precios actualizados antes de guardar.',
          tariff_not_in_force:'La oferta no estaba vigente en la fecha elegida.',
          cups_already_exists_link_supply:'Abre el simulador desde la ficha del suministro para vincular este CUPS.',
          cups_supply_mismatch:'El CUPS no coincide con el suministro seleccionado.',
@@ -612,9 +636,12 @@
  }
  function previewFenie(validate){
    const {data,invalid}=collectDraft();
+   const relationship=$('simRelationship')?.value;
+   if(['FAMILIAR','AMIGO','NEUTRAL','ENEMIGO'].includes(relationship))data.internalRelationship=relationship;
    const badValues=invalid.filter(message=>!message.includes(' fee '));
    const trial=currentFenieTrial();
    let warning='',tariff=selectedPrices(),eligibility;
+   fenieCatalogSelection=JSON.stringify(tariff);
    const usesRule=fixed20UsesRule(fenieProduct(),tariff);
    let calculationTariff=tariff;
    try{
@@ -625,7 +652,7 @@
    }catch(error){warning=error.message;tariff=calculationTariff=null;}
    for(const kind of ['power','energy'])data[kind]=data[kind].map(row=>({...row,fee:kind==='power'||usesRule?0:trial??0}));
    const draft=core().preview(data,calculationTariff);
-   const complete=!badValues.length&&tariff&&draft.result.proposed!==null;
+   const complete=!badValues.length&&tariff&&draft.result.proposed!==null&&draft.issues.every(issue=>issue.field.endsWith('.currentCost'));
    renderComparison(data,draft.tariff,draft.result,{provisional:!validate,partial:!complete});
    text('simVersionUsed',complete?'Feníe · vigencia comercial hasta '+tariff.until:'');
    const message=badValues[0]||warning||(complete?(estimateActive()?'Coste previsto Feníe. '+altaGuardText+' ':'Comparación Feníe calculada. ')+(separateFenie()?'Precios de tarifario, sin recargo al cliente.':usesRule?'Precio calculado solo en energía con la comisión indicada.':trial===0?'Precios base: sin comisión.':'Comisión incluida solo en energía.'):'Completa los consumos por periodo y los días.');
@@ -634,8 +661,13 @@
    $('simulatorMount').dataset.calculationState=complete?(validate?'validated':'preview'):'partial';
    if(validate){
      // Prior invoice costs are not needed for a contract sheet; other issues must block it.
-     if(complete&&draft.issues.every(issue=>issue.field.endsWith('.currentCost')))
+     if(complete){
        setContractQuote(buildContractQuote(data,draft.tariff,draft.result));
+       if(draft.complete&&!estimateActive()){
+         calculation=core().calculate(data,draft.tariff);chosenTariff=draft.tariff;lastInput=data;
+         $('simDraftDownload').disabled=false;
+       }
+     }
      msg(message);
      const annual=complete?fenieAnnualForGain(data):null;
      if(complete&&annual&&(trial===null||trial<=10000)){
@@ -649,20 +681,6 @@
      if(complete&&!fenieRequest)msg(estimateActive()?altaGuardText:message+(separateFenie()?' Revisa el CUPS y los datos antes de guardar.':' Revisa el CUPS, la comisión y el consumo anual antes de guardar.'));
    }
    return draft;
- }
- async function calculateFenie(){
-   fenieRequest=null;altaPdfValidation=null;setContractQuote(null);signalAltaPdf();$('simSave').disabled=true;
-   if(hasPdf){text('simValidationStatus','Revisa y aplica los PDF seleccionados antes de comparar.');return;}
-   if(fenieProduct()?.mode==='commercial'){if(estimateActive())msg('Para esta oferta hacen falta las dos franjas reales de Feníe.');else window.IBTFenieTariffs?.openScenario(fenieProduct()?.id);return;}
-   const rev=calcRevision;
-   calculationBusy=true;$('simCalculate').disabled=true;$('simCalculate').setAttribute('aria-busy','true');
-   try{
-     await withCatalogTimeout(window.IBTFenieTariffs?.refresh({strict:true}));
-     if(roleOK()&&rev===calcRevision&&fenieMode())previewFenie(true);
-   }catch(error){if(roleOK()&&rev===calcRevision)text('simValidationStatus',error.message);}
-   finally{
-     if(roleOK()&&rev===calcRevision){calculationBusy=false;$('simCalculate').disabled=false;$('simCalculate').removeAttribute('aria-busy');}
-   }
  }
  async function withCatalogTimeout(task){
    let timer;
@@ -968,7 +986,7 @@
    // Explicitly start with zero added margin, shown in editable inputs.
    document.querySelectorAll('#simRows input[id$="-fee"]').forEach(el=>{if(el.value==='')el.value='0';});
    if(!selectedPrices())set('simPriceSource',referenceOffers.length?'reference':'manual');
-   syncBaseInputs();feedbackRequested=false;validationInterrupted=false;invalidate();
+   syncBaseInputs();feedbackRequested=true;invalidate();
    text('simPdfStatus','');invoiceStatus('idle','');
    window.dispatchEvent(new Event('ibt-simulator-context-changed'));
    msg('Propuesta de contrato: introduce potencias, consumos anuales previstos y FEE. No necesita factura ni precios anteriores.');
@@ -995,14 +1013,22 @@
    const el=$('simQuoteHighlights');if(!el)return;
    el.hidden=!view.annualAvailable;
    text('simClientMonthly',showMoney(view.proposed.monthly));
-   text('simIncomeMonthly',showMoney(view.commission.monthly));
+   const fenie=fenieMode();
+   const annualGain=fenie?(view.proposed.annual===null?null:fenieGain(fenieAnnualForGain(data).annualKwh,view.proposed.annual)):view.commission.annual;
+   text('simIncomeMonthly',showMoney(annualGain===null||annualGain===undefined?null:annualGain/12));
+   text('simIncomeCaption',fenie?(separateFenie()?'Retribución interna Feníe':'Comisión variable Feníe · energía'):'FEE de potencia + FEE de energía');
+   text('simClientCaption',fenie?'Potencia + energía':'Potencia + energía, FEE incluido');
  }
  function downloadDraft(){
-   if(!roleOK()||estimateActive()||!calculation||!chosenTariff||!lastInput)return;
+   if(!roleOK()||hasPdf||estimateActive()||$('simDraftDownload')?.disabled||!calculation||!chosenTariff||!lastInput)return;
    const snapshot={schema:'ebt-commercial-proposal-v1',createdAt:new Date().toISOString(),validationState:'pending_review',
      priceSource:chosenTariff.sourceType==='declared'?'declared':'catalog',
      input:structuredClone(lastInput),offer:structuredClone(chosenTariff),result:structuredClone(calculation),
-     projection:core().comparisonView(lastInput,chosenTariff,calculation)};
+     projection:core().comparisonView(displayInput||lastInput,chosenTariff,calculation)};
+   if(fenieMode()){
+     snapshot.provider='FENIE';snapshot.commissionRate=currentFenieTrial();
+     snapshot.annualGrossGain=fenieGain(fenieAnnualForGain(lastInput).annualKwh,snapshot.projection.proposed.annual);
+   }
    const url=URL.createObjectURL(new Blob([JSON.stringify(snapshot,null,2)],{type:'application/json'}));
    const a=document.createElement('a');a.href=url;a.download='propuesta-ebt-borrador-interno.json';a.click();
    setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -1061,59 +1087,48 @@
    else if(dataOrigin)data.sourceProvenance=structuredClone(dataOrigin);
    return data;
  }
- async function calculate(){
-   if(!roleOK())return;
-   if(fenieMode())return calculateFenie();
-   feedbackRequested=true;
-   invalidate({render:false});validationInterrupted=false;
-   const revision=calcRevision;
-   let timeout;
+ function validateSea(draftInput){
+   const data=collect(),tariff=selectedPrices();
+   if(data.offer==='ABI')throw Error('Fórmula indexada sin todos los componentes reales: cálculo bloqueado.');
+   if(!tariff)throw Error('No hay precios base disponibles para completar la propuesta EBT.');
+   const result=core().calculate(data,tariff);
+   chosenTariff=tariff;calculation=result;lastInput=data;displayInput=draftInput;saveKey??=crypto.randomUUID();
+   $('simSave').disabled=estimateActive()||!tariff.id;
+   $('simDraftDownload').disabled=estimateActive();
+   text('simVersionUsed',tariff.sourceType==='declared'?'Precios declarados: pendientes de revisión comercial.':'Tarifario '+result.version+' (vigente desde '+tariff.from+').');
+   renderComparison(draftInput,tariff,result);
+   setContractQuote(buildContractQuote(data,tariff,result));
+   if(estimateActive()&&!result.authorizationRequired)validateAltaPdf(tariff);
+ }
+ async function withCurrentCatalog(button,action){
+   if(!roleOK()||hasPdf||!button||button.disabled)return;
+   if(declaredPrices()||fenieMode()&&fenieProduct()?.mode==='commercial')return action();
+   const revision=calcRevision,scope=JSON.stringify([sessionKey,$('simCups').value,$('simProvider').value,$('simOffer').value,$('simDate').value]);
+   const original=JSON.stringify(selectedPrices());
+   const refresh=fenieMode()?window.IBTFenieTariffs?.refresh:window.IBTSeaTariffs?.refresh;
+   if(!refresh)return;
+   button.disabled=true;
    try{
-     if(hasPdf)throw Error('Hay PDF pendientes de leer mediante los parsers comunes. No se calculan datos sin validar.');
-     const data=collect();
-     if(data.offer==='ABI')throw Error('Fórmula indexada sin todos los componentes reales: cálculo bloqueado.');
-     calculationBusy=true;$('simCalculate').disabled=true;$('simCalculate').setAttribute('aria-busy','true');
-     msg('Validando la comparación ...');
-     text('simValidationStatus','Validando los datos. No se guarda ni se modifica el histórico.');
-     if(!declaredPrices())await Promise.race([window.IBTSeaTariffs.refresh(),new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('La consulta no responde. Se conservan tus datos y los resultados calculables.')),8000);})]);
-     // A late reply cannot validate values from before a user edit or session change.
-     if(revision!==calcRevision || !roleOK())return;
-     chosenTariff=selectedPrices();
-     if(!chosenTariff)throw Error('No hay precios base disponibles para completar la propuesta EBT.');
-     calculation=core().calculate(data,chosenTariff);
-     lastInput=data;saveKey=crypto.randomUUID();
-     if($('simSave'))$('simSave').disabled=estimateActive()||!chosenTariff.id;
-     if($('simDraftDownload'))$('simDraftDownload').disabled=estimateActive();
-     text('simVersionUsed',chosenTariff.sourceType==='declared'?'Propuesta calculada con precios declarados. Pendiente de revisión comercial.':'Tarifario '+calculation.version+' (vigente desde '+chosenTariff.from+').');
-     renderComparison(data,chosenTariff,calculation);
-     setContractQuote(buildContractQuote(data,chosenTariff,calculation));
-     $('simulatorMount').dataset.calculationState=estimateActive()?'preview':'validated';
-     if(estimateActive()){
-       text('simValidationStatus','Coste previsto para el consumo anual estimado. '+altaGuardText);
-       if(!calculation.authorizationRequired)validateAltaPdf(chosenTariff);
-       msg('Coste previsto, sin ahorro: no hay factura anterior.');
+     await withCatalogTimeout(refresh({strict:true}));
+     if(revision!==calcRevision || !roleOK()){
+       if(roleOK()&&button.isConnected&&scope===JSON.stringify([sessionKey,$('simCups').value,$('simProvider').value,$('simOffer').value,$('simDate').value])&&original!==JSON.stringify(selectedPrices()))
+         msg('El tarifario ha cambiado. Revisa los nuevos precios antes de guardar o descargar.');
        return;
      }
-     text('simValidationStatus',chosenTariff.sourceType==='declared'?'Cálculo completo con precios declarados. Revisa las condiciones comerciales antes de contratar.':'Comparación validada. Puedes descargar los datos de contratación o guardar la simulación.');
-     msg(chosenTariff.sourceType==='declared'?'Propuesta calculada. Puedes descargar los datos de contratación o el borrador local; no se guarda como tarifa activada.':'Simulación calculada. Los importes cubren solo energía y potencia del periodo indicado.');
+     // Catalog events validate/revoke snapshots. An unchanged catalog retains
+     // the exact request, PDF and idempotency key already reviewed on screen.
+     button.disabled=false;
+     return action();
    }catch(error){
-     if(revision!==calcRevision || !roleOK())return;
-     invalidate();
-     const feedback=$('simValidationStatus')?.textContent||'';
-     msg('Comparación pendiente: '+error.message);
-     text('simValidationStatus',error.message+' '+feedback);
-   }finally{
-     clearTimeout(timeout);
-     if(revision===calcRevision&&roleOK()){
-       calculationBusy=false;$('simCalculate').disabled=false;$('simCalculate').removeAttribute('aria-busy');
-     }
+     if(!roleOK()||revision!==calcRevision||!button.isConnected)return;
+     button.disabled=false;msg('No se pudo comprobar el tarifario. '+error.message);
    }
  }
  function buildContractQuote(input,tariff,result,energyBands=null){
    return {input,tariff,result,energyBands,retailer:$('simProvider')?.selectedOptions[0]?.textContent,
      offerName:($('simOffer')?.selectedOptions[0]?.textContent||'')+(tariff.tariffVariant==='renewal'?' · Renovación':'')};
  }
- function copySnapshot(){return hasPdf||estimateActive()?null:contractQuote||readyQuote;}
+ function copySnapshot(){return hasPdf||estimateActive()?null:contractQuote;}
  function syncContractButton(){
    const button=$('simCopy');
    if(button)button.disabled=!roleOK()||!copySnapshot()||button.dataset.exporting==='true';
@@ -1197,7 +1212,7 @@
    }catch(error){if(button?.isConnected&&roleOK())msg('No se pudo preparar el PDF: '+error.message);}
  }
  async function saveSimulation(){
-   if(estimateActive())return;
+   if(estimateActive()||hasPdf||!roleOK()||$('simSave')?.disabled)return;
    if(fenieMode()){
      const request=fenieRequest;
      return saveFenie(request,$('simSave'),msg,()=>fenieRequest===request);
@@ -1539,7 +1554,7 @@
        if(token!==invoiceToken || supply?.supplyId!==id || !roleOK())return;
        if(applied){
          lookupStatus('Última factura válida precargada: '+(last.invoice_number||'sin número')+
-           ' - '+last.billing_start+' a '+last.billing_end+'. Revisa los datos antes de calcular.');
+           ' - '+last.billing_start+' a '+last.billing_end+'. Completa los datos de la simulación.');
          return true;
        }
        lookupStatus('La última factura no se ha aplicado. Revisa el aviso; no se sustituyen datos que hayas editado.');
@@ -1601,7 +1616,7 @@
      invoiceStatus('loaded','Precargados '+items.length+' documentos, '+days+' días. '+
        (annualVerified?'Consumo anual completo y acreditado: '+annualKwh+' kWh.':'Consumo anual pendiente: no hay 365/366 días consecutivos comprobables.')+
        ' Campos sin dato = pendientes, nunca cero. '+cautions.join(' '));
-     invalidate();
+     invalidate({render:false});
      dataOrigin={type:'historic_invoice_detail',invoices:items.map(i=>({id:i.id,number:i.invoice_number,from:i.billing_start,to:i.billing_end})),
        annualBreakdown:annualVerified?{days,energy:Array.from({length:ne},(_,i)=>number($('sim-energy-'+i+'-quantity').value))}:null,userModified:false};
      const last=items.slice().sort((x,y)=>String(y.billing_end).localeCompare(String(x.billing_end)))[0];
@@ -1648,7 +1663,7 @@
    }catch(error){if(token===invoiceToken&&supply?.supplyId===id&&startRevision===calcRevision&&roleOK())text('simFeeHint','FEE internos no precargados. Revisa manualmente sus valores.');}
  }
  async function setSupply(next,{latest=false,editableCups=false}={}){
-   feedbackRequested=false;validationInterrupted=false;
+   feedbackRequested=true;
    if(!roleOK()||!next?.cups)return;
    receivedSeaDraft=false;
    cancelCupsLookup();typedCupsKey='';
@@ -1733,12 +1748,13 @@
    document.querySelectorAll('#simRows tr[data-kind]').forEach(row=>row.dataset.currentBasis='cost');syncPrices();
    hasPdf=false;
    invoiceToken++;
-   invalidate();
+   invalidate({render:false});
    dataOrigin={type:'local_pdf_common_parsers',invoices:Array.isArray(draft.sourceInvoices)?structuredClone(draft.sourceInvoices):[],userModified:false};
    reportInvoice=draft.comparisonInvoice?structuredClone(draft.comparisonInvoice):draft.sourceInvoices?.length===1?
      {validationState:'reviewed',cups:draft.cups,access,number:draft.sourceInvoices[0].invoiceNumber,
        from:draft.from,to:draft.to,days:draft.days,power:structuredClone(draft.power),energy:structuredClone(draft.energy)}:null;
    window.dispatchEvent(new Event('ibt-simulator-evidence-changed'));
+   preview();
    text('simPdfStatus','PDF revisados y aplicados al formulario.');
    msg('Datos de facturas revisados y aplicados en memoria, del '+draft.from+' al '+draft.to+
      '. Completa los campos pendientes si los hay.');
@@ -1775,7 +1791,7 @@
    if(hasPdf)throw Error('Revisa o retira las facturas pendientes antes de generar documentos.');
    const altaPdf=kind==='alta_estimate';
    if(estimateActive()&&!altaPdf)throw Error(altaGuardText);
-   if(altaPdf&&(!forExport||!altaPdfReady()))throw Error('Pulsa Calcular con una oferta compatible antes de descargar el PDF orientativo.');
+   if(altaPdf&&(!forExport||!altaPdfReady()))throw Error('Completa los datos con una oferta compatible antes de descargar el PDF orientativo.');
    const {data,invalid}=collectDraft();
    let tariff=fenieMode()?null:selectedPrices();
    if(fenieMode()&&forExport){
@@ -1858,7 +1874,6 @@
      <label>Precios base<select id="simPriceSource"><option value="catalog">Catálogo privado</option><option value="manual">Introducir precios base</option><option value="reference" disabled>HTML local cargado</option></select></label><button id="simLoadReference" class="secondary" type="button">Cargar precios del HTML</button><input id="simReferenceFile" type="file" accept=".html,.htm,text/html" hidden><span id="simReferenceStatus" role="status"></span><label class="sim-view-choice">COSTES<select id="simCostView"><option value="period">Periodo facturado</option><option value="monthly">Media mensual</option><option value="annual">Anual</option></select></label>
    </div>
    
-   <div id="simQuoteHighlights" class="sim-quote-highlights" hidden aria-live="polite"><div><span>El cliente pagaría · media mensual</span><strong id="simClientMonthly">—</strong><small>Potencia + energía, FEE incluido</small></div><div><span>Ingreso bruto previsto EBT · mensual</span><strong id="simIncomeMonthly">—</strong><small>FEE de potencia + FEE de energía</small></div><p>Previsión anual ÷ 12. Antes de impuestos, alquiler y servicios. No es beneficio neto ni factura final.</p></div>
    <section id="simAltaProfilePanel" class="sim-client-tools" hidden aria-labelledby="simAltaHeading">
      <h3 id="simAltaHeading">Consumo previsto para el alta</h3>
      <div class="sim-fields">
@@ -1919,13 +1934,14 @@
        <tr><th scope="row">Potencia</th><td id="simPowerCommission"></td><td id="simPowerCommissionAnnual"></td></tr>
        <tr><th scope="row">Energía</th><td id="simEnergyCommission"></td><td id="simEnergyCommissionAnnual"></td></tr></tbody><tfoot>
        <tr><th scope="row">Comisión total EBT</th><td id="simCommission" class="sim-after"></td><td id="simCommissionAnnual" class="sim-after"></td></tr></tfoot></table></section>
-     </div><p id="simCoverageNote" class="sim-note"></p><p id="simPreviewNote" class="sim-note"></p><p id="simVersionUsed" class="sim-note"></p>
+     </div><details class="sim-note"><summary>Base y vigencia del cálculo</summary><p id="simCoverageNote" class="sim-note"></p><p id="simPreviewNote" class="sim-note"></p><p id="simVersionUsed" class="sim-note"></p></details>
    </div>
+   <div id="simQuoteHighlights" class="sim-quote-highlights" hidden aria-live="polite"><div><span>El cliente pagaría · media mensual</span><strong id="simClientMonthly">—</strong><small id="simClientCaption">Potencia + energía, FEE incluido</small></div><div><span>Ingreso bruto previsto EBT · mensual</span><strong id="simIncomeMonthly">—</strong><small id="simIncomeCaption">FEE de potencia + FEE de energía</small></div><p>Previsión anual ÷ 12. Antes de impuestos, alquiler y servicios. No es beneficio neto ni factura final.</p></div>
    <section class="sim-client-tools" id="simBestSection"><button class="primary" type="button" id="simBestOffer">Buscar mejor oferta</button>
    <p class="sim-note">Compara los fijos vigentes de SEA y Feníe con los consumos anuales por periodo y los precios de referencia de la factura.</p>
    <p id="simBestStatus" role="status" aria-live="polite"></p><div id="simBestResults" class="table-wrap"></div></section>
-   <div class="sim-actions"><button class="primary" id="simCalculate" type="button">Calcular</button><button class="secondary" id="simCopy" disabled type="button">Datos Contratación</button><button class="secondary" id="simSave" disabled type="button">Guardar simulación</button><button class="secondary" id="simDraftDownload" disabled type="button">Descargar borrador local</button><button class="secondary" id="simSaved" type="button">Consultar simulaciones guardadas</button></div><div id="simSavedList"></div>
-   <p id="simMessage" role="status" aria-live="polite">Revisa los datos antes de calcular.</p><p id="simFeeHint" class="sim-note"></p><p id="simTariffSource" class="sim-note"></p><p id="simModeHelp" class="sim-note"></p><p class="sim-note">Los originales y el histórico no se modifican. Relación laboral y FEE: información interna, no destinada a informes de cliente.</p>`;
+   <div class="sim-actions"><button class="secondary" id="simCopy" disabled type="button">Datos Contratación</button><button class="secondary" id="simSave" disabled type="button">Guardar simulación</button><button class="secondary" id="simDraftDownload" disabled type="button">Descargar borrador local</button><button class="secondary" id="simSaved" type="button">Consultar simulaciones guardadas</button></div><div id="simSavedList"></div>
+   <p id="simMessage" role="status" aria-live="polite">Completa los datos de la simulación.</p><p id="simFeeHint" class="sim-note"></p><p id="simTariffSource" class="sim-note"></p><p id="simModeHelp" class="sim-note"></p><p class="sim-note">Los originales y el histórico no se modifican. Relación laboral y FEE: información interna, no destinada a informes de cliente.</p>`;
    // Reuse the same result component for partial values without marking them validated.
    const partialPanel=$('simResults').cloneNode(true);
    for(const node of [partialPanel,...partialPanel.querySelectorAll('[id]')])node.id=node.id.replace(/^sim/,'simLive');
@@ -1934,7 +1950,6 @@
    $('simAltaProfile').append(...Object.entries(window.EBTAltaEstimate?.profiles||{}).map(([v,label])=>new Option(label,v)));
    if(!core()?.periods){
      text('simValidationStatus','No se ha cargado el motor del simulador. Recarga la aplicación antes de calcular.');
-     $('simCalculate').disabled=true;
      return;
    }
    offerChange();
@@ -1999,18 +2014,17 @@
    $('simRelationship').addEventListener('change',()=>{relationshipEdited=true;$('simRelationship').dataset.value=$('simRelationship').value;markEdited();invalidate();});
    $('simCostView').addEventListener('change',()=>{
      if(fenieMode())fenieCostPreference=$('simCostView').value;
-     if(calculation&&lastInput&&chosenTariff)renderComparison(lastInput,chosenTariff,calculation);else preview();
+     if(calculation&&lastInput&&chosenTariff)renderComparison(displayInput||lastInput,chosenTariff,calculation);else if(fenieMode())previewFenie(false);else preview();
    });
-   $('simCalculate').addEventListener('click',()=>void calculate());
-   $('simCopy').addEventListener('click',()=>void downloadContractData());
-   $('simSave').addEventListener('click',()=>void saveSimulation());
+   $('simCopy').addEventListener('click',()=>void withCurrentCatalog($('simCopy'),downloadContractData));
+   $('simSave').addEventListener('click',()=>void withCurrentCatalog($('simSave'),saveSimulation));
    $('simSaved').addEventListener('click',()=>void savedHistory());
    $('simPrepareContract').addEventListener('click',prepareContract);
    $('simReset').addEventListener('click',resetSimulation);
    $('simPriceSource').addEventListener('change',()=>{if($('simPriceSource').value!=='manual')receivedSeaDraft=false;referenceToken++;syncBaseInputs();markEdited();invalidate();});
    $('simLoadReference').addEventListener('click',()=>$('simReferenceFile').click());
    $('simReferenceFile').addEventListener('change',()=>void loadReference($('simReferenceFile').files?.[0]));
-   $('simDraftDownload').addEventListener('click',downloadDraft);
+   $('simDraftDownload').addEventListener('click',()=>void withCurrentCatalog($('simDraftDownload'),downloadDraft));
    $('simPreload').addEventListener('click',()=>void preload());
    $('simPdf').addEventListener('change',()=>{
       cancelCupsLookup();
@@ -2034,12 +2048,12 @@
  // Remove the draft's DOM and invalidate work tied to it. Catalogs and
  // server-side simulations are deliberately outside this lifecycle.
  function discardDraft(){
-   feedbackRequested=false;calculationBusy=false;validationInterrupted=false;
-   receivedSeaDraft=false;workingOffers.clear();referenceOffers=[];referenceDigest='';readyQuote=null;contractQuote=null;referenceToken++;
+   feedbackRequested=true;
+   receivedSeaDraft=false;workingOffers.clear();referenceOffers=[];referenceDigest='';contractQuote=null;referenceToken++;
    cancelCupsLookup();typedCupsKey='';
    relationshipEdited=false;calcRevision++;historyRequest++;preloadRequest++;rankingRequest++;
-   supply=null;reportInvoice=null;invoices=[];selected=[];calculation=null;chosenTariff=null;lastInput=null;saveKey=null;fenieRequest=null;dataOrigin=null;hasPdf=false;invoiceToken++;
-   fenieFeeScope='';fenieCostPreference=null;costViewBeforeFenie=null;
+   supply=null;reportInvoice=null;invoices=[];selected=[];calculation=null;chosenTariff=null;lastInput=null;displayInput=null;saveKey=null;fenieRequest=null;dataOrigin=null;hasPdf=false;invoiceToken++;
+   fenieFeeScope='';fenieCostPreference=null;costViewBeforeFenie=null;fenieCatalogSelection=null;
    window.dispatchEvent(new Event('ibt-simulation-invalidated'));
    clearScreenshot();
    altaApplied=null;altaPdfValidation=null;signalAltaPdf();
@@ -2071,7 +2085,7 @@
    if(roleOK() && !mounted)mount();
  }
  function openManual(){
-   feedbackRequested=false;validationInterrupted=false;
+   feedbackRequested=true;
    if(!roleOK() || navigatingFromSupply || !mounted)return;
    receivedSeaDraft=false;
    cancelCupsLookup();typedCupsKey='';lookupStatus('Busca por nombre, alias de cliente, CUPS o alias de suministro.');
@@ -2121,26 +2135,31 @@
    if(!roleOK()||!mounted)return;
    // At the cutover, the active P0 replaces the older 3.0TD name. Historical dates and manual quotes remain unchanged.
    const access=$('simAccess').value;
-   if(!fenieMode()&&!declaredPrices()&&!calculationBusy&&!$('simBestOffer').disabled&&access==='3.0TD'&&$('simOffer').value==='ABF 6P'&&
+   if(!fenieMode()&&!declaredPrices()&&!$('simBestOffer').disabled&&access==='3.0TD'&&$('simOffer').value==='ABF 6P'&&
       !selectedPrices()&&window.IBTSeaTariffs?.selectTariff(access,'ABF 6P P0',$('simDate').value)){
      set('simOffer','ABF 6P P0');periodRows({preserve:true});return;
    }
    paintRates();
    updateSeaLimitWarning();
-   if(!calculationBusy){
-     if(calculation&&!declaredPrices()&&!fenieMode())invalidate({keepRanking:true});
-     else if(!calculation)preview();
+   if(!fenieMode()&&!declaredPrices()){
+     if(calculation||copySnapshot()){
+       if(JSON.stringify(chosenTariff)!==JSON.stringify(selectedPrices()))invalidate({keepRanking:true});
+     }else preview();
    }
  }
  window.addEventListener('ibt-sea-tariffs-changed',()=>{syncSeaCatalog();signalAltaPdf();});
 
  window.addEventListener('ibt-fenie-tariffs-changed',()=>{
-   if(roleOK()&&mounted&&fenieMode()){updateFenieFee();paintRates();if(!calculationBusy){setContractQuote(null);preview();}signalAltaPdf();}
+   if(roleOK()&&mounted&&fenieMode()){
+     if(calculation||copySnapshot()||fenieRequest||altaPdfValidation!==null){
+       if(fenieCatalogSelection!==JSON.stringify(selectedPrices()))invalidate({keepRanking:true});
+     }else{updateFenieFee();paintRates();preview();}
+   }
  });
  window.addEventListener('ibt-fenie-variable-estimates-changed',()=>{
    if(!mounted||!roleOK()||!fenieMode())return;
    if(fenieProduct()?.mode==='commercial')window.dispatchEvent(new Event('ibt-fenie-reference-repaint'));
-   else previewFenie(false);
+   else if(!hasPdf)renderFenieGainOnly();
  });
  window.addEventListener('ibt-fenie-evidence-changed',clearRanking);
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',sync,{once:true});else sync();
