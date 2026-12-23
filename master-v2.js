@@ -571,11 +571,14 @@
           ? `${memberList.length} clientes legales · ${holders.length} titular${holders.length === 1 ? '' : 'es'} · ${list.length} suministro${list.length === 1 ? '' : 's'}`
           : `${holders.length} titular${holders.length === 1 ? '' : 'es'} · ${list.length} suministro${list.length === 1 ? '' : 's'}`;
 
+        const exportGroup = internal && window.ibtCurrentProfile?.active !== false && portfolioId
+          ? `<span><button type="button" class="secondary group-sim-export" data-portfolio-id="${esc(portfolioId)}">Simulación Excel</button><small class="group-sim-export-status" role="status" aria-live="polite"></small></span>`
+          : '';
         const addTop = multiClient
           ? ''
           : `<button class="company-link add-supply" data-client="${esc(primaryClient)}"${isBusinessGroup ? ' data-new-holder="1"' : ''}>${isBusinessGroup ? '+ Nuevo titular / suministro' : '+ Nuevo suministro'}</button>`;
 
-        return `<article class="card company-card company-card-tree ${multiClient ? 'multi-client-group' : ''} client-type-${esc(String(type).toLowerCase())}" data-client-primary="${esc(primaryClient)}" data-client-type="${esc(type)}" data-client-count="${memberList.length}"><div class="company-card-head"><span class="company-mark">${esc(name.slice(0, 2).toUpperCase())}</span><span class="status ${type === 'PENDIENTE' ? 'review' : 'ok'}">${esc(type)}</span></div><div class="client-tree-title"><div><div class="client-group-heading">${toggle}<h3><button class="client-group-profile-link" type="button" aria-label="Abrir ficha del grupo ${esc(name)}">${esc(name)}</button></h3>${workBadge}${alertIcon}</div>${legalLine}<small>${summary}</small></div>${addTop}</div><div class="client-group-contents" ${collapsed ? 'hidden' : ''}>${memberRows}<div class="holder-tree">${folders}</div></div></article>`;
+        return `<article class="card company-card company-card-tree ${multiClient ? 'multi-client-group' : ''} client-type-${esc(String(type).toLowerCase())}" data-client-primary="${esc(primaryClient)}" data-client-type="${esc(type)}" data-client-count="${memberList.length}"><div class="company-card-head"><span class="company-mark">${esc(name.slice(0, 2).toUpperCase())}</span><span class="status ${type === 'PENDIENTE' ? 'review' : 'ok'}">${esc(type)}</span></div><div class="client-tree-title"><div><div class="client-group-heading">${toggle}<h3><button class="client-group-profile-link" type="button" aria-label="Abrir ficha del grupo ${esc(name)}">${esc(name)}</button></h3>${workBadge}${alertIcon}</div>${legalLine}<small>${summary}</small></div>${exportGroup}${addTop}</div><div class="client-group-contents" ${collapsed ? 'hidden' : ''}>${memberRows}<div class="holder-tree">${folders}</div></div></article>`;
       })
       .join('');
 
