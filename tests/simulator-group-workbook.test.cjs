@@ -28,11 +28,11 @@ test('portfolio identity uses exact ID set, not aliases; no private fields passe
  assert.notEqual(ui.membershipSignature(m.supplies),ui.membershipSignature([{...m.supplies[0],power:[7,7]}]));
 });
 test('batched extraction of 300 CUPS avoids N+1, preserves every supply and rejects foreign rows',async()=>{
- const group=Array.from({length:300},(_,i)=>supply(i+1));
- const all={invoices:group.map(annual),invoice_energy_periods:group.flatMap(erows),invoice_power_periods:group.flatMap(prows)};
+ const group=Array.from({length:300},(_,i)=>supply(i+1));group[1].currentRetailer='SEA';
+ const all={invoices:group.map(s=>({...annual(s),retailer:'Feníe Energía'})),invoice_energy_periods:group.flatMap(erows),invoice_power_periods:group.flatMap(prows)};
  let calls=0,maxActive=0,active=0;
  const db={from(table){let filter;const q={select(){return q},in(field,ids){filter=r=>ids.includes(r[field]);return q},eq(){return q},is(){return q},order(){return q},range(a,b){calls++;active++;maxActive=Math.max(maxActive,active);return new Promise(ok=>setTimeout(()=>{active--;ok({data:all[table].filter(filter).slice(a,b+1),error:null})},2))}};return q;}};
- const rows=await ui.fetchEvidence(db,group,()=>true);assert.equal(rows.length,300);assert.ok(rows.every(x=>x.evidence.days===365));assert.ok(calls<20,'calls '+calls);assert.ok(maxActive<=4);
+ const rows=await ui.fetchEvidence(db,group,()=>true);assert.equal(rows.length,300);assert.equal(rows[0].currentRetailer,'Feníe Energía');assert.equal(rows[1].currentRetailer,'SEA');assert.ok(rows.every(x=>x.evidence.days===365));assert.ok(calls<20,'calls '+calls);assert.ok(maxActive<=4);
  console.log('GROUP 300',calls+' batched calls; concurrency '+maxActive);
 });
 module.exports={supply,annual,erows,prows,sea,fenie};
@@ -44,4 +44,23 @@ test('3.0 seasonal invoices combine different period sets year-round; power chan
  const v=api.evidence(s,bills,en,pw);assert.equal(v.days,365);assert.deepEqual(v.energy,Array(6).fill(5000));assert.equal(v.current,6400);
  const changed=pw.map(x=>x.invoice_id==='a'?{...x,contracted_kw:21}:x);
  const vv=api.evidence(s,bills,en,changed);assert.deepEqual(vv.energy,Array(6).fill(5000));assert.equal(vv.current,null);assert.deepEqual(vv.power,Array(6).fill(22));
+});
+
+test('current known retailer determines only Feníe capture or renewal; unknown preserves both and absent renewal never falls back',()=>{
+ const candidates=(issuer,versions=[fenie])=>api.productOffers('2.0TD','2028-02-01',[sea],versions,{},issuer).filter(x=>x.provider==='Feníe').map(x=>x.variant);
+ assert.deepEqual(candidates('Feníe Energía S.A.U.'),['Renovación']);assert.deepEqual(candidates('SEA'),['Captación']);assert.deepEqual(candidates('Comercializadora pendiente'),['Captación','Renovación']);
+ const noRenewal=structuredClone(fenie);delete noRenewal.offers[0].renewal;assert.deepEqual(candidates('Fenie',[noRenewal]),[]);
+});
+
+test('current retailer uses manual/master before latest valid invoice; unknown stays unknown',()=>{
+ const base={...annual(supply(1)),retailer:'SEA'},latest={...base,id:'new',billing_start:'2028-01-01',billing_end:'2028-01-31',retailer:'Feníe Energía'};
+ const get=(currentRetailer,bills)=>ui.currentRetailer({currentRetailer},bills);
+ const found=get('Comercializadora pendiente',[latest,base]);assert.equal(found,'Feníe Energía');
+ assert.deepEqual(api.productOffers('2.0TD','2028-02-01',[sea],[fenie],{},found).filter(x=>x.provider==='Feníe').map(x=>x.variant),['Renovación']);
+ assert.equal(get('SEA',[latest,base]),'SEA');
+ assert.equal(get('',[{...latest,validation_status:'error'},base]),'SEA');
+ assert.equal(get('',[latest,{...latest,id:'other',retailer:'SEA'}]),'');
+ assert.equal(get('',[{...latest,retailer:''},base]),'');
+ const master=[{portfolioId:'P',supplyId:'S1',cups:'ES0000000000000001AA0F',tariff:'2.0TD',manualRetailer:'Feníe Energía',retailer:'SEA'}];
+ const m=ui.membership('P',master,{ok:true,groups:[{id:'P',name:'Group'}],members:{S1:'P'}});assert.equal(m.supplies[0].currentRetailer,'Feníe Energía');
 });

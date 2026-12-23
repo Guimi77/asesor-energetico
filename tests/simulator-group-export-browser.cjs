@@ -28,9 +28,10 @@ try {
  const b=page.locator('.group-sim-export');assert.equal(await b.count(),1);
  const [download]=await Promise.all([page.waitForEvent('download'),b.click()]);
  const wb=new ExcelJS.Workbook();await wb.xlsx.load(fs.readFileSync(await download.path()));
- const data=wb.getWorksheet('Datos CUPS');assert.equal(data.rowCount,3);
- assert.deepEqual([data.getCell('A2').value,data.getCell('A3').value].sort(),['ES0000000000000001AA0F','ES0000000000000002AA0F']);
- assert.equal(typeof data.getCell('B2').value,'string');
+ assert.deepEqual(wb.worksheets.filter(x=>x.state==='visible').map(x=>x.name),['Simulador','Datos']);
+ const data=wb.getWorksheet('Datos');assert.equal(data.rowCount,6);
+ assert.deepEqual([data.getCell('A5').value,data.getCell('A6').value].sort(),['ES0000000000000001AA0F','ES0000000000000002AA0F']);
+ assert.equal(typeof data.getCell('B5').value,'string');
  for(const sheet of wb.worksheets)sheet.eachRow(row=>row.eachCell(c=>assert.ok(!String(c.value).includes('SYNTHETIC_SECRET')&&!String(c.value).includes('SECRET@example.com'))));
  assert.equal((await page.evaluate(()=>window.qa)).rpc,2);
  await page.evaluate(()=>{window.ibtCurrentProfile.role='client';window.dispatchEvent(new Event('ibt-role-changed'));});
