@@ -203,3 +203,14 @@ test('historic annual coverage requires a complete continuous measured year',()=
  assert.equal(gap.days,365);
  assert.equal(gap.continuous,false);
 });
+
+// The issuer, not the holder's name, determines the applicable Feníe tariff version.
+test('current retailer classification and most recent reviewed PDF issuer',()=>{
+ for(const name of ['FENIE ENERGIA','Feníe Energía, S.A.','FENIE'])assert.equal(adapter.retailerKind(name),'renewal');
+ for(const name of ['ENDESA ENERGIA','ENERGIA BT'])assert.equal(adapter.retailerKind(name),'capture');
+ for(const name of ['',null,'COMERCIALIZADORA PENDIENTE','Por identificar'])assert.equal(adapter.retailerKind(name),null);
+ const old=invoice({retailer:'ENDESA ENERGIA'});
+ const latest=invoice({invoiceNumber:'PRUEBA-002',billingStart:'2026-11-01',billingEnd:'2026-12-01',billingDays:30,retailer:'FENIE ENERGIA'});
+ assert.equal(adapter.aggregate([latest,old]).draft.retailer,'FENIE ENERGIA');
+ assert.equal(adapter.aggregate([invoice({company:'FENIE ENERGIA',retailer:'ENDESA ENERGIA'})]).draft.retailer,'ENDESA ENERGIA');
+});

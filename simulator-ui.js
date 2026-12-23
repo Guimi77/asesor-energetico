@@ -10,7 +10,7 @@
  const parse=el=>{const s=String(el?.value??'').trim().replace(',','.');if(!s)return null;if(!/^(?:\d+(?:\.\d{1,8})?|\.\d{1,8})$/.test(s)||Number(s)>1e9)throw Error('Valor no válido en '+el.getAttribute('aria-label'));return Number(s)};
  const eur=n=>Number(n).toLocaleString('es-ES',{style:'currency',currency:'EUR'});
  let supply=null,invoices=[],selected=[],calculation=null,chosenTariff=null,hasPdf=false,previewUrl=null,mounted=false,invoiceToken=0,lastInput=null,saveKey=null,navigatingFromSupply=false,dataOrigin=null,calcRevision=0,historyRequest=0;
- let reportInvoice=null,altaApplied=null,altaPdfValidation=null,displayInput=null;
+ let pdfRetailer='',reportInvoice=null,altaApplied=null,altaPdfValidation=null,displayInput=null;
  let cupsLookupTimer=0,cupsLookupToken=0,typedCupsKey='',preloadRequest=0;
  let relationshipEdited=false,feedbackRequested=true;
  let workingOffers=new Map(),referenceOffers=[],referenceToken=0,referenceDigest='',contractQuote=null;
@@ -24,11 +24,23 @@
  const fenieProducts=()=>window.EBTFenieCatalog?.products||[];
  const fenieProduct=()=>fenieProducts().find(p=>p.id===$('simOffer')?.value);
  const hasFenieVariant=()=>$('simAccess')?.value==='2.0TD'&&$('simMode')?.value!=='new';
- const fenieVariant=()=>hasFenieVariant()&&$('simFenieVariant')?.value==='renewal'?'renewal':'capture';
+ // Current retailer comes from the same supply's authoritative master, then a reviewed invoice.
+ const currentFenieVariant=()=>{
+   const identify=window.EBTSimulatorInvoiceAdapter?.retailerKind;
+   if(!identify)return null;
+   return identify(supply?.manualRetailer)||identify(supply?.retailer)||identify(pdfRetailer)||identify(invoices[0]?.retailer);
+ };
+ const fenieVariant=()=>hasFenieVariant()?(currentFenieVariant()||($('simFenieVariant')?.value==='renewal'?'renewal':'capture')):'capture';
  const fenieVariantName=variant=>variant==='renewal'?'Renovación':'Captación';
  function syncFenieVariant(){
    const input=$('simFenieVariant');
-   if(input)input.closest('label').hidden=!hasFenieVariant();
+   if(input){
+     const known=hasFenieVariant()?currentFenieVariant():null;
+     if(known)input.value=known;
+     input.disabled=Boolean(known);
+     input.title=known?'Tarifario determinado por la comercializadora actual del suministro.':'Selecciona captación o renovación si no conocemos la comercializadora actual.';
+     input.closest('label').hidden=!hasFenieVariant();
+   }
  }
  const separateFenie=()=>fenieMode()&&window.EBTFenieCatalog?.separateRemuneration(fenieProduct());
  const declaredPrices=()=>!fenieMode()&&['manual','reference'].includes($('simPriceSource')?.value);
@@ -1521,7 +1533,7 @@
    // Detach immediately. Old invoice values must never become a proposal for
    // a newly typed or incomplete CUPS while a lookup is still pending.
    if(supply || dataOrigin || estimateActive() || (typedCupsKey && key!==typedCupsKey)){
-     supply=null;reportInvoice=null;dataOrigin=null;relationshipEdited=false;set('simRelationship','');setPeriodBasis();invoiceToken++;historyRequest++;
+     supply=null;pdfRetailer='';set('simFenieVariant','capture');reportInvoice=null;dataOrigin=null;relationshipEdited=false;set('simRelationship','');setPeriodBasis();invoiceToken++;historyRequest++;
      clearInvoices();clearScreenshot();
      set('simDays','');set('simAnnual','');periodRows();
      invoiceStatus('idle','');text('simFeeHint','');text('simSavedList','');
@@ -1551,7 +1563,7 @@
    try{
      // cups_key is normalized in PostgreSQL. The optional suffix does not
      // identify another supply. RLS still filters this bounded SELECT.
-     const {data,error}=await db.from('supplies').select('id,cups,current_tariff')
+     const {data,error}=await db.from('supplies').select('id,cups,current_tariff,current_retailer,manual_retailer')
        .like('cups_key',key+'%').limit(3);
      if(!current()){
        if(token===cupsLookupToken && roleOK() && mounted)lookupStatus('Búsqueda descartada al editar los datos. Pulsa Buscar última factura para repetirla.');
@@ -1563,7 +1575,7 @@
      if(!matches.length){lookupStatus('No se ha encontrado un suministro accesible con ese CUPS. Puedes cargar un PDF o completar los datos manualmente.');return;}
      if(matches.length!==1){lookupStatus('CUPS ambiguo en el histórico. Revisa los suministros; no se ha precargado ninguna factura.');return;}
      const row=matches[0];
-     await setSupply({supplyId:row.id,cups:row.cups,tariff:row.current_tariff},{latest:true,editableCups:true});
+     await setSupply({supplyId:row.id,cups:row.cups,tariff:row.current_tariff,retailer:row.current_retailer,manualRetailer:row.manual_retailer},{latest:true,editableCups:true});
    }catch(error){if(current())lookupStatus('No se pudo consultar el histórico: '+error.message);}
  }
  function invoiceStatus(state,message){
@@ -1578,18 +1590,25 @@
    invoiceStatus(supply?'loading-list':'idle',supply?'Consultando las facturas del suministro…':'');
  }
  async function loadInvoices({latest=false}={}){
-   clearInvoices();const id=supply?.supplyId,token=++invoiceToken,startRevision=calcRevision;
+   clearInvoices();const id=supply?.supplyId,token=++invoiceToken;let startRevision=calcRevision;
    if(!roleOK()||!id||!window.ibtSupabase){const message='Suministro sin identificador central, no se puede precargar histórico.';invoiceStatus('blocked',message);msg(message);return;}
    try{
      const {data,error}=await window.ibtSupabase.from('invoices')
-       .select('id,invoice_number,billing_start,billing_end,billing_days,tariff,validation_status,superseded_by,consumption_kwh,energy_cost_eur,power_cost_eur,source_holder_name,source_supply_address')
+       .select('id,invoice_number,billing_start,billing_end,billing_days,tariff,validation_status,superseded_by,consumption_kwh,energy_cost_eur,power_cost_eur,source_holder_name,source_supply_address,retailer')
        .eq('supply_id',id).eq('validation_status','valid').is('superseded_by',null)
        .order('billing_end',{ascending:false,nullsFirst:false})
        .order('billing_start',{ascending:false,nullsFirst:false}).order('id',{ascending:false}).limit(150);
      if(error)throw error;
      if(token!==invoiceToken||supply?.supplyId!==id||!roleOK())return;
      if(!Array.isArray(data))throw Error('Respuesta inesperada del histórico');
+     const priorVariant=fenieVariant();
      invoices=data.filter(v=>v.validation_status==='valid'&&!v.superseded_by);
+     // Updating issuer evidence cancels any in-flight offer search, without overwriting draft values.
+     if(fenieVariant()!==priorVariant){
+       const untouched=startRevision===calcRevision;
+       invalidate();
+       if(untouched)startRevision=calcRevision;
+     }else syncFenieVariant();
      const box=$('simInvoiceList');box.replaceChildren();
      if(!invoices.length){box.textContent='Sin facturas válidas disponibles en este CUPS.';invoiceStatus('empty',box.textContent);lookupStatus('CUPS encontrado, sin facturas válidas no sustituidas. Puedes cargar un PDF.');return;}
      for(const row of invoices){
@@ -1730,7 +1749,7 @@
    if(!roleOK()||!next?.cups)return;
    receivedSeaDraft=false;
    cancelCupsLookup();typedCupsKey='';
-   historyRequest++;reportInvoice=null;dataOrigin=null;supply=next;set('simFenieVariant','capture');fenieFeeScope='';relationshipEdited=false;setPeriodBasis();set('simRelationship','');invalidate();hasPdf=false;clearScreenshot();
+   historyRequest++;reportInvoice=null;dataOrigin=null;pdfRetailer='';invoices=[];supply=next;set('simMode','compare');set('simFenieVariant','capture');fenieFeeScope='';relationshipEdited=false;setPeriodBasis();set('simRelationship','');invalidate();hasPdf=false;clearScreenshot();
    if($('simPdf'))$('simPdf').value='';
    if($('simLocalReview'))$('simLocalReview').hidden=true;
    text('simPdfStatus','');text('simSavedList','');
@@ -1790,6 +1809,7 @@
    }
    setPeriodBasis();
    $('simMode').value='compare';
+   pdfRetailer=typeof draft.retailer==='string'?draft.retailer:'';
    $('simAccess').value=access;
    $('simFeniePublicCharge').checked=false;if(access==='6.1TD')set('simProvider','SEA');
    offerChange();
@@ -2116,7 +2136,7 @@
    receivedSeaDraft=false;workingOffers.clear();referenceOffers=[];referenceDigest='';contractQuote=null;referenceToken++;
    cancelCupsLookup();typedCupsKey='';
    relationshipEdited=false;calcRevision++;historyRequest++;preloadRequest++;rankingRequest++;generalRequest++;
-   supply=null;reportInvoice=null;invoices=[];selected=[];calculation=null;chosenTariff=null;lastInput=null;displayInput=null;saveKey=null;fenieRequest=null;dataOrigin=null;hasPdf=false;invoiceToken++;
+   supply=null;pdfRetailer='';reportInvoice=null;invoices=[];selected=[];calculation=null;chosenTariff=null;lastInput=null;displayInput=null;saveKey=null;fenieRequest=null;dataOrigin=null;hasPdf=false;invoiceToken++;
    fenieFeeScope='';fenieCostPreference=null;costViewBeforeFenie=null;fenieCatalogSelection=null;
    window.dispatchEvent(new Event('ibt-simulation-invalidated'));
    clearScreenshot();
@@ -2153,7 +2173,7 @@
    if(!roleOK() || navigatingFromSupply || !mounted)return;
    receivedSeaDraft=false;
    cancelCupsLookup();typedCupsKey='';lookupStatus('Busca por nombre, alias de cliente, CUPS o alias de suministro.');
-   relationshipEdited=false;reportInvoice=null;fenieFeeScope='';set('simRelationship','');setPeriodBasis();historyRequest++;supply=null;invoiceToken++;invoices=[];selected=[];dataOrigin=null;hasPdf=false;clearScreenshot();
+   relationshipEdited=false;reportInvoice=null;pdfRetailer='';set('simFenieVariant','capture');fenieFeeScope='';set('simRelationship','');setPeriodBasis();historyRequest++;supply=null;invoiceToken++;invoices=[];selected=[];dataOrigin=null;hasPdf=false;clearScreenshot();
    for(const id of ['simCups','simDays','simAnnual'])set(id,'');
    text('simFeeHint','');
    if($('simCups'))$('simCups').readOnly=false;

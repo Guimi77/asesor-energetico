@@ -49,9 +49,10 @@ const annual=[1200,2400,3600];
      return {data};
     },
     from:table=>{
-     if(table==='invoices'){
-       const q={then:(resolve,reject)=>Promise.resolve({data:[]}).then(resolve,reject)};
-       for(const key of ['select','eq','is','order','limit'])q[key]=()=>q;
+     if(['invoices','supplies','invoice_energy_periods','invoice_power_periods'].includes(table)){
+       const rows={invoices:qa.invoices||[],supplies:qa.lookupSupply?[qa.lookupSupply]:[],invoice_energy_periods:qa.energyRows||[],invoice_power_periods:qa.powerRows||[]};
+       const q={then:(resolve,reject)=>Promise.resolve({data:rows[table]}).then(resolve,reject)};
+       for(const key of ['select','eq','is','order','limit','like','in'])q[key]=()=>q;
        return q;
      }
      if(table==='fenie_variable_commission_estimates')return {select:()=>({order:async()=>({data:[
@@ -102,6 +103,54 @@ const annual=[1200,2400,3600];
   await p.fill('#sim-energy-0-fee','7');await p.evaluate(()=>{qa.defer=false;qa.release();});
   await p.waitForTimeout(100);assert.equal(downloads,0);
   assert.equal(await p.evaluate(()=>qa.saves.length),0);
+  // Existing Feníe supply: selection, ranking and real PDF must use renewal, not capture.
+  const openSupply=async(retailer,n)=>{
+    await p.evaluate(({retailer,n})=>IBTSimulator.openForSupply({cups:'ES'+String(n).padStart(16,'0')+'AA0F',supplyId:'synthetic-variant-'+n,tariff:'2.0TD',retailer,p1:4,p2:4}),{retailer,n});
+    await p.waitForFunction(()=>document.getElementById('simInvoiceStatus').dataset.state==='empty');
+  };
+  const fillAnnual=async()=>{
+    await p.selectOption('#simProvider','SEA');await p.selectOption('#simBasis','annual');await p.fill('#simDate',caseDate);
+    for(let i=0;i<2;i++){await p.fill('#sim-power-'+i+'-quantity','4');await p.fill('#sim-power-'+i+'-currentPrice','0.12');}
+    for(let i=0;i<3;i++){await p.fill('#sim-energy-'+i+'-quantity',String(annual[i]));await p.fill('#sim-energy-'+i+'-currentPrice','0.20');}
+  };
+  await openSupply('Feníe Energía, S.A.',11);assert.equal(await p.inputValue('#simFenieVariant'),'renewal');assert.equal(await p.isDisabled('#simFenieVariant'),true);
+  await fillAnnual();await p.click('#simBestOffer');
+  await p.locator('#simBestResults tbody tr').filter({hasText:'Fijo Energético 1P · Renovación'}).waitFor();
+  assert.doesNotMatch(await p.textContent('#simBestResults'),/Captación/);
+  let renewalDownload=p.waitForEvent('download');await p.click('#simGeneral');let renewalPdf=await renewalDownload;
+  const renewalText=spawnSync('pdftotext',['-layout',await renewalPdf.path(),'-'],{encoding:'utf8'});
+  if(!renewalText.error&&renewalText.status===0){assert.match(renewalText.stdout,/Fijo Energético 1P · Renovación/);assert.doesNotMatch(renewalText.stdout,/Captación/);}
+  await openSupply('ENDESA ENERGIA',12);assert.equal(await p.inputValue('#simFenieVariant'),'capture');
+  await fillAnnual();await p.click('#simBestOffer');await p.locator('#simBestResults tbody tr').filter({hasText:'Fijo Energético 1P'}).waitFor();assert.doesNotMatch(await p.textContent('#simBestResults'),/Renovación/);
+  // New supply resets automatic renewal; unknown issuer stays manually selectable.
+  await p.selectOption('#simMode','new');assert.equal(await p.inputValue('#simFenieVariant'),'capture');
+  await openSupply('',13);assert.equal(await p.isDisabled('#simFenieVariant'),false);assert.equal(await p.inputValue('#simFenieVariant'),'capture');
+  // A PDF reviewed in the ordinary simulator is a valid fallback for an unknown master.
+  const applied=await p.evaluate(()=>IBTSimulator.applyPdfDraft({cups:IBTSimulator.context().cups,access:'2.0TD',days:30,retailer:'FENIE ENERGIA',power:[{quantity:4,currentCost:12},{quantity:4,currentCost:5}],energy:[{quantity:100,currentCost:20},{quantity:200,currentCost:40},{quantity:300,currentCost:60}],complete:true}));
+  assert.equal(applied.ok,true);assert.equal(await p.inputValue('#simFenieVariant'),'renewal');assert.equal(await p.isDisabled('#simFenieVariant'),true);
+  await p.click('#simuladorNav');assert.equal(await p.inputValue('#simFenieVariant'),'capture');assert.equal(await p.isDisabled('#simFenieVariant'),false);
+  // CUPS typed lookup must fetch central retailer; when unknown, latest valid bill is the fallback.
+  const syntheticCups='ES'+String(14).padStart(16,'0')+'AA0F';
+  await p.evaluate(cups=>{
+    qa.lookupSupply={id:'synthetic-typed',cups,current_tariff:'2.0TD',current_retailer:'FENIE ENERGIA'};
+  },syntheticCups);
+  await p.fill('#simCups',syntheticCups);await p.click('#simCupsSearch');
+  await p.waitForFunction(()=>document.getElementById('simInvoiceStatus').dataset.state==='empty');
+  assert.equal(await p.inputValue('#simFenieVariant'),'renewal');
+  await p.evaluate(()=>{
+    qa.lookupSupply.current_retailer='';
+    qa.invoices=[{id:'synthetic-invoice',invoice_number:'QA-01',billing_start:'2026-12-01',billing_end:'2026-12-31',billing_days:30,tariff:'2.0TD',validation_status:'valid',superseded_by:null,retailer:'FENIE ENERGIA',consumption_kwh:600,energy_cost_eur:120,power_cost_eur:17}];
+    qa.energyRows=[1,2,3].map(period=>({invoice_id:'synthetic-invoice',period,consumption_kwh:period*100,energy_cost_eur:period*20}));
+    qa.powerRows=[1,2].map(period=>({invoice_id:'synthetic-invoice',period,contracted_kw:4,billed_power_eur:period===1?12:5}));
+  });
+  await p.click('#simuladorNav');await p.fill('#simCups',syntheticCups);await p.click('#simCupsSearch');
+  await p.waitForFunction(()=>document.getElementById('simInvoiceStatus').dataset.state==='loaded');
+  assert.equal(await p.inputValue('#simFenieVariant'),'renewal');assert.equal(await p.inputValue('#sim-energy-0-quantity'),'100');
+  // Central retailer is authoritative if older historical invoices differ.
+  await p.evaluate(()=>qa.lookupSupply.current_retailer='ENDESA ENERGIA');
+  await p.click('#simuladorNav');await p.fill('#simCups',syntheticCups);await p.click('#simCupsSearch');
+  await p.waitForFunction(()=>document.getElementById('simInvoiceStatus').dataset.state==='loaded');assert.equal(await p.inputValue('#simFenieVariant'),'capture');
+
   await p.evaluate(()=>{window.ibtCurrentProfile={id:'synthetic-client',role:'client',active:true};dispatchEvent(new Event('ibt-role-changed'));});
   assert.equal(await p.locator('#simGeneral').count(),0);
   assert.deepEqual(errors,[]);
