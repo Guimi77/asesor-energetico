@@ -35,12 +35,16 @@ const references={'3.0TD:Megavatio':{min:4,max:4,monthly:3,kind:'product'}};
  const edit=(o,c,v)=>{const cell=sim.getCell(o+6,c);assert.equal(cell.protection?.locked,false);cell.value=v;};
  const sea1=find(s1,'SEA','ABF 3P 15'),one=find(s1,'SEA','ABF 1P 15'),fen1=find(s1,'Feníe',null,'Renovación'),sea2=find(s2,'SEA','ABF 3P 15'),fen2=find(s2,'Feníe',null,'Captación'),fen3=find(s3,'Feníe'),sea61=find(s61,'SEA'),seaHigh=find(high,'SEA','ABF 3P 15'),seaPending=find(pending,'SEA','ABF 3P 15');
  assert.ok([sea1,one,fen1,sea2,fen2,fen3,sea61,seaHigh,seaPending].every(Boolean));assert.equal(find(s1,'Feníe',null,'Captación'),undefined);assert.equal(find(s2,'Feníe',null,'Renovación'),undefined);
- edit(sea1,12,5);edit(sea1,13,2);edit(sea1,1,1);
+ assert.equal(sim.getCell('L7').value,'Comisión Feníe (€/MWh)');
+ assert.equal(sim.getCell(sea1+6,12).value,null);assert.notEqual(sim.getCell(sea1+6,12).protection?.locked,false);
+ assert.equal(sim.getCell(fen3+6,12).value,null);assert.notEqual(sim.getCell(fen3+6,12).protection?.locked,false);
+ for(const f of [fen1,fen2,fen3])for(let c=19;c<=30;c++)assert.notEqual(sim.getCell(f+6,c).protection?.locked,false);
+ for(const c of [19,20,21])edit(sea1,c,5);for(const c of [25,26])edit(sea1,c,2);edit(sea1,1,1);
  edit(fen1,12,8);edit(fen1,1,1); // duplicate must not sum
- edit(one,12,4);edit(one,20,7);assert.notEqual(sim.getCell(one+6,21).protection?.locked,false);assert.notEqual(sim.getCell(one+6,22).protection?.locked,false);
- edit(sea2,12,5);edit(sea2,13,2);edit(sea2,20,12);edit(sea2,21,0);edit(sea2,26,3);edit(sea2,1,1); // unknown annual evidence: orientative, cannot sum
+ edit(one,19,7);assert.notEqual(sim.getCell(one+6,20).protection?.locked,false);assert.notEqual(sim.getCell(one+6,21).protection?.locked,false);
+ edit(sea2,19,12);edit(sea2,20,0);edit(sea2,21,5);edit(sea2,25,3);edit(sea2,26,2);edit(sea2,1,1); // unknown annual evidence: orientative, cannot sum
  edit(fen2,12,.2);
- edit(fen3,1,1);edit(sea61,12,5);edit(sea61,1,1);
+ edit(fen3,1,1);for(let c=19;c<=24;c++)edit(sea61,c,5);edit(sea61,1,1);
  const calc=async(name)=>{
    const file=path.join(dir,name+'.xlsx');fs.writeFileSync(file,Buffer.from(await wb.xlsx.writeBuffer()));
    const proc=spawnSync(process.env.EBT_SOFFICE||'soffice',['-env:UserInstallation=file://'+path.join(dir,'profile'),'--headless','--convert-to','xlsx','--outdir',out,file],{encoding:'utf8',timeout:120000});
@@ -52,7 +56,7 @@ const references={'3.0TD:Megavatio':{min:4,max:4,monthly:3,kind:'product'}};
  const a=await calc('synthetic'),o=a.getWorksheet('Ofertas'),s=a.getWorksheet('Resumen'),v=a.getWorksheet('Simulador'),d=a.getWorksheet('Datos');
  const seaGain=157*.005+8*2*30/365,seaBase=4*(.1+.2)*30+41*.13+43*.14+73*.15;
  eq(get(o,sea1,15),seaBase+seaGain);eq(get(o,sea1,18),seaGain);eq(get(o,sea1,19),seaGain*12);
- eq(get(o,fen1,14),157*.163706);eq(get(o,fen1,18),157*.008);eq(get(o,fen1,19),157*.008*12);
+ eq(get(o,fen1,13),4*(.09+.1)*30);eq(get(o,fen1,14),157*.163706);eq(get(o,fen1,18),157*.008);eq(get(o,fen1,19),157*.008*12);
  eq(get(s,2,3),'ELIGE SOLO UNA');assert.match(get(v,sea1+6,11),/ELIGE SOLO UNA/);eq(get(s,2,5),'');
  const oneGain=157*.007;eq(get(o,one,14),157*.137);eq(get(o,one,18),oneGain);
  const gain2=100*.012+100*.005+(4*3+4*2)*60/365;
@@ -66,16 +70,21 @@ const references={'3.0TD:Megavatio':{min:4,max:4,monthly:3,kind:'product'}};
  eq(get(o,seaHigh,10),'PEDIR OFERTA SEA');eq(get(o,seaHigh,15),'');
  eq(get(o,seaPending,10),'PENDIENTE FACTURA');eq(get(o,seaPending,15),'');
  eq(get(v,sea1+6,6),30);eq(get(v,sea1+6,7),157);eq(get(v,sea1+6,8),'P1: 4 · P2: 4');
- eq(get(v,sea1+6,15),seaBase+seaGain);eq(get(v,sea1+6,17),seaGain);
- eq(get(v,3,4),2);eq(get(v,3,17),7+3);eq(get(v,3,18),84+3*365/45);
+ eq(get(v,sea1+6,14),seaBase+seaGain);eq(get(v,sea1+6,16),seaGain);
+ eq(get(v,3,4),2);eq(get(v,3,16),7+3);eq(get(v,3,17),84+3*365/45);
  assert.deepEqual(a.worksheets.filter(x=>x.state==='visible').map(x=>x.name),['Simulador','Datos']);
  // Re-edit only fees and choice; actual cost and quantities must remain unchanged.
- edit(fen1,1,0);edit(fen1,12,null);edit(sea1,12,null);edit(sea2,21,10001);
+ edit(fen1,1,0);edit(fen1,12,null);
+ for(const c of [19,20,21])edit(sea1,c,null);
+ // SEA does not read the blocked Feníe commission, even if a workbook is manually tampered with.
+ sim.getCell(sea1+6,12).value=8;
+ edit(sea2,20,10001);edit(fen2,12,0);
  const b=await calc('changed'),bo=b.getWorksheet('Ofertas'),bs=b.getWorksheet('Simulador');
  eq(get(bo,sea1,15),seaBase+8*2*30/365);eq(get(bo,sea1,18),8*2*30/365);
- eq(get(bo,fen1,14),157*.139949);eq(get(bo,fen1,18),157*.0002);
+ eq(get(bo,fen1,13),4*(.09+.1)*30);eq(get(bo,fen1,14),157*.139949);eq(get(bo,fen1,18),157*.0002);
  eq(get(bo,sea1,16),s1.period.actual);eq(get(bs,sea1+6,7),157);
  eq(get(bo,sea2,10),'FEE NO VÁLIDO');eq(get(bo,sea2,15),'');
+ eq(get(bo,fen2,10),'COMISIÓN NO VÁLIDA');eq(get(bo,fen2,15),'');
  eq(get(bs,3,4),3);
  const noCatalog=api.buildWorkbook(ExcelJS,{group:'Sin catálogo sintético',date:'2028-02-01',supplies:[s1],sea:[],fenie:[]});assert.equal(noCatalog.getWorksheet('Simulador').getCell('K8').value,'SIN RENOVACIÓN VIGENTE');
  const start=Date.now(),group=Array.from({length:300},(_,i)=>make(i+100,'2.0TD',30,[4,4],[41,43,73],'',4000));
