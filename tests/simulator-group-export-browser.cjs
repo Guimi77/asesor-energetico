@@ -15,7 +15,7 @@ try {
   document.body.classList.remove('auth-pending');document.body.classList.add('auth-signed-in');
   const storage=new Map();Object.defineProperty(window,'localStorage',{value:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,String(v)),removeItem:k=>storage.delete(k)}});
   window.ibtCurrentProfile={id:'synthetic-admin',role:'admin',active:true};
-  const supplies=['a','b','c'].map((id,i)=>({clientId:'client-'+id,holderId:'holder-'+id,supplyId:'supply-'+id,client:'Cliente '+id,holder:'Titular '+id,cups:'ES'+String(i+1).padStart(16,'0')+'AA0F',type:'EMPRESA',tariff:'2.0TD',alias:'=TEST-'+id,address:'SINTETICA',p1:4,p2:4,iban:'SYNTHETIC_SECRET',email:'SECRET@example.invalid',...(i<2?{portfolioId:'group-1',portfolioName:'GRUPO SINTETICO'}:{})}));
+  const supplies=['a','b','c'].map((id,i)=>({clientId:'client-'+id,holderId:'holder-'+id,supplyId:'supply-'+id,client:'Cliente '+id,holder:'Titular '+id,cups:'ES'+String(i+1).padStart(16,'0')+'AA0F',type:'EMPRESA',tariff:'2.0TD',alias:'=TEST-'+id,address:'SINTETICA',p1:4,p2:4,iban:'SYNTHETIC_SECRET',email:'SECRET@example.com',...(i<2?{portfolioId:'group-1',portfolioName:'GRUPO SINTETICO'}:{})}));
   localStorage.setItem('ibt-energy-master-v1',JSON.stringify(supplies));
   window.qa={rpc:0,reads:[]};const group={ok:true,groups:[{id:'group-1',name:'GRUPO SINTETICO'}],members:{'supply-a':'group-1','supply-b':'group-1'}};
   window.ibtSupabase={rpc(name){if(name==='get_sea_tariff_catalog')return Promise.resolve({data:[{access:'2.0TD',offer:'ABF 3P 15',verified:true,active:true,from:'2020-01-01',until:'2099-12-31',version:'SYNTHETIC',powerUnit:'EUR_KW_DAY',power:[.1,.2],energy:[.13,.14,.15]}],error:null});if(name!=='get_internal_supply_portfolios')throw Error('Unexpected '+name);window.qa.rpc++;return Promise.resolve({data:group,error:null});},from(table){const q={select(fields){window.qa.reads.push({table,fields});return q;},in(field,ids){if(ids.includes('supply-c'))throw Error('wrong scope');return q;},eq(){return q;},is(){return q;},order(){return q;},range(){return Promise.resolve({data:[],error:null});},then(ok,no){return Promise.resolve({data:[],error:null}).then(ok,no);}};return q;}};
@@ -31,7 +31,7 @@ try {
  const data=wb.getWorksheet('Datos CUPS');assert.equal(data.rowCount,3);
  assert.deepEqual([data.getCell('A2').value,data.getCell('A3').value].sort(),['ES0000000000000001AA0F','ES0000000000000002AA0F']);
  assert.equal(typeof data.getCell('B2').value,'string');
- for(const sheet of wb.worksheets)sheet.eachRow(row=>row.eachCell(c=>assert.ok(!String(c.value).includes('SYNTHETIC_SECRET')&&!String(c.value).includes('SECRET@example.invalid'))));
+ for(const sheet of wb.worksheets)sheet.eachRow(row=>row.eachCell(c=>assert.ok(!String(c.value).includes('SYNTHETIC_SECRET')&&!String(c.value).includes('SECRET@example.com'))));
  assert.equal((await page.evaluate(()=>window.qa)).rpc,2);
  await page.evaluate(()=>{window.ibtCurrentProfile.role='client';window.dispatchEvent(new Event('ibt-role-changed'));});
  const n=await page.evaluate(()=>window.qa.rpc);

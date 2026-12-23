@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const api=require('../simulator-group-workbook.js'),ui=require('../simulator-group-export-ui.js');
-const supply=(i,access='2.0TD')=>({id:'s'+i,cups:'ES0000000000'+String(i).padStart(8,'0')+'AA',name:'Sintético '+i,access,power:access==='2.0TD'?[4,4]:[22,22,22,22,22,22]});
+const supply=(i,access='2.0TD')=>({id:'s'+i,cups:'ES'+String(i).padStart(16,'0')+'AA0F',name:'Sintético '+i,access,power:access==='2.0TD'?[4,4]:[22,22,22,22,22,22]});
 const annual=(s)=>({id:s.id+'-i',supply_id:s.id,invoice_number:'INV-'+s.id,billing_start:'2027-01-01',billing_end:'2027-12-31',billing_days:365,tariff:s.access,validation_status:'valid',superseded_by:null,consumption_kwh:s.access==='2.0TD'?4000:30000,energy_cost_eur:s.access==='2.0TD'?800:6000,power_cost_eur:200});
 const erows=(s)=>Array.from({length:s.access==='2.0TD'?3:6},(_,i)=>({invoice_id:s.id+'-i',period:i+1,consumption_kwh:s.access==='2.0TD'?[1500,1000,1500][i]:5000,energy_cost_eur:s.access==='2.0TD'?[300,200,300][i]:1000}));
 const prows=s=>Array.from({length:s.access==='2.0TD'?2:6},(_,i)=>({invoice_id:s.id+'-i',period:i+1,contracted_kw:s.access==='2.0TD'?4:22,billed_power_eur:s.access==='2.0TD'?100:200/6}));
@@ -21,7 +21,7 @@ test('all fixed active offers (including candidate variants) are snapshotted wit
  assert.deepEqual(api.productOffers('2.0TD','2029-01-01',[sea],[fenie],{}),[]);
 });
 test('portfolio identity uses exact ID set, not aliases; no private fields passed through',()=>{
- const master=[{portfolioId:'P',supplyId:'S1',cups:'ES000000000000000001AA',tariff:'2.0TD',alias:'uno',effectiveBankAccount:'SECRET',clientEmail:'SECRET',p1:4,p2:4},{portfolioId:'OTHER',supplyId:'S2',cups:'ES000000000000000002AA'}];
+ const master=[{portfolioId:'P',supplyId:'S1',cups:'ES0000000000000001AA0F',tariff:'2.0TD',alias:'uno',effectiveBankAccount:'SECRET',clientEmail:'SECRET',p1:4,p2:4},{portfolioId:'OTHER',supplyId:'S2',cups:'ES0000000000000002AA0F'}];
  const remote={ok:true,groups:[{id:'P',name:'Group'}],members:{S1:'P',S2:'OTHER'}};
  const m=ui.membership('P',master,remote);assert.equal(m.supplies.length,1);assert.equal(m.supplies[0].id,'S1');assert.doesNotMatch(JSON.stringify(m),/SECRET/);
  assert.throws(()=>ui.membership('P',master,{...remote,members:{S1:'P',S2:'P'}}),/no coinciden/);

@@ -5,7 +5,7 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),asse
 const {spawnSync}=require('node:child_process');
 const ExcelJS=require(process.env.EBT_EXCELJS_MODULE||'exceljs');
 const api=require('../simulator-group-workbook.js');
-const make=(i,access='2.0TD')=>({id:'s'+i,cups:'ES0000000000'+String(i).padStart(8,'0')+'AA',name:'Sintético '+i,access,power:access==='2.0TD'?[4,4]:[22,22,22,22,22,22]});
+const make=(i,access='2.0TD')=>({id:'s'+i,cups:'ES'+String(i).padStart(16,'0')+'AA0F',name:'Sintético '+i,access,power:access==='2.0TD'?[4,4]:[22,22,22,22,22,22]});
 const evidence={source:'Histórico anual verificado.',days:365,from:'2027-01-01',to:'2027-12-31',power:[4,4],energy:[1500,1000,1500],current:1000,accredited:true};
 const s2={...make(1),evidence},pending={...make(2),evidence:{source:'Sin facturas válidas.',days:null,power:[4,4],energy:[null,null,null],current:null}};
 const s3={...make(3,'3.0TD'),evidence:{days:366,from:'2028-01-01',to:'2028-12-31',power:Array(6).fill(22),energy:Array(6).fill(5000),current:9000,source:'Histórico'}};
