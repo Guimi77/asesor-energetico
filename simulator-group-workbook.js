@@ -104,7 +104,7 @@ function productOffers(access,date,sea,fenie,refs){
 const headers={
  data:['CUPS','Suministro','Tarifa','Fuente / aviso original','Desde','Hasta','Días año (editar)','Coste histórico €','Coste actual anual declarado € (editar)','kW P1','kW P2','kW P3','kW P4','kW P5','kW P6','kWh P1','kWh P2','kWh P3','kWh P4','kWh P5','kWh P6','kWh/año','Estado cantidades','Coste actual comparable €','Recarga pública acreditada (1)','Días originales','kW P1 original','kW P2 original','kW P3 original','kW P4 original','kW P5 original','kW P6 original','kWh P1 original','kWh P2 original','kWh P3 original','kWh P4 original','kWh P5 original','kWh P6 original','Coste histórico original'],
  offers:['Elegir (1)','CUPS','Suministro','Tarifa','Comercializadora','Oferta','Tipo tarifario','Desde','Hasta','Estado oferta','FEE energía / comisión €/MWh','FEE potencia €/kW/año','Potencia €/año','Energía €/año','Total €/año','Total €/mes','Actual €/año','Ahorro €/año','Ganancia €/año','Ganancia €/mes','Notas'],
- detail:['CUPS','Comercializadora','Oferta','Tipo tarifario','Concepto','Periodo','Cantidad','Precio base (€/kWh o €/kW/día)','FEE efectivo (€/MWh o €/kW/año)','Precio final','Coste €/año','Ganancia variable €/año'],
+ detail:['CUPS','Comercializadora','Oferta','Tipo tarifario','Concepto','Periodo','Cantidad','Precio base (€/kWh o €/kW/día)','FEE efectivo (€/MWh o €/kW/año)','Precio final','Coste €/año','Ganancia variable €/año','FEE específico (opcional)'],
  summary:['CUPS','Suministro','Tarifa','Opciones marcadas','Estado selección','Oferta elegida','Coste €/año','Ahorro €/año','Ganancia €/año','Coste €/mes','Ganancia €/mes']
 };
 const col=n=>{let s='';for(;n;n=Math.floor((n-1)/26))s=String.fromCharCode(65+(n-1)%26)+s;return s;};
@@ -135,12 +135,12 @@ function buildWorkbook(ExcelJS,{group,date,supplies,sea,fenie,references={}}){
  ['1 · Datos CUPS','Completa las celdas amarillas de potencia, consumo anual por periodo y días (365/366). No se anualizan facturas parciales. Cero es un dato; blanco significa pendiente.'],
  ['Coste actual','El coste histórico solo se usa con cantidades y días originales idénticos. Si los cambias, indica el coste anual actual declarado (solo potencia + energía) si lo conoces.'],
  ['2 · Ofertas','Incluye las ofertas fijas vigentes del catálogo para cada tarifa de acceso, aun si faltan datos o no son compatibles. El estado se recalcula por potencia/consumo y condiciones.'],
- ['FEE SEA','Energía en €/MWh; potencia en €/kW/año, uniformes para todos los periodos en esta hoja. Puedes editar ambos. Default 0.'],
+ ['FEE SEA','Energía en €/MWh; potencia en €/kW/año. Los valores comunes son el predeterminado (0). En Periodos puedes indicar un FEE específico; blanco = valor común, cero = sin FEE. En ABF 1P, el FEE de energía P1 se aplica a todos los periodos.'],
  ['Feníe 2.0','Modelo fijo confirmado: comisión variable de 0,20 a 8 €/MWh, default 0,20, aplicada solo a energía con el mismo redondeo del asesor. Ganancia variable; no incluye bonus. Captación y renovación separadas: elige únicamente la que corresponda.'],
  ['Feníe 3.0/3.0TDVE','La retribución fija acreditada no altera el precio del cliente. Si no consta, queda en blanco. La recarga pública requiere indicar 1 en Datos CUPS. Los productos de dos franjas comerciales no se estiman con P1–P6.'],
  ['3 · Elegir','Marca 1 en una única fila de Ofertas por CUPS; 0 o blanco para no elegir. Resumen no suma CUPS con dos elecciones o una oferta no aplicable. Son elecciones de trabajo, no aceptaciones de clientes.'],
  ['4 · Resumen','Los totales indican subtotal de suministros correctamente seleccionados. Ahorros/ganancias desconocidos quedan diferenciados. No confundir suma parcial con total del grupo.'],
- ['Periodos','Detalle de cantidad, precio base del tarifario, fee efectivo, precio final, coste y ganancia por periodo. No edites las fórmulas ni reordenes filas; usa los filtros de encabezado para encontrar las ofertas.'],
+ ['Periodos','Detalle de cantidad, precio base del tarifario, fee efectivo, precio final, coste y ganancia por periodo. FEE específico SEA en amarillo; ABF 1P energía P1 es vinculante. No edites las fórmulas ni reordenes filas; usa los filtros de encabezado para encontrar las ofertas.'],
  ['Límites','Sin IVA, impuesto eléctrico, alquiler, servicios ni otros conceptos. Media mensual = importe anual / 12.']
  ];
  guide.addRows(instructions);guide.getColumn(1).width=30;guide.getColumn(2).width=115;guide.eachRow(row=>{row.height=40;row.getCell(1).font={bold:true,color:{argb:color.head}};row.getCell(2).alignment={wrapText:true,vertical:'middle'};});guide.getRow(1).height=32;
@@ -157,7 +157,7 @@ function buildWorkbook(ExcelJS,{group,date,supplies,sea,fenie,references={}}){
    if(s.access==='3.0TDVE')inputStyle(data.getCell(r,25),count(1,1));
    const pr=np?'J'+r+':'+col(9+np)+r:'J'+r+':O'+r,er=ne?'P'+r+':'+col(15+ne)+r:'P'+r+':U'+r;
    calc(data,r,22,ne?'IF(AND(COUNT('+er+')='+ne+',MIN('+er+')>=0,MAX('+er+')<=1000000000),SUM('+er+'),"")':'""');
-   calc(data,r,23,shape?'IF(AND(OR(G'+r+'=365,G'+r+'=366),COUNT('+pr+')='+np+',MIN('+pr+')>=0,MAX('+pr+')<=1000000000,ISNUMBER(V'+r+'),MAX('+pr+')'+(s.access==='2.0TD'?'<=15':'>15')+'),"COMPLETO","PENDIENTE DATOS")':'"TARIFA PENDIENTE"');
+   calc(data,r,23,shape?'IF(AND(OR(G'+r+'=365,G'+r+'=366),COUNT('+pr+')='+np+',MIN('+pr+')>=0,MAX('+pr+')<=1000000000,ISNUMBER(V'+r+'),MAX('+pr+')'+(s.access==='2.0TD'?'<=15':['3.0TD','3.0TDVE'].includes(s.access)?'>15':'<=1000000000')+'),"COMPLETO","PENDIENTE DATOS")':'"TARIFA PENDIENTE"');
    const originalChecks=[...Array.from({length:np},(_,j)=>'AND(ISNUMBER('+col(10+j)+r+'),ISNUMBER('+col(27+j)+r+'),'+col(10+j)+r+'='+col(27+j)+r+')'),...Array.from({length:ne},(_,j)=>'AND(ISNUMBER('+col(16+j)+r+'),ISNUMBER('+col(33+j)+r+'),'+col(16+j)+r+'='+col(33+j)+r+')')];
    calc(data,r,24,'IF(W'+r+'<>"COMPLETO","",IF(AND(ISNUMBER(I'+r+'),I'+r+'>=0,I'+r+'<=1000000000000),I'+r+',IF(AND(ISNUMBER(AM'+r+'),ISNUMBER(Z'+r+'),G'+r+'=Z'+r+','+originalChecks.concat('TRUE').join(',')+'),AM'+r+',"")))');
    [8,9,24].forEach(c=>data.getCell(r,c).numFmt=fmtMoney);
@@ -192,7 +192,18 @@ function buildWorkbook(ExcelJS,{group,date,supplies,sea,fenie,references={}}){
          detail.addRow([text(s.cups),entry.provider,entry.offer,entry.variant,kind,entry.commercial&&!power?'Franja '+(j+1):'P'+(j+1),null,prices[j],null,null,null,null]);
          calc(detail,d,7,entry.commercial&&!power?'""':'IF(ISNUMBER('+qty+'),'+qty+',"")');
          const fee=entry.kind==='sea'?ref('Ofertas',power?'L':'K',o):entry.kind==='fenie20'&&!power?ref('Ofertas','K',o):'0';
-         calc(detail,d,9,entry.kind==='sea'||entry.kind==='fenie20'&&!power?'IF(AND(ISNUMBER('+fee+'),'+fee+'>=0),'+fee+',"")':'0');
+         if(entry.kind==='sea'){
+           // Single-price energy has exactly one editable override, in P1.
+           if(entry.single&&!power&&j>0){
+             const linked='I'+(d-j);
+             calc(detail,d,9,'IF(ISNUMBER('+linked+'),'+linked+',"")');
+           }else{
+             const over='M'+d;
+             inputStyle(detail.getCell(d,13),decimal(0,10000));
+             const effective='IF(ISBLANK('+over+'),'+fee+','+over+')';
+             calc(detail,d,9,'IF(AND(ISNUMBER('+effective+'),'+effective+'>=0,'+effective+'<=10000),'+effective+',"")');
+           }
+         }else calc(detail,d,9,entry.kind==='fenie20'&&!power?'IF(AND(ISNUMBER('+fee+'),'+fee+'>=0),'+fee+',"")':'0');
          const divisor=power?365:1000;
          const adjusted=entry.kind==='fenie20'&&!power?'ROUND(H'+d+'+(I'+d+'-3.5)*0.0030457,6)':entry.kind==='sea'?'H'+d+'+I'+d+'/'+divisor:'H'+d;
          calc(detail,d,10,'IF(ISNUMBER(I'+d+'),IF('+adjusted+'>=0,'+adjusted+',"") ,"")');
@@ -202,6 +213,7 @@ function buildWorkbook(ExcelJS,{group,date,supplies,sea,fenie,references={}}){
        }
      }
      const last=detailRow-1,energyStart=powerStart+np;
+     if(entry.kind==='sea')checks.push(['COUNT(Periodos!I'+first+':I'+last+')='+(last-first+1),'FEE NO VÁLIDO']);
      checks.push(['COUNT(Periodos!K'+first+':K'+last+')='+(last-first+1),'PRECIO NO CALCULABLE']);
      let status='"OK"';
      for(const [condition,reason] of checks.reverse())status='IF('+condition+','+status+',"'+reason+'")';
