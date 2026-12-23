@@ -17,6 +17,12 @@
    return /^ES[A-Z0-9]{18}(?:[A-Z0-9]{2})?$/.test(full)?full:'';
  };
  const cupsKey=value=>normalizeCups(value).slice(0,20);
+ // Classify only the explicitly identified invoice or supply retailer, never the holder.
+ function retailerKind(value){
+   const key=String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]+/g,' ').trim();
+   if(!key||/^(?:COMERCIALIZADORA PENDIENTE|PENDIENTE|POR IDENTIFICAR|SIN DATOS?|DESCONOCID[OA]|UNKNOWN|NO IDENTIFICAD[OA])$/.test(key))return null;
+   return /^FENIE(?: ENERGIA)?(?: S ?A(?: ?U)?)?$/.test(key)?'renewal':'capture';
+ }
  function date(value){
    const s=String(value||'').trim();
    let iso=s;
@@ -296,7 +302,8 @@
      return {ok:false,issues};
    const field=(...values)=>values.find(value=>typeof value==='string'&&value.trim()&&!/^(?:por identificar|sin datos?|[—-])$/iu.test(value.trim()))?.trim().slice(0,240)||'';
    const identity={name:field(verifiedModel&&normalized.parties?.holder?.name,row.company),address:field(verifiedModel&&normalized.supply?.address,row.supplyAddress)};
-   return {ok:true,issues,invoice,cups,access,...period,power,energy,identity,source:{
+   const retailer=field(verifiedModel&&normalized.parties?.retailer,row.retailer,row.commercializer,row.supplier);
+   return {ok:true,issues,invoice,cups,access,...period,power,energy,identity,retailer,source:{
      file:label,invoiceNumber:invoice,from:period.start,to:period.end,
      parser:row.sourceFormat||'unknown',parserRevision:row.parserRevision||row.parserVersion||'',
      consumptionKwh:decimal(row.kwh)
@@ -361,10 +368,10 @@
    }
    return {ok:true,issues,sources,draft:{
      cups,access,days:sumDays,from:sorted[0].start,to:sorted[sorted.length-1].end,
-     power,energy,source:'shared-invoice-parsers',sourceInvoices:sources.map(({invoiceNumber,from,to,parser,parserRevision})=>({invoiceNumber,from,to,parser,parserRevision})),complete:
+     power,energy,retailer:sorted.at(-1).retailer,source:'shared-invoice-parsers',sourceInvoices:sources.map(({invoiceNumber,from,to,parser,parserRevision})=>({invoiceNumber,from,to,parser,parserRevision})),complete:
        power.every(x=>x.quantity!==null&&x.currentCost!==null)&&
        energy.every(x=>x.quantity!==null&&x.currentCost!==null)
    }};
  }
- return Object.freeze({fromParser,aggregate,validateStoredInvoiceRanges,validateStoredDetailTotals,seasonalReferenceCandidates,seasonalEnergyReferences,annualHistoryWindow,annualHistoryAmounts,normalizeCups,cupsKey});
+ return Object.freeze({fromParser,aggregate,validateStoredInvoiceRanges,validateStoredDetailTotals,seasonalReferenceCandidates,seasonalEnergyReferences,annualHistoryWindow,annualHistoryAmounts,normalizeCups,cupsKey,retailerKind});
 });

@@ -79,13 +79,13 @@ async function setup() {
       alter table public.invoices add column invoice_number text, add column billing_days integer,
         add column tariff text, add column consumption_kwh numeric,
         add column energy_cost_eur numeric, add column power_cost_eur numeric,
-        add column source_supply_address text;
+        add column source_supply_address text, add column retailer text;
       alter table public.invoice_energy_periods add column consumption_kwh numeric, add column energy_cost_eur numeric;
       create table public.invoice_power_periods(invoice_id uuid references public.invoices,
         period integer, contracted_kw numeric, billed_power_eur numeric);
       update public.invoices set invoice_number='TEST-SIM-1',billing_start='2026-11-01',billing_end='2026-12-01',
         billing_days=30,tariff='2.0TD',consumption_kwh=600,energy_cost_eur=120,power_cost_eur=50,
-        source_holder_name='TITULAR HISTORICO FICTICIO',source_supply_address='CALLE FICTICIA 3'
+        source_holder_name='TITULAR HISTORICO FICTICIO',source_supply_address='CALLE FICTICIA 3',retailer='FENIE ENERGIA'
         where id='50000000-0000-4000-8000-000000000001';
       delete from public.invoice_energy_periods where invoice_id='50000000-0000-4000-8000-000000000001';
       insert into public.invoice_energy_periods(invoice_id,period,consumption_kwh,energy_cost_eur) values
@@ -95,7 +95,7 @@ async function setup() {
       insert into public.invoice_power_periods values
         ('50000000-0000-4000-8000-000000000001',1,4,20),
         ('50000000-0000-4000-8000-000000000001',2,4,30);
-      update public.supplies set current_tariff='2.0TD' where id='40000000-0000-4000-8000-000000000001';
+      update public.supplies set current_tariff='2.0TD',current_retailer=null where id='40000000-0000-4000-8000-000000000001';
     `);
     for (const table of ['invoices','invoice_energy_periods','invoice_power_periods']) {
       await db.query(`alter table public.${table} enable row level security;
@@ -253,6 +253,8 @@ async function snapshot() {
       await page.waitForFunction(()=>document.getElementById('simDays').value==='30');
       assert.equal(await page.inputValue('#sim-energy-2-quantity'),'300');
       assert.equal(await page.inputValue('#simAnnual'),'');
+      assert.equal(await page.inputValue('#simFenieVariant'),'renewal');
+      assert.equal(await page.isDisabled('#simFenieVariant'),true);
       const identity=await page.evaluate(()=>window.IBTSimulator.reportContext().identity);
       assert.equal(identity.name,'TITULAR HISTORICO FICTICIO');
       assert.equal(identity.address,'CALLE FICTICIA 3');
