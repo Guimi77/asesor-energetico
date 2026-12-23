@@ -115,7 +115,7 @@ const modules=['i18n.js','simulator-core.js','simulator-sips-parser.js','simulat
   assert.equal(await paste(null,two),true,'clipboard must not intercept a hidden simulator');
   await p.locator('#simuladorView').evaluate(el=>el.style.display='');
   assert.equal(requests.length,pasteRequests,'no OCR when the paste is not handled');
-  assert.equal(await paste('#simCalculate',two),false,'the existing manual image preview still works outside annual consumption');
+  assert.equal(await paste('#simClientMonthly',two),false,'the existing manual image preview still works outside annual consumption');
   assert.equal(await p.locator('#simScreenshotPreview').isVisible(),true);
   assert.equal(await paste('#simSipsCapture',two),false,'pasted image is handled by the SIPS reader');
   await apply.waitFor({state:'visible',timeout:15000});

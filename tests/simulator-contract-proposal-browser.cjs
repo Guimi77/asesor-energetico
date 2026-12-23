@@ -65,7 +65,7 @@ check('fee edits update price, customer cost and income simultaneously before ca
 });
 check('calculate completes offline for declared prices without any database call',async p=>{
  await manual(p);const before=await p.evaluate(()=>qa.calls.length);await p.evaluate(()=>qa.offline=true);
- await p.click('#simCalculate');assert.equal(await p.isDisabled('#simCopy'),false);assert.equal(await p.isDisabled('#simSave'),true);
+ assert.equal(await p.isDisabled('#simCopy'),false);assert.equal(await p.isDisabled('#simSave'),true);
  assert.equal(await p.isDisabled('#simDraftDownload'),false);assert.equal(await p.evaluate(()=>qa.calls.length),before);
  await p.click('#simCopy');const text=await p.evaluate(()=>qa.contractPdf);
  assert.equal(await p.textContent('#simCopy'),'Datos Contratación');
@@ -97,18 +97,18 @@ check('incomplete energy never hides a known monthly power commission in an annu
 });
 check('zero fee means zero income, missing or negative fee does not become zero',async p=>{
  await manual(p);await p.fill('#sim-power-1-fee','0');await p.fill('#sim-energy-0-fee','0');assert.equal(await p.textContent('#simIncomeMonthly'),'0,00\u00a0\u20ac');
- await p.fill('#sim-energy-0-fee','');assert.equal(await p.textContent('#simIncomeMonthly'),'\u2014');await p.click('#simCalculate');assert.equal(await p.isDisabled('#simCopy'),true);
- await p.fill('#sim-energy-0-fee','-1');await p.click('#simCalculate');assert.equal(await p.isDisabled('#simCopy'),true);
+ await p.fill('#sim-energy-0-fee','');assert.equal(await p.textContent('#simIncomeMonthly'),'\u2014');assert.equal(await p.isDisabled('#simCopy'),true);
+ await p.fill('#sim-energy-0-fee','-1');assert.equal(await p.isDisabled('#simCopy'),true);
 });
 check('declared offers survive an unrelated catalog refresh failure, without being marked activated',async p=>{
- await manual(p);await p.click('#simCalculate');await p.evaluate(async()=>{qa.offline=true;await IBTSeaTariffs.refresh()});
+ await manual(p);await p.evaluate(async()=>{qa.offline=true;await IBTSeaTariffs.refresh()});
  assert.equal(await p.textContent('#simClientMonthly'),'95,27\u00a0\u20ac');assert.equal(await p.isDisabled('#simSave'),true);
  assert.equal(await p.isDisabled('#simCopy'),false);
 });
 check('manual per-offer prices are not reused for a different product or access tariff',async p=>{
  await manual(p);await p.selectOption('#simOffer','ABF 3P 10');assert.equal(await p.inputValue('#sim-energy-0-baseInput'),'');
  assert.equal(await p.textContent('#simClientMonthly'),'\u2014');await p.selectOption('#simOffer','ABF 1P 10');assert.equal(await p.inputValue('#sim-energy-0-baseInput'),'0.15');
- await p.selectOption('#simAccess','6.1TD');await p.click('#simCalculate');assert.equal(await p.isDisabled('#simCopy'),true);
+ await p.selectOption('#simAccess','6.1TD');assert.equal(await p.isDisabled('#simCopy'),true);
 });
 check('print and session changes remove private working prices, income and local reference',async p=>{
  await manual(p);await p.emulateMedia({media:'print'});assert.equal(await p.isVisible('#simulatorMount'),false);await p.emulateMedia({media:'screen'});
@@ -122,7 +122,7 @@ check('monthly and annual views preserve annual inputs and keep the fee included
  assert.equal(await p.inputValue('#sim-energy-0-quantity'),'1000');assert.equal(await p.textContent('[data-average="proposed"]'),'0,160000');
 });
 check('local proposal snapshot is explicitly downloaded, never written to invoice history',async p=>{
- await manual(p);await p.click('#simCalculate');await p.evaluate(()=>{
+ await manual(p);await p.evaluate(()=>{
   const original=URL.createObjectURL.bind(URL);URL.createObjectURL=blob=>{qa.blob=blob;return original(blob)};
   HTMLAnchorElement.prototype.click=function(){qa.downloadName=this.download;};
  });

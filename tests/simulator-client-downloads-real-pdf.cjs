@@ -68,7 +68,7 @@ const html='<!doctype html><meta charset="utf-8"><style>.hidden,[hidden]{display
   await p.selectOption('#simProvider','FENIE');
   await p.fill('#simDate','2026-12-17');
   await p.fill('#simFenieFeeTrialRate','2.5');
-  await p.click('#simCalculate');
+  
   await p.waitForFunction(()=>document.querySelector('#simValidationStatus').textContent.includes('Comisión incluida solo en energía'));
   assert.equal(await p.locator('#fenieScenario').count(),0);
   
@@ -102,19 +102,19 @@ const html='<!doctype html><meta charset="utf-8"><style>.hidden,[hidden]{display
   }
   await p.fill('#sim-energy-0-baseInput','.1');
   await p.fill('#sim-energy-0-fee','10');
-  await p.click('#simCalculate');
+  
   const seaAlta=await download('#simAltaPdf','sea-alta.pdf','Oferta orientativa alta nueva.pdf');
   assert.match(seaAlta,/Oferta orientativa de alta nueva/);
   assert.match(seaAlta,/411,20/);assert.match(seaAlta,/0,110000/);
   assert.doesNotMatch(seaAlta,/COSTE ACTUAL|AHORRO ESTIMADO|SYNTHETIC-REF|comisi[oó]n/i);
   assert.equal(await p.isDisabled('#simSave'),true);
   await p.fill('#sim-energy-0-fee','12');
-  assert.equal(await p.isDisabled('#simAltaPdf'),true);
+  assert.equal(await p.isDisabled('#simAltaPdf'),false);
   await p.selectOption('#simProvider','FENIE');
   await p.selectOption('#simOffer','2.0TD:Fijo Energético 1P');
   await p.fill('#simDate','2026-12-17');
   await p.fill('#simFenieFeeTrialRate','2.5');
-  await p.click('#simCalculate');
+  
   const fenieAlta=await download('#simAltaPdf','fenie-alta.pdf','Oferta orientativa alta nueva.pdf');
   assert.match(fenieAlta,/420,20/);assert.match(fenieAlta,/0,122500/);assert.match(fenieAlta,/0,100000/);
   assert.doesNotMatch(fenieAlta,/COSTE ACTUAL|AHORRO ESTIMADO|SYNTHETIC-REF|comisi[oó]n/i);
@@ -129,7 +129,7 @@ const html='<!doctype html><meta charset="utf-8"><style>.hidden,[hidden]{display
    await p.fill('#sim-'+kind+'-'+i+'-fee','0');
    if(kind==='power')await p.fill('#sim-power-'+i+'-quantity','25');
   }
-  await p.click('#simCalculate');
+  
   const six=await download('#simAltaPdf','sea-alta-61.pdf','Oferta orientativa alta nueva.pdf');
   assert.match(six,/6\.1TD/);assert.match(six,/8190,00/);assert.match(six,/P6/);
   assert.equal(await p.isDisabled('#simSave'),true);
