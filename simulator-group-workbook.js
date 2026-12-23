@@ -188,7 +188,7 @@ function buildWorkbook(ExcelJS,{group,date,supplies,sea,fenie,references={}}){
  function band(sheet,row,start,stop,label,color=colors.light){if(stop>start)sheet.mergeCells(row,start,row,stop);const c=sheet.getCell(row,start);c.value=label;fill(c,color);c.font={bold:true,color:{argb:colors.ink}};c.alignment={wrapText:true,vertical:'middle'};}
  function header(sheet,row,h,widths,xSplit,zoom){sheet.getRow(row).values=h;sheet.getRow(row).height=35;sheet.getRow(row).eachCell(c=>{fill(c,colors.head);c.font={bold:true,color:{argb:colors.white}};c.alignment={wrapText:true,vertical:'middle'};});h.forEach((v,i)=>{sheet.getColumn(i+1).width=widths[i]||13;});sheet.views=[{state:'frozen',xSplit,ySplit:row,zoomScale:zoom,zoomScaleNormal:zoom}];}
  const periodLabels=(prefix,unit)=>Array.from({length:6},(_,i)=>prefix+' P'+(i+1)+(unit?' ('+unit+')':''));
- const simHeaders=['Elegir (1)','CUPS','Suministro','Tarifa','Periodo facturado','Días','Consumo factura (kWh)','Potencia contratada (kW)','Oferta / variante','Estado','Comisión Feníe (€/MWh)',...periodLabels('FEE E'),...periodLabels('FEE P'),...periodLabels('Coste E','€'),...periodLabels('Coste P','€'),'Fijo mensual ref. €','Nota / condiciones','Actual original €','Total propuesta €','Diferencia €','Ganancia periodo €*','Ganancia anual aprox. (€)'];
+ const simHeaders=['Elegir (1)','CUPS','Suministro','Tarifa','Periodo facturado','Días','Consumo factura (kWh)','Potencia contratada (kW)','Oferta / variante','Estado','Comisión Feníe (€/MWh)',...periodLabels('FEE E'),...periodLabels('FEE P'),...periodLabels('Precio E','€/kWh'),...periodLabels('Precio P','€/kW/día'),'Fijo mensual ref. €','Nota / condiciones','Actual original €','Total propuesta €','Diferencia €','Ganancia periodo €*','Ganancia anual aprox. (€)'];
  // Datos is read-only, one exact latest invoice per supply, never annualized.
  const dataHeaders=['CUPS','Suministro','Tarifa maestro','Tarifa factura','Nº factura','Desde','Hasta','Días','Total factura (kWh)','Potencia + energía (€)','Estado / fuente','Comercializadora actual',...periodLabels('kW'),...periodLabels('Coste potencia','€'),...periodLabels('Precio potencia','€/kW/día'),...periodLabels('kWh'),...periodLabels('Coste energía','€'),...periodLabels('Precio energía','€/kWh')];
  band(data,1,1,2,'DATOS DE LA ÚLTIMA FACTURA','B9E4DE');band(data,1,3,12,'Sólo lectura. Valores del histórico validado, sin imputar.');data.getRow(1).height=28;
@@ -257,10 +257,10 @@ function buildWorkbook(ExcelJS,{group,date,supplies,sea,fenie,references={}}){
          formula(detail,d,11,'IF(AND(ISNUMBER(G'+d+'),G'+d+'>=0,ISNUMBER(J'+d+'),ISNUMBER('+days+'),'+days+'>0),G'+d+'*J'+d+(power?'*'+days:'')+',"")',money);
          const gain=entry.kind==='sea'||entry.kind==='fenie20'&&!power?'IF(AND(ISNUMBER(G'+d+'),ISNUMBER(I'+d+'),ISNUMBER('+days+'),'+days+'>0),G'+d+'*I'+d+'/'+divisor+(power?'*'+days:'')+',"")':entry.kind==='fenie20'?'0':'""';
          formula(detail,d,12,gain,money);
-         // Show each proposed period amount (not another duplicated unit-price table).
-         // Hard-ineligible or invalid fee rows do not expose partial proposed costs.
-         const status=ref('Ofertas','J',o),amount=ref('Periodos','K',d);
-         formula(sim,vr,24+(power?6:0)+j,'IF(AND(OR('+status+'="OK",LEFT('+status+',9)="CONSULTAR"),ISNUMBER('+amount+')),'+amount+',"")',money);
+         // Show the final unit price only after the FEE. Totals still use
+         // real invoice quantities/days, not the displayed rounding.
+         const status=ref('Ofertas','J',o),unitPrice=ref('Periodos','J',d);
+         formula(sim,vr,24+(power?6:0)+j,'IF(AND(OR('+status+'="OK",LEFT('+status+',9)="CONSULTAR"),ISNUMBER('+unitPrice+')),'+unitPrice+',"")',rateFmt);
        }
      }
      const last=detailRow-1,energyStart=powerStart+np;
@@ -332,9 +332,9 @@ function buildWorkbook(ExcelJS,{group,date,supplies,sea,fenie,references={}}){
  band(sim,4,1,3,'Cobertura · CUPS');band(sim,4,4,11,'Cifras conocidas (los ausentes no cuentan como 0)');
  for(const [c,source] of [[38,4],[39,5],[40,6],[41,7],[42,8]])mirror(sim,4,c,summary,tot+1,source);
  band(sim,5,1,3,'FEE → L:W · Totales → AL:AP',colors.edit);band(sim,5,4,11,'SEA: sólo FEE por periodo L:W (blanco=0); ABF 1P sólo P1 energía. Feníe 2.0 fijo: comisión única K (blanco=0,20).');
- band(sim,5,12,23,'Edición únicamente SEA · casillas amarillas');band(sim,5,24,35,'Costes por periodo calculados · sólo lectura');band(sim,5,38,42,'Totales y ganancias al final · sólo lectura');
+ band(sim,5,12,23,'Edición únicamente SEA · casillas amarillas');band(sim,5,24,35,'Precios unitarios finales tras FEE · sólo lectura');band(sim,5,38,42,'Totales y ganancias al final · sólo lectura');
  band(sim,6,1,3,'Sin impuestos');band(sim,6,4,11,'CONSULTAR = orientación, no acreditada. Ganancia anual aprox.: mensual ×12 (28–31 d), bimensual ×6 (56–62 d), otro 365/días. Fijo mensual prorrateado = estimación.');
- band(sim,6,12,17,'FEE SEA energía (€/MWh)');band(sim,6,18,23,'FEE SEA potencia (€/kW/año)');band(sim,6,24,29,'COSTE PROPUESTO ENERGÍA (€ periodo)');band(sim,6,30,35,'COSTE PROPUESTO POTENCIA (€ periodo)');band(sim,6,36,37,'REFERENCIA Y CONDICIONES');band(sim,6,38,42,'TOTALES / GANANCIA');
+ band(sim,6,12,17,'FEE SEA energía (€/MWh)');band(sim,6,18,23,'FEE SEA potencia (€/kW/año)');band(sim,6,24,29,'PRECIO ENERGÍA OFERTA (€/kWh)');band(sim,6,30,35,'PRECIO POTENCIA OFERTA (€/kW/día)');band(sim,6,36,37,'REFERENCIA Y CONDICIONES');band(sim,6,38,42,'TOTALES / GANANCIA');
  for(const row of [3,4,5,6])sim.getRow(row).height=row>=5?32:26;
  header(sim,7,simHeaders,[7,24,19,9,22,7,14,20,31,27,15,...Array(24).fill(13),15,46,13,13,13,14,14],3,80);
  sim.autoFilter={from:{row:7,column:1},to:{row:Math.max(7,lastVisible),column:simHeaders.length}};
