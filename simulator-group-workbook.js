@@ -188,7 +188,7 @@ function buildWorkbook(ExcelJS,{group,date,supplies,sea,fenie,references={}}){
  function band(sheet,row,start,stop,label,color=colors.light){if(stop>start)sheet.mergeCells(row,start,row,stop);const c=sheet.getCell(row,start);c.value=label;fill(c,color);c.font={bold:true,color:{argb:colors.ink}};c.alignment={wrapText:true,vertical:'middle'};}
  function header(sheet,row,h,widths,xSplit,zoom){sheet.getRow(row).values=h;sheet.getRow(row).height=35;sheet.getRow(row).eachCell(c=>{fill(c,colors.head);c.font={bold:true,color:{argb:colors.white}};c.alignment={wrapText:true,vertical:'middle'};});h.forEach((v,i)=>{sheet.getColumn(i+1).width=widths[i]||13;});sheet.views=[{state:'frozen',xSplit,ySplit:row,zoomScale:zoom,zoomScaleNormal:zoom}];}
  const periodLabels=(prefix,unit)=>Array.from({length:6},(_,i)=>prefix+' P'+(i+1)+(unit?' ('+unit+')':''));
- const simHeaders=['Elegir (1)','CUPS','Suministro','Tarifa','Periodo facturado','Días','Consumo factura (kWh)','Potencia contratada (kW)','Comercializ.','Oferta / variante','Estado','Comisión Feníe (€/MWh)','Actual € periodo','Propuesta € periodo','Diferencia € periodo','Ganancia € periodo*','Ganancia anual aprox. (€)','Fijo mensual ref. €',...periodLabels('FEE E'),...periodLabels('FEE P'),...periodLabels('Precio E','€/kWh'),...periodLabels('Precio P','€/kW/día'),'Nota / condiciones'];
+ const simHeaders=['Elegir (1)','CUPS','Suministro','Tarifa','Periodo facturado','Días','Consumo factura (kWh)','Potencia contratada (kW)','Oferta / variante','Estado','Comisión Feníe (€/MWh)',...periodLabels('FEE E'),...periodLabels('FEE P'),...periodLabels('Coste E','€'),...periodLabels('Coste P','€'),'Fijo mensual ref. €','Nota / condiciones','Actual original €','Total propuesta €','Diferencia €','Ganancia periodo €*','Ganancia anual aprox. (€)'];
  // Datos is read-only, one exact latest invoice per supply, never annualized.
  const dataHeaders=['CUPS','Suministro','Tarifa maestro','Tarifa factura','Nº factura','Desde','Hasta','Días','Total factura (kWh)','Potencia + energía (€)','Estado / fuente','Comercializadora actual',...periodLabels('kW'),...periodLabels('Coste potencia','€'),...periodLabels('Precio potencia','€/kW/día'),...periodLabels('kWh'),...periodLabels('Coste energía','€'),...periodLabels('Precio energía','€/kWh')];
  band(data,1,1,2,'DATOS DE LA ÚLTIMA FACTURA','B9E4DE');band(data,1,3,12,'Sólo lectura. Valores del histórico validado, sin imputar.');data.getRow(1).height=28;
@@ -217,8 +217,8 @@ function buildWorkbook(ExcelJS,{group,date,supplies,sea,fenie,references={}}){
    const p=Array.from({length:np},(_,j)=>'P'+(j+1)+': '+(number(ev.power?.[j])===null?'—':String(Math.round(ev.power[j]*1000)/1000)));
    value(sim,vr,8,p.length?p.reduce((all,v,i)=>all+(i?(i%2?' · ':'\n'):'')+v,''):'—');
    sim.getRow(vr).height=np===6?47:36;
-   for(const c of [3,5,8,10,11])sim.getCell(vr,c).alignment={wrapText:true,vertical:'middle'};
-   if(ev.actual!=null)mirror(sim,vr,13,data,row,10,money);
+   for(const c of [3,5,8,9,10])sim.getCell(vr,c).alignment={wrapText:true,vertical:'middle'};
+   if(ev.actual!=null)mirror(sim,vr,38,data,row,10,money);
  }
  for(const {s,r,shape,entries} of indexed){
    if(!shape)continue;
@@ -226,15 +226,15 @@ function buildWorkbook(ExcelJS,{group,date,supplies,sea,fenie,references={}}){
    for(const entry of entries){
      const o=offerRow++,vr=o+6,condition=eligibility(entry,s),days=ref('Datos','H',r);
      offers.addRow([null,text(s.cups),text(s.name),s.access,entry.provider,entry.offer,entry.variant,entry.from,entry.until,null,null,null,null,null,null,null,null,null,null,entry.monthly,entry.note]);
-     baseVisible(vr,r,s);value(sim,vr,9,entry.provider);
-     value(sim,vr,10,[entry.offer,entry.variant].filter(Boolean).join(' · ')+(entry.variant&&!retailerKind(s.currentRetailer)?' ⚠ confirmar modalidad':''));
+     baseVisible(vr,r,s);
+     value(sim,vr,9,[entry.provider,entry.offer,entry.variant].filter(Boolean).join(' · ')+(entry.variant&&!retailerKind(s.currentRetailer)?' ⚠ confirmar modalidad':''));
      editable(sim,vr,1,null,0,1,true);
-     const pick=ref('Simulador','A',vr),commission=ref('Simulador','L',vr);
+     const pick=ref('Simulador','A',vr),commission=ref('Simulador','K',vr);
      formula(offers,o,1,'IF(ISBLANK('+pick+'),"",'+pick+')');
      if(entry.kind==='fenie20'){
-       editable(sim,vr,12,.2,.2,8);
+       editable(sim,vr,11,.2,.2,8);
        formula(offers,o,11,'IF(ISBLANK('+commission+'),0.2,'+commission+')');
-     }else fill(sim.getCell(vr,12),colors.calc);
+     }else fill(sim.getCell(vr,11),colors.calc);
      const first=detailRow,powerStart=detailRow;
      for(const [power,prices,count,start] of [[true,entry.power,np,13],[false,entry.energy,entry.commercial?2:ne,31]]){
        for(let j=0;j<count;j++){
@@ -245,7 +245,7 @@ function buildWorkbook(ExcelJS,{group,date,supplies,sea,fenie,references={}}){
          if(entry.kind==='sea'){
            if(entry.single&&!power&&j>0){const linked='I'+(d-j);formula(detail,d,9,'IF(ISNUMBER('+linked+'),'+linked+',"")');}
            else{
-             const overCol=19+(power?6:0)+j,over=ref('Simulador',col(overCol),vr);
+             const overCol=12+(power?6:0)+j,over=ref('Simulador',col(overCol),vr);
              editable(sim,vr,overCol,null,0,10000);
              const effective='IF(ISBLANK('+over+'),0,'+over+')';
              formula(detail,d,9,'IF(AND(ISNUMBER('+effective+'),'+effective+'>=0,'+effective+'<=10000),'+effective+',"")');
@@ -257,7 +257,10 @@ function buildWorkbook(ExcelJS,{group,date,supplies,sea,fenie,references={}}){
          formula(detail,d,11,'IF(AND(ISNUMBER(G'+d+'),G'+d+'>=0,ISNUMBER(J'+d+'),ISNUMBER('+days+'),'+days+'>0),G'+d+'*J'+d+(power?'*'+days:'')+',"")',money);
          const gain=entry.kind==='sea'||entry.kind==='fenie20'&&!power?'IF(AND(ISNUMBER(G'+d+'),ISNUMBER(I'+d+'),ISNUMBER('+days+'),'+days+'>0),G'+d+'*I'+d+'/'+divisor+(power?'*'+days:'')+',"")':entry.kind==='fenie20'?'0':'""';
          formula(detail,d,12,gain,money);
-         mirror(sim,vr,31+(power?6:0)+j,detail,d,10,rateFmt);
+         // Show each proposed period amount (not another duplicated unit-price table).
+         // Hard-ineligible or invalid fee rows do not expose partial proposed costs.
+         const status=ref('Ofertas','J',o),amount=ref('Periodos','K',d);
+         formula(sim,vr,24+(power?6:0)+j,'IF(AND(OR('+status+'="OK",LEFT('+status+',9)="CONSULTAR"),ISNUMBER('+amount+')),'+amount+',"")',money);
        }
      }
      const last=detailRow-1,energyStart=powerStart+np;
@@ -285,9 +288,9 @@ function buildWorkbook(ExcelJS,{group,date,supplies,sea,fenie,references={}}){
      if(entry.kind==='fenieFixed'&&entry.monthly!==null)value(offers,o,20,entry.monthly,money);
      const visibleState=ref('Ofertas','J',o),selection=ref('Resumen','C',r-3);
      const gainNote=entry.kind==='fenieFixed'?(entry.monthly!==null?' & " · fijo estimado"':' & " · ganancia pendiente"'):'';
-     formula(sim,vr,11,'IF(AND(A'+vr+'=1,'+selection+'="ELIGE SOLO UNA"),"ELIGE SOLO UNA · "&'+visibleState+','+visibleState+')'+gainNote);
-     for(const [c,source] of [[14,15],[15,17],[16,18],[17,19],[18,20]])mirror(sim,vr,c,offers,o,source,money);
-     value(sim,vr,43,(entry.note||'')+(condition.state.startsWith('CONSULTAR')?' · Orientación, no oferta acreditada.':'')+(entry.kind==='fenieFixed'&&entry.monthly!==null?' · Ganancia periodo incluye fijo mensual prorrateado (estimado), no liquidación exacta.':''));
+     formula(sim,vr,10,'IF(AND(A'+vr+'=1,'+selection+'="ELIGE SOLO UNA"),"ELIGE SOLO UNA · "&'+visibleState+','+visibleState+')'+gainNote);
+     for(const [c,source] of [[39,15],[40,17],[41,18],[42,19],[36,20]])mirror(sim,vr,c,offers,o,source,money);
+     value(sim,vr,37,(entry.note||'')+(condition.state.startsWith('CONSULTAR')?' · Orientación, no oferta acreditada.':'')+(entry.kind==='fenieFixed'&&entry.monthly!==null?' · Ganancia periodo incluye fijo mensual prorrateado (estimado), no liquidación exacta.':''));
      sim.getRow(vr).eachCell({includeEmpty:true},c=>{c.alignment={...(c.alignment||{}),vertical:'middle'};});
      for(const c of [1,6,7])sim.getCell(vr,c).alignment={horizontal:'center',vertical:'middle'};
    }
@@ -312,27 +315,28 @@ function buildWorkbook(ExcelJS,{group,date,supplies,sea,fenie,references={}}){
    const variant=s.access==='2.0TD'&&retailerKind(s.currentRetailer),missing=variant&&!entries.some(x=>x.provider==='Feníe');
    if(!entries.length||missing){
      const vr=++lastVisible;baseVisible(vr,r,s);
-     if(missing){value(sim,vr,9,'Feníe');value(sim,vr,10,variant==='renewal'?'Renovación':'Captación');value(sim,vr,11,variant==='renewal'?'SIN RENOVACIÓN VIGENTE':'SIN CAPTACIÓN VIGENTE');}
-     else value(sim,vr,11,shape?'SIN OFERTAS VIGENTES':'TARIFA PENDIENTE');
+     if(missing){value(sim,vr,9,variant==='renewal'?'Feníe · Renovación':'Feníe · Captación');value(sim,vr,10,variant==='renewal'?'SIN RENOVACIÓN VIGENTE':'SIN CAPTACIÓN VIGENTE');}
+     else value(sim,vr,10,shape?'SIN OFERTAS VIGENTES':'TARIFA PENDIENTE');
    }
  }
  const limit=indexed.length+1,tot=limit+2;
  for(const c of [4,5,6,7,8]){const L=col(c);formula(summary,tot,c,'IF(COUNT('+L+'2:'+L+limit+')>0,SUM('+L+'2:'+L+limit+'),"")',money);formula(summary,tot+1,c,'COUNT('+L+'2:'+L+limit+')');}
- band(sim,1,1,3,'SIMULACIÓN · ÚLTIMA FACTURA','B9E4DE');band(sim,1,4,18,text(group)+' · Precio oferta vigente '+date+' aplicado a última factura','B9E4DE');sim.getRow(1).height=27;
- band(sim,2,1,3,'Marca 1 en una oferta por CUPS');band(sim,2,4,18,'Sólo editas FEE/comisión y selección. Datos provienen de la última factura válida. No acepta contratos.');
+ band(sim,1,1,3,'SIMULACIÓN · ÚLTIMA FACTURA','B9E4DE');band(sim,1,4,11,text(group)+' · Precio oferta vigente '+date+' aplicado a última factura','B9E4DE');sim.getRow(1).height=27;
+ band(sim,2,1,3,'Marca 1 en una oferta por CUPS');band(sim,2,4,11,'Sólo editas FEE/comisión y selección. Datos provienen de la última factura válida. No acepta contratos.');
  sim.getRow(2).height=28;
  value(sim,3,1,'CUPS');value(sim,3,2,indexed.length);value(sim,3,3,'Elegidas acreditadas');formula(sim,3,4,'COUNTIF(Resumen!$C$2:$C$'+limit+',"ELEGIDA")');
- value(sim,3,5,'Pendientes');formula(sim,3,6,'B3-D3');band(sim,3,7,12,'SUMA ÚLTIMAS FACTURAS (periodos distintos; solo acreditadas)',colors.edit);
- for(const [c,source] of [[13,4],[14,5],[15,6],[16,7],[17,8]])mirror(sim,3,c,summary,tot,source,money);
+ value(sim,3,5,'Pendientes');formula(sim,3,6,'B3-D3');band(sim,3,7,11,'SUMA ÚLTIMAS FACTURAS → AL:AP (solo acreditadas)',colors.edit);
+ band(sim,2,38,42,'SUMA ÚLTIMAS FACTURAS (periodos distintos; solo acreditadas)',colors.edit);
+ for(const [c,source] of [[38,4],[39,5],[40,6],[41,7],[42,8]])mirror(sim,3,c,summary,tot,source,money);
  for(const a of ['B3','D3','F3']){const c=sim.getCell(a);c.alignment={horizontal:'center',vertical:'middle'};c.font={bold:true,color:{argb:colors.ink}};}
- band(sim,4,1,3,'Cobertura · CUPS');band(sim,4,4,12,'Cifras conocidas (los ausentes no cuentan como 0)');
- for(const [c,source] of [[13,4],[14,5],[15,6],[16,7],[17,8]])mirror(sim,4,c,summary,tot+1,source);
- band(sim,5,1,3,'FEE SEA por periodo → S',colors.edit);band(sim,5,4,18,'SEA: edita cada FEE a la derecha (S:AD), blanco=0. ABF 1P: sólo P1 energía. Feníe 2.0 fijo: comisión única L, blanco=0,20.');
- band(sim,6,1,3,'Sin impuestos');band(sim,6,4,18,'CONSULTAR = orientación, no acreditada. Ganancia anual aprox.: mensual ×12 (28–31 d), bimensual ×6 (56–62 d), otro 365/días. Fijo mensual prorrateado = estimación.');
- band(sim,6,19,24,'FEE SEA energía (€/MWh)');band(sim,6,25,30,'FEE SEA potencia (€/kW/año)');band(sim,6,31,42,'Precios finales por periodo · sólo lectura');
- for(const row of [3,4,5,6])sim.getRow(row).height=26;
- header(sim,7,simHeaders,[7,24,19,9,22,7,14,20,12,24,25,15,12,12,12,13,14,14],3,80);
- sim.getColumn(43).width=66;
+ band(sim,4,1,3,'Cobertura · CUPS');band(sim,4,4,11,'Cifras conocidas (los ausentes no cuentan como 0)');
+ for(const [c,source] of [[38,4],[39,5],[40,6],[41,7],[42,8]])mirror(sim,4,c,summary,tot+1,source);
+ band(sim,5,1,3,'FEE → L:W · Totales → AL:AP',colors.edit);band(sim,5,4,11,'SEA: sólo FEE por periodo L:W (blanco=0); ABF 1P sólo P1 energía. Feníe 2.0 fijo: comisión única K (blanco=0,20).');
+ band(sim,5,12,23,'Edición únicamente SEA · casillas amarillas');band(sim,5,24,35,'Costes por periodo calculados · sólo lectura');band(sim,5,38,42,'Totales y ganancias al final · sólo lectura');
+ band(sim,6,1,3,'Sin impuestos');band(sim,6,4,11,'CONSULTAR = orientación, no acreditada. Ganancia anual aprox.: mensual ×12 (28–31 d), bimensual ×6 (56–62 d), otro 365/días. Fijo mensual prorrateado = estimación.');
+ band(sim,6,12,17,'FEE SEA energía (€/MWh)');band(sim,6,18,23,'FEE SEA potencia (€/kW/año)');band(sim,6,24,29,'COSTE PROPUESTO ENERGÍA (€ periodo)');band(sim,6,30,35,'COSTE PROPUESTO POTENCIA (€ periodo)');band(sim,6,36,37,'REFERENCIA Y CONDICIONES');band(sim,6,38,42,'TOTALES / GANANCIA');
+ for(const row of [3,4,5,6])sim.getRow(row).height=row>=5?32:26;
+ header(sim,7,simHeaders,[7,24,19,9,22,7,14,20,31,27,15,...Array(24).fill(13),15,46,13,13,13,14,14],3,80);
  sim.autoFilter={from:{row:7,column:1},to:{row:Math.max(7,lastVisible),column:simHeaders.length}};
  data.autoFilter={from:{row:4,column:1},to:{row:indexed.length+4,column:dataHeaders.length}};
  for(const sheet of [offers,detail,summary])sheet.state='veryHidden';
