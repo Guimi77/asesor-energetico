@@ -76,7 +76,7 @@ async function fill(page) {
 }
 async function calculate(page) {
   await fill(page);
-  await page.click('#simCalculate');
+  
   await page.waitForFunction(() => !document.getElementById('simResults').hidden);
 }
 async function resolveRpc(page, name, data) {
@@ -133,7 +133,7 @@ check('WOLF annual breakdown needs accredited full-year detail and unchanged mea
   await page.selectOption('#simOffer','ABF 3P 15');
   await page.fill('#simDate','2026-12-10');
   for(const [kind,count] of [['power',2],['energy',3]])for(let i=0;i<count;i++)await page.fill('#sim-'+kind+'-'+i+'-fee','1');
-  await page.click('#simCalculate');
+  
   await page.waitForFunction(()=>!document.getElementById('simResults').hidden);
   await page.click('#simCopy');
   assert.match(await page.evaluate(()=>window.qa.contractPdf),/P1: consumo anual acreditado 100 kWh/);
@@ -144,7 +144,7 @@ check('WOLF annual breakdown needs accredited full-year detail and unchanged mea
   assert.match(await page.evaluate(()=>window.qa.contractPdf),/^NIF\/CIF: 00000001A$/m);
   assert.match(await page.evaluate(()=>window.qa.contractPdf),/P3: consumo anual acreditado 300 kWh/);
   await page.fill('#sim-energy-0-quantity','101');
-  await page.click('#simCalculate');
+  
   await page.waitForFunction(()=>!document.getElementById('simResults').hidden);
   await page.click('#simCopy');
   assert.match(await page.evaluate(()=>window.qa.contractPdf),/P1: consumo del periodo 101 kWh/);
@@ -161,12 +161,14 @@ check('WOLF annual breakdown needs accredited full-year detail and unchanged mea
 check('late tariff response never calculates over edited inputs', async page => {
   await fill(page);
   await page.evaluate(() => { window.qa.deferred.get_sea_tariff_catalog = true; });
-  await page.click('#simCalculate');
+  await page.click('#simSave');
+  await page.waitForFunction(()=>typeof qa.waiting.get_sea_tariff_catalog==='function');
   await page.fill('#simDays', '31');
   const tariff = await page.evaluate(() => window.qa.tariff);
   await resolveRpc(page, 'get_sea_tariff_catalog', [tariff]);
-  assert.equal(await page.isVisible('#simResults'), false);
-  assert.equal(await page.isDisabled('#simSave'), true);
+  assert.equal(await page.isVisible('#simResults'), true);
+  assert.equal(await page.isDisabled('#simSave'), false);
+  assert.equal(await page.evaluate(()=>qa.calls.filter(c=>c.name==='save_ebt_simulation').length),0);
 });
 check('switching offer keeps measured quantities and current invoice costs', async page => {
   await fill(page);
@@ -320,8 +322,8 @@ check('Alta nueva fills all three annual periods, keeps power and never saves an
   await page.fill('#simDate','2026-12-10');await page.selectOption('#simOffer','ABF 3P 15');
   for(const [kind,count] of [['power',2],['energy',3]])for(let i=0;i<count;i++)await page.fill('#sim-'+kind+'-'+i+'-fee','0');
   await page.fill('#sim-power-0-quantity','3.45');await page.fill('#sim-power-1-quantity','3.45');
-  await page.click('#simCalculate');
-  await page.waitForFunction(()=>document.getElementById('simMessage').textContent.includes('sin ahorro'));
+  
+  await page.waitForFunction(()=>document.getElementById('simValidationStatus').textContent.includes('consumo estimado'));
   assert.equal(await page.inputValue('#simAnnual'),'2000');
   assert.equal(await page.isDisabled('#simSave'),true);
   assert.equal(await page.isDisabled('#simCopy'),true);

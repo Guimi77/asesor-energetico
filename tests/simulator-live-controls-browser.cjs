@@ -34,14 +34,14 @@ check('initial edits calculate live totals without pressing Calcular first',asyn
  await fill(p);assert.equal(await p.textContent('#simProposedAnnual'),'1299,20\u00a0\u20ac');
  await p.fill('#sim-energy-0-fee','8');assert.equal(await p.textContent('#simProposedAnnual'),'1320,80\u00a0\u20ac');
  assert.equal(await p.textContent('#simCommissionAnnual'),'65,60\u00a0\u20ac');assert.equal(await p.inputValue('#sim-energy-2-fee'),'8');
- assert.equal(await p.isDisabled('#simSave'),true);assert.equal(await p.isDisabled('#simCopy'),true);
+ assert.equal(await p.isDisabled('#simSave'),false);assert.equal(await p.isDisabled('#simCopy'),false);
 });
 check('empty catalog keeps actual costs and live fee income, without invented proposed prices',async p=>{
  await p.evaluate(async()=>{window.qa.catalog=[];await window.IBTSeaTariffs.refresh();});await fill(p);
  assert.equal(await p.textContent('#simLiveCurrentAnnual'),'1343,90\u00a0\u20ac');assert.equal(await p.textContent('#simLiveCommissionAnnual'),'44,00\u00a0\u20ac');
  await p.fill('#sim-power-0-fee','4');assert.equal(await p.textContent('#simLiveCommissionAnnual'),'60,00\u00a0\u20ac');
  assert.equal(await p.textContent('#simLiveProposedAnnual'),'\u2014');assert.equal(await p.textContent('[data-total="power-current"]'),'13,99\u00a0\u20ac');
- await p.click('#simCalculate');await p.waitForFunction(()=>document.getElementById('simMessage').textContent.includes('pendiente'));
+ await p.waitForFunction(()=>document.getElementById('simValidationStatus').dataset.state==='pending');
  assert.equal(await p.textContent('#simLiveCommissionAnnual'),'60,00\u00a0\u20ac');assert.equal(await p.isDisabled('#simSave'),true);
 });
 check('one missing current price cannot freeze costs and fees of other rows',async p=>{
@@ -67,10 +67,10 @@ check('editing quantities and days recomputes actual costs using the unrounded s
 check('late catalog arrival activates preview without overwriting user inputs',async p=>{
  const catalog=await p.evaluate(()=>window.qa.catalog);await p.evaluate(async()=>{window.qa.catalog=[];await window.IBTSeaTariffs.refresh();});await fill(p);
  assert.equal(await p.isVisible('#simResults'),false);await p.evaluate(async catalog=>{window.qa.catalog=catalog;await window.IBTSeaTariffs.refresh();},catalog);
- assert.equal(await p.textContent('#simProposedAnnual'),'1299,20\u00a0\u20ac');assert.match(await p.textContent('#simTariffSource'),/synthetic-v1/);assert.equal(await p.inputValue('#sim-energy-0-quantity'),'1200');assert.equal(await p.isDisabled('#simSave'),true);
+ assert.equal(await p.textContent('#simProposedAnnual'),'1299,20\u00a0\u20ac');assert.match(await p.textContent('#simTariffSource'),/synthetic-v1/);assert.equal(await p.inputValue('#sim-energy-0-quantity'),'1200');assert.equal(await p.isDisabled('#simSave'),false);
 });
 check('invalid inputs are named and highlighted, rather than silently swallowed',async p=>{
- await fill(p);await p.fill('#sim-energy-0-fee','-5');await p.click('#simCalculate');
+ await fill(p);await p.fill('#sim-energy-0-fee','-5');
  assert.equal(await p.locator('#sim-energy-0-fee').getAttribute('aria-invalid'),'true');assert.match(await p.textContent('#simValidationStatus'),/fee P1|FEE/);
  assert.equal(await p.textContent('#simLiveCurrentAnnual'),'1343,90\u00a0\u20ac');assert.equal(await p.isDisabled('#simCopy'),true);
  await p.fill('#sim-energy-0-fee','5');assert.equal(await p.locator('#sim-energy-0-fee').getAttribute('aria-invalid'),null);
@@ -85,14 +85,15 @@ check('monthly and annual view changes apply to partial results as well',async p
  await p.selectOption('#simCostView','annual');assert.equal(await p.textContent('#sim-row-energy-0 [data-amount="current"]'),'240,00\u00a0\u20ac');
  await p.selectOption('#simCostView','monthly');assert.equal(await p.textContent('#sim-row-energy-0 [data-amount="current"]'),'20,00\u00a0\u20ac');
 });
-check('a late validation never enables saving or replaces the edited draft',async p=>{
- await fill(p);await p.evaluate(()=>window.qa.defer=true);await p.click('#simCalculate');await p.fill('#sim-energy-0-fee','8');
+check('a late output validation never saves or replaces the edited draft',async p=>{
+ await fill(p);await p.evaluate(()=>window.qa.defer=true);await p.click('#simSave');await p.waitForFunction(()=>typeof qa.resolve==='function');await p.fill('#sim-energy-0-fee','8');
  await p.evaluate(()=>{window.qa.defer=false;window.qa.resolve({data:window.qa.catalog,error:null});});
- assert.equal(await p.isDisabled('#simSave'),true);assert.equal(await p.isDisabled('#simCopy'),true);
- assert.equal(await p.textContent('#simLiveProposedAnnual'),'1320,80\u00a0\u20ac');
+ assert.equal(await p.isDisabled('#simSave'),false);assert.equal(await p.isDisabled('#simCopy'),false);
+ assert.equal(await p.textContent('#simProposedAnnual'),'1320,80\u00a0\u20ac');
+ assert.equal(await p.evaluate(()=>qa.calls.filter(c=>c.name==='save_ebt_simulation').length),0);
 });
 check('failed refresh removes stale proposed prices but keeps independent results',async p=>{
- await fill(p);await p.click('#simCalculate');await p.waitForFunction(()=>!document.getElementById('simSave').disabled);
+ await fill(p);await p.waitForFunction(()=>!document.getElementById('simSave').disabled);
  await p.evaluate(async()=>{window.qa.error=true;await window.IBTSeaTariffs.refresh();});
  assert.equal(await p.textContent('#sim-energy-0-base'),'\u2014');assert.equal(await p.isDisabled('#simSave'),true);
  assert.equal(await p.textContent('#simLiveCurrentAnnual'),'1343,90\u00a0\u20ac');assert.equal(await p.textContent('#simLiveCommissionAnnual'),'44,00\u00a0\u20ac');

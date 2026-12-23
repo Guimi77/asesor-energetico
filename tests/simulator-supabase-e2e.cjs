@@ -183,7 +183,7 @@ async function fill(page,{fresh=false}={}) {
   }
 }
 async function calculate(page) {
-  await page.click('#simCalculate');
+  
   await page.waitForFunction(()=>!document.getElementById('simResults').hidden);
   assert.equal(await page.textContent('#simProposed'),'149,00\u00a0\u20ac');
 }
@@ -329,7 +329,7 @@ async function snapshot() {
       for(let i=0;i<rows.length;i++)for(const [j,key] of ['quantity','currentPrice','fee'].entries())
         await page.fill('#sim-'+kind+'-'+i+'-'+key,String(rows[i][j]));
     }
-    await page.click('#simCalculate');
+    
     await page.waitForFunction(()=>!document.getElementById('simResults').hidden&&!document.getElementById('simSave').disabled);
     assert.equal(await page.textContent('#simProposed'),'114,17\u00a0\u20ac');
     assert.equal(await page.textContent('#simProposedAnnual'),'1370,00\u00a0\u20ac');
@@ -349,7 +349,7 @@ async function snapshot() {
         await page.fill('#sim-'+kind+'-'+i+'-'+key,String(rows[i][j]));
     assert.equal(await page.textContent('#simClientMonthly'),'114,17\u00a0\u20ac');
     assert.equal(await page.textContent('#simIncomeMonthly'),'3,67\u00a0\u20ac');
-    await page.click('#simCalculate');await page.waitForFunction(()=>!document.getElementById('simSave').disabled);
+    await page.waitForFunction(()=>!document.getElementById('simSave').disabled);
     await page.click('#simSave');await page.waitForFunction(()=>document.getElementById('simMessage').textContent.includes('independiente'));
     const proposal=(await db.query('select input_snapshot,result_snapshot from private.ebt_simulations where created_by=$1 order by created_at desc limit 1',[actors.staff.id])).rows[0];
     assert.equal(proposal.input_snapshot.purpose,'contract_proposal');assert.equal(proposal.input_snapshot.newSupply,true);
@@ -359,7 +359,7 @@ async function snapshot() {
     await page.selectOption('#simPriceSource','manual');
     for(const [kind,prices] of [['power',[.1,.2]],['energy',[.11,.12,.13]]])
       for(let i=0;i<prices.length;i++)await page.fill('#sim-'+kind+'-'+i+'-baseInput',String(prices[i]));
-    await page.click('#simCalculate');await page.waitForFunction(()=>!document.getElementById('simCopy').disabled);
+    await page.waitForFunction(()=>!document.getElementById('simCopy').disabled);
     assert.equal(await page.isDisabled('#simSave'),true);assert.equal(await page.textContent('#simClientMonthly'),'114,17\u00a0\u20ac');
     assert.equal((await db.query('select count(*)::int as n from private.ebt_simulations')).rows[0].n,savedCount);
     console.log('PASS real session can calculate a declared-price proposal without activating or writing catalog data');scenarios++;
@@ -378,7 +378,7 @@ async function snapshot() {
       for(let i=0;i<rows.length;i++)for(const [j,key] of ['quantity','currentPrice','fee'].entries())
         await page.fill('#sim-'+kind+'-'+i+'-'+key,String(rows[i][j]));
     }
-    await page.click('#simCalculate');
+    
     await page.waitForFunction(()=>document.getElementById('simulatorMount').dataset.calculationState==='validated')
       .catch(async error=>{throw Error('Linked annual setup did not validate: '+await page.textContent('#simMessage'),{cause:error});});
     assert.equal(await page.isDisabled('#simSave'),false);

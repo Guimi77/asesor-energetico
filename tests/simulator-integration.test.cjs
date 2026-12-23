@@ -88,7 +88,7 @@ test('tariff PDF preview reuses shared PDF.js and destroys its worker', () => {
 });
 test('async calculation, persistence and history discard stale sessions and CUPS', () => {
  assert.match(ui, /calcRevision\+\+/);
- assert.match(ui, /if\(revision!==calcRevision \|\| !roleOK\(\)\)return/);
+ assert.match(ui, /if\(revision!==calcRevision \|\| !roleOK\(\)\)\{/);
  assert.match(ui, /p_input:structuredClone\(lastInput\),p_result:structuredClone\(calculation\)/);
  assert.match(ui, /if\(!roleOK\(\) \|\| revision!==calcRevision\)return/);
  assert.match(ui, /request!==historyRequest/);
@@ -108,7 +108,7 @@ test('late historic invoice and contractual FEE preloads never overwrite a revie
  assert.match(ui, /const startRevision=calcRevision/);
  assert.match(ui, /startRevision!==calcRevision/);
  assert.match(ui, /const id=next\?\.supplyId,token=invoiceToken,startRevision=calcRevision/);
- assert.match(ui, /hasPdf=false;\s*invoiceToken\+\+;\s*invalidate\(\);\s*dataOrigin=\{type:'local_pdf_common_parsers'/);
+ assert.match(ui, /hasPdf=false;\s*invoiceToken\+\+;\s*invalidate\(\{render:false\}\);\s*dataOrigin=\{type:'local_pdf_common_parsers'/);
 });
 test('historic preload rejects tariff header totals that disagree with period details', () => {
  assert.match(ui, /validateStoredDetailTotals/);
