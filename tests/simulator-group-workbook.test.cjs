@@ -32,7 +32,7 @@ test('batched extraction of 300 CUPS avoids N+1, preserves every supply and reje
  const all={invoices:group.map(s=>({...annual(s),retailer:'Feníe Energía'})),invoice_energy_periods:group.flatMap(erows),invoice_power_periods:group.flatMap(prows)};
  let calls=0,maxActive=0,active=0;
  const db={from(table){let filter;const q={select(){return q},in(field,ids){filter=r=>ids.includes(r[field]);return q},eq(){return q},is(){return q},order(){return q},range(a,b){calls++;active++;maxActive=Math.max(maxActive,active);return new Promise(ok=>setTimeout(()=>{active--;ok({data:all[table].filter(filter).slice(a,b+1),error:null})},2))}};return q;}};
- const rows=await ui.fetchEvidence(db,group,()=>true);assert.equal(rows.length,300);assert.equal(rows[0].currentRetailer,'Feníe Energía');assert.equal(rows[1].currentRetailer,'SEA');assert.ok(rows.every(x=>x.evidence.days===365));assert.ok(calls<20,'calls '+calls);assert.ok(maxActive<=4);
+ const rows=await ui.fetchEvidence(db,group,()=>true);assert.equal(rows.length,300);assert.equal(rows[0].currentRetailer,'Feníe Energía');assert.equal(rows[1].currentRetailer,'SEA');assert.ok(rows.every(x=>x.period.days===365&&x.annualEligibility.total===4000));assert.ok(calls<20,'calls '+calls);assert.ok(maxActive<=4);
  console.log('GROUP 300',calls+' batched calls; concurrency '+maxActive);
 });
 module.exports={supply,annual,erows,prows,sea,fenie};
@@ -63,4 +63,24 @@ test('current retailer uses manual/master before latest valid invoice; unknown s
  assert.equal(get('',[{...latest,retailer:''},base]),'');
  const master=[{portfolioId:'P',supplyId:'S1',cups:'ES0000000000000001AA0F',tariff:'2.0TD',manualRetailer:'Feníe Energía',retailer:'SEA'}];
  const m=ui.membership('P',master,{ok:true,groups:[{id:'P',name:'Group'}],members:{S1:'P'}});assert.equal(m.supplies[0].currentRetailer,'Feníe Energía');
+});
+test('last valid invoice is independent of 365-day eligibility, does not use older or superseded invoice',()=>{
+ const s=supply(1),older={...annual(s),id:'old',invoice_number:'OLD'},latest={...older,id:'now',invoice_number:'NOW',billing_start:'2028-01-01',billing_end:'2028-01-30',billing_days:30,consumption_kwh:157,energy_cost_eur:31.4,power_cost_eur:36};
+ const er=[41,43,73].map((k,i)=>({invoice_id:'now',period:i+1,consumption_kwh:k,energy_cost_eur:k*.2}));
+ const pw=[.1,.2].map((v,i)=>({invoice_id:'now',period:i+1,contracted_kw:4,billed_power_eur:4*30*v}));
+ const ev=api.periodEvidence(s,[older,latest],er,pw);assert.equal(ev.complete,true);assert.equal(ev.invoice,'NOW');assert.equal(ev.days,30);assert.equal(ev.actual,67.4);assert.deepEqual(ev.energy.slice(0,3),[41,43,73]);assert.deepEqual(ev.powerPrice.slice(0,2),[.1,.2]);
+ assert.equal(api.annualEvidence(s,[latest],er,pw).total,null);
+ assert.equal(api.periodEvidence(s,[older,{...latest,superseded_by:'X'}],er,pw).invoice,'OLD');
+ assert.equal(api.periodEvidence(s,[latest,{...latest,id:'dup'}],er,pw).complete,false);
+ assert.equal(api.periodEvidence({...s,access:'3.0TD'},[latest],er,pw).complete,false);
+ assert.equal(api.periodEvidence(s,[latest],er.slice(0,2),pw).actual,null);
+});
+test('seasonal 3.0 price undefined for explicit zero use but costs comparable, and annual eligibility never inferred',()=>{
+ const s=supply(3,'3.0TD'),b={...annual(s),billing_start:'2028-01-01',billing_end:'2028-01-30',billing_days:30,consumption_kwh:1000,energy_cost_eur:200,power_cost_eur:396};
+ const es=[0,0,500,0,300,200].map((k,i)=>({invoice_id:b.id,period:i+1,consumption_kwh:k,energy_cost_eur:k*.2}));
+ const ps=Array.from({length:6},(_,i)=>({invoice_id:b.id,period:i+1,contracted_kw:22,billed_power_eur:66}));
+ const ev=api.periodEvidence(s,[b],es,ps);assert.equal(ev.complete,true);assert.equal(ev.actual,596);assert.deepEqual(ev.energyPrice,[null,null,.2,null,.2,.2]);
+ const entry={max:8000,kind:'sea'};
+ assert.equal(api.eligibility(entry,{...s,period:ev,annualEligibility:{total:null}}).state,'CONSULTAR · consumo anual no acreditado');
+ assert.equal(api.eligibility(entry,{...s,period:ev,annualEligibility:{total:10000}}).calc,false);
 });

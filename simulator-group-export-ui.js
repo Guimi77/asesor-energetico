@@ -64,7 +64,10 @@ async function fetchEvidence(db,supplies,current,onProgress=()=>{}){
  const invoiceIds=new Set(head.map(x=>x.id));
  if(invoiceIds.size!==head.length||head.some(x=>!idSet.has(x.supply_id)))throw Error('Facturas duplicadas o ajenas al grupo.');
  const bySupply=new Map();for(const bill of head){if(!bySupply.has(bill.supply_id))bySupply.set(bill.supply_id,[]);bySupply.get(bill.supply_id).push(bill);}
- const selected=supplies.flatMap(s=>domain().yearWindow(bySupply.get(s.id)||[],s.access).bills||[]);
+ const selected=[...new Map(supplies.flatMap(s=>{
+   const bills=bySupply.get(s.id)||[],latest=domain().latestInvoice(bills).bill;
+   return [...(domain().yearWindow(bills,s.access).bills||[]),...(latest?[latest]:[])];
+ }).map(b=>[b.id,b])).values()];
  const selectedIds=selected.map(x=>x.id),selectedSet=new Set(selectedIds);
  onProgress('Leyendo periodos de '+selectedIds.length+' facturas comprobables…');
  const periodRead=(table,fields)=>mapBatches(chunk(selectedIds,80),async(batch)=>{
@@ -78,7 +81,10 @@ async function fetchEvidence(db,supplies,current,onProgress=()=>{}){
  const billSupply=new Map(selected.map(b=>[b.id,b.supply_id]));
  function groupDetails(rows){const out=new Map();for(const row of rows){if(!selectedSet.has(row.invoice_id))throw Error('Periodo no solicitado.');const id=billSupply.get(row.invoice_id);if(!out.has(id))out.set(id,[]);out.get(id).push(row);}return out;}
  const en=groupDetails(energy),pw=groupDetails(power);
- return supplies.map(s=>{const bills=bySupply.get(s.id)||[];return {...s,currentRetailer:currentRetailer(s,bills),evidence:domain().evidence(s,bills,en.get(s.id)||[],pw.get(s.id)||[])};});
+ return supplies.map(s=>{
+   const bills=bySupply.get(s.id)||[],energyRows=en.get(s.id)||[],powerRows=pw.get(s.id)||[];
+   return {...s,currentRetailer:currentRetailer(s,bills),period:domain().periodEvidence(s,bills,energyRows,powerRows),annualEligibility:domain().annualEvidence(s,bills,energyRows,powerRows)};
+ });
 }
 function membership(groupId,master,remote){
  if(remote?.ok!==true||!Array.isArray(remote.groups)||!remote.members||typeof remote.members!=='object')throw Error('No se pudo verificar el grupo comercial central.');
